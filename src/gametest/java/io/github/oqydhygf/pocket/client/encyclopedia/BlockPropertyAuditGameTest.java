@@ -1,0 +1,417 @@
+package io.github.oqydhygf.pocket.client.encyclopedia;
+
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
+
+import io.github.oqydhygf.pocket.Pocket;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.piston.PistonStructureResolver;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+
+/**
+ * Independent examples for every metric, plus vanilla piston resolution for every registry state.
+ */
+@SuppressWarnings("UnstableApiUsage")
+final class BlockPropertyAuditGameTest {
+    private BlockPropertyAuditGameTest() {}
+
+    static Map<BlockState, Map<BlockMetric, MetricValue>> titleValues(
+            ClientGameTestContext context) {
+        return context.computeOnClient(
+                client -> {
+                    Map<BlockState, Map<BlockMetric, MetricValue>> values = new HashMap<>();
+                    var index = BlockEncyclopedia.instance();
+                    for (var entry : index.entries()) {
+                        BlockState state = entry.block().defaultBlockState();
+                        Map<BlockMetric, MetricValue> metrics = new EnumMap<>(BlockMetric.class);
+                        for (var metric : BlockMetric.values())
+                            metrics.put(metric, index.report(state).value(metric));
+                        values.put(state, metrics);
+                    }
+                    return values;
+                });
+    }
+
+    static void checkTitleValues(
+            ClientGameTestContext context, Map<BlockState, Map<BlockMetric, MetricValue>> title) {
+        context.runOnClient(
+                client -> {
+                    var index = BlockEncyclopedia.instance();
+                    var mismatches = new ArrayList<String>();
+                    title.forEach(
+                            (state, metrics) ->
+                                    metrics.forEach(
+                                            (metric, before) -> {
+                                                MetricValue after =
+                                                        index.report(state).value(metric);
+                                                if (!before.equals(after))
+                                                    mismatches.add(
+                                                            state
+                                                                    + " "
+                                                                    + metric
+                                                                    + ": title "
+                                                                    + before.display()
+                                                                    + ", world "
+                                                                    + after.display());
+                                            }));
+                    check(
+                            mismatches.isEmpty(),
+                            "Default properties must agree before and after binding vanilla tags: "
+                                    + String.join("; ", mismatches));
+                });
+    }
+
+    /** Every shared family must match in each aligned state and placement form. */
+    static void familyProperties(BlockEncyclopedia index) {
+        var groups = new LinkedHashMap<String, List<BlockEncyclopedia.Entry>>();
+        var labels = new HashMap<String, String>();
+        for (var entry : index.entries()) {
+            if (!index.variants().primary(entry).equals(entry)) continue;
+            var family = index.families().of(entry);
+            groups.computeIfAbsent(family.key(), key -> new ArrayList<>()).add(entry);
+            labels.put(family.key(), family.label());
+        }
+        var mismatches = new ArrayList<String>();
+        var seen = new HashMap<String, String>();
+        groups.forEach(
+                (key, members) -> {
+                    if (members.size() < 2) return;
+                    if (seen.put(labels.get(key), key) != null)
+                        mismatches.add("duplicate family label " + labels.get(key));
+                    var expected = index.variants().forms(members.getFirst());
+                    for (var member : members.subList(1, members.size())) {
+                        var forms = index.variants().forms(member);
+                        if (forms.size() != expected.size())
+                            mismatches.add(member.id() + ": placement count");
+                        else
+                            for (int i = 0; i < forms.size(); i++)
+                                compareStates(index, expected.get(i), forms.get(i), mismatches);
+                    }
+                });
+        check(
+                mismatches.isEmpty(),
+                "Family members must show identical properties: " + String.join("; ", mismatches));
+    }
+
+    private static void compareStates(
+            BlockEncyclopedia index,
+            BlockEncyclopedia.Entry expected,
+            BlockEncyclopedia.Entry actual,
+            List<String> mismatches) {
+        Map<String, BlockState> states = new HashMap<>();
+        expected.states().forEach(state -> states.put(stateKey(state), state));
+        if (states.size() != actual.states().size()) {
+            mismatches.add(actual.id() + " vs " + expected.id() + ": state count");
+            return;
+        }
+        for (BlockState state : actual.states()) {
+            BlockState other = states.get(stateKey(state));
+            if (other == null) {
+                mismatches.add(actual.id() + " vs " + expected.id() + ": " + stateKey(state));
+                return;
+            }
+            var left = index.report(other);
+            var right = index.report(state);
+            boolean shape =
+                    left.geometry() == null
+                            ? right.geometry() == null
+                            : right.geometry() != null
+                                    && left.geometry().boxes().equals(right.geometry().boxes());
+            if (!shape) {
+                mismatches.add(
+                        actual.id() + " vs " + expected.id() + " " + stateKey(state) + ": shape");
+                return;
+            }
+            for (var metric : BlockMetric.values())
+                if (!left.value(metric).equals(right.value(metric))
+                        || !left.note(metric).equals(right.note(metric))) {
+                    mismatches.add(
+                            actual.id()
+                                    + " vs "
+                                    + expected.id()
+                                    + " "
+                                    + stateKey(state)
+                                    + " "
+                                    + metric
+                                    + ": "
+                                    + right.value(metric).display()
+                                    + " / "
+                                    + left.value(metric).display());
+                    return;
+                }
+        }
+    }
+
+    private static String stateKey(BlockState state) {
+        String text = state.toString();
+        int properties = text.indexOf('[');
+        return properties < 0 ? "" : text.substring(properties);
+    }
+
+    static void examples(BlockEncyclopedia index) {
+        flag(index, BlockMetric.SPAWNABLE, true, Blocks.STONE);
+        flag(index, BlockMetric.SPAWNABLE, false, Blocks.GLASS);
+        flag(index, BlockMetric.CONDUCTIVE, true, Blocks.STONE);
+        flag(index, BlockMetric.CONDUCTIVE, false, Blocks.REDSTONE_BLOCK, Blocks.GLASS);
+        flag(index, BlockMetric.MOVABLE, true, Blocks.REDSTONE_BLOCK, Blocks.MANGROVE_ROOTS);
+        flag(index, BlockMetric.MOVABLE, false, Blocks.OBSIDIAN, Blocks.CHEST, Blocks.TORCH);
+        flag(
+                index,
+                BlockMetric.STICKY,
+                true,
+                Blocks.REDSTONE_BLOCK,
+                Blocks.MANGROVE_ROOTS,
+                Blocks.MUDDY_MANGROVE_ROOTS,
+                Blocks.STONE,
+                Blocks.GLASS,
+                Blocks.SLIME_BLOCK,
+                Blocks.HONEY_BLOCK);
+        flag(
+                index,
+                BlockMetric.STICKY,
+                false,
+                Blocks.AIR,
+                Blocks.OBSIDIAN,
+                Blocks.CHEST,
+                Blocks.TORCH);
+        for (Block block : Blocks.GLAZED_TERRACOTTA.asList()) {
+            flag(index, BlockMetric.MOVABLE, true, block);
+            flag(index, BlockMetric.STICKY, false, block);
+        }
+        flag(index, BlockMetric.WATERLOGGABLE, true, Blocks.OAK_SLAB, Blocks.MANGROVE_ROOTS);
+        flag(
+                index,
+                BlockMetric.WATERLOGGABLE,
+                false,
+                Blocks.STONE,
+                Blocks.OAK_DOOR,
+                Blocks.WATER,
+                Blocks.KELP);
+        flag(index, BlockMetric.REDIRECTS_REDSTONE, true, Blocks.REDSTONE_BLOCK, Blocks.OBSERVER);
+        flag(index, BlockMetric.REDIRECTS_REDSTONE, false, Blocks.STONE);
+        flag(index, BlockMetric.COMPARATOR, true, Blocks.CHEST, Blocks.FURNACE);
+        flag(index, BlockMetric.COMPARATOR, false, Blocks.REDSTONE_BLOCK);
+        flag(index, BlockMetric.BLOCK_UPDATER, true, Blocks.REDSTONE_WIRE);
+        flag(index, BlockMetric.BLOCK_UPDATER, false, Blocks.STONE);
+        flag(index, BlockMetric.SHAPE_UPDATER, true, Blocks.OAK_FENCE);
+        flag(index, BlockMetric.SHAPE_UPDATER, false, Blocks.STONE);
+        flag(
+                index,
+                BlockMetric.MOVEMENT,
+                true,
+                Blocks.LADDER,
+                Blocks.VINE,
+                Blocks.SCAFFOLDING,
+                Blocks.WEEPING_VINES,
+                Blocks.WEEPING_VINES_PLANT,
+                Blocks.TWISTING_VINES,
+                Blocks.TWISTING_VINES_PLANT,
+                Blocks.CAVE_VINES,
+                Blocks.CAVE_VINES_PLANT,
+                Blocks.SOUL_SOIL,
+                Blocks.SOUL_SAND,
+                Blocks.ICE,
+                Blocks.BLUE_ICE,
+                Blocks.COBWEB,
+                Blocks.POWDER_SNOW,
+                Blocks.SWEET_BERRY_BUSH,
+                Blocks.SLIME_BLOCK,
+                Blocks.HONEY_BLOCK,
+                Blocks.WATER,
+                Blocks.LAVA);
+        flag(index, BlockMetric.MOVEMENT, false, Blocks.STONE, Blocks.CACTUS);
+        flag(index, BlockMetric.SUFFOCATES, true, Blocks.STONE);
+        flag(index, BlockMetric.SUFFOCATES, false, Blocks.MANGROVE_ROOTS, Blocks.GLASS);
+        flag(index, BlockMetric.OBSTRUCTS_CACTUS, true, Blocks.STONE, Blocks.GLASS, Blocks.LAVA);
+        flag(index, BlockMetric.OBSTRUCTS_CACTUS, false, Blocks.TORCH, Blocks.WATER);
+        flag(index, BlockMetric.RANDOM_TICKABLE, true, Blocks.WHEAT);
+        flag(index, BlockMetric.RANDOM_TICKABLE, false, Blocks.STONE);
+        flag(index, BlockMetric.FALLING, true, Blocks.SAND, Blocks.ANVIL);
+        flag(index, BlockMetric.FALLING, false, Blocks.STONE);
+        flag(index, BlockMetric.COLLISION, true, Blocks.STONE, Blocks.GLASS);
+        flag(index, BlockMetric.COLLISION, false, Blocks.TORCH);
+        flag(index, BlockMetric.FULL_CUBE, true, Blocks.GLASS);
+        flag(index, BlockMetric.FULL_CUBE, false, Blocks.HONEY_BLOCK);
+        flag(index, BlockMetric.FULL_TOP, true, Blocks.STONE);
+        flag(index, BlockMetric.FULL_TOP, false, Blocks.HONEY_BLOCK);
+        flag(index, BlockMetric.FULL_SIDE, true, Blocks.STONE);
+        flag(index, BlockMetric.FULL_SIDE, false, Blocks.HONEY_BLOCK);
+        flag(index, BlockMetric.OPAQUE, true, Blocks.STONE);
+        flag(index, BlockMetric.OPAQUE, false, Blocks.GLASS, Blocks.TINTED_GLASS);
+        flag(index, BlockMetric.FLAMMABLE, true, Blocks.OAK_PLANKS);
+        flag(index, BlockMetric.FLAMMABLE, false, Blocks.STONE);
+        flag(index, BlockMetric.FLUSHED, true, Blocks.TORCH, Blocks.DANDELION, Blocks.COBWEB);
+        flag(
+                index,
+                BlockMetric.FLUSHED,
+                false,
+                Blocks.OAK_DOOR,
+                Blocks.OAK_SLAB,
+                Blocks.MANGROVE_ROOTS,
+                Blocks.LADDER,
+                Blocks.WATER);
+        flag(index, BlockMetric.BLOCKS_MOTION, true, Blocks.STONE);
+        flag(index, BlockMetric.BLOCKS_MOTION, false, Blocks.COBWEB);
+        number(index, BlockMetric.LIGHT, 0, Blocks.REDSTONE_LAMP.defaultBlockState());
+        number(
+                index,
+                BlockMetric.LIGHT,
+                15,
+                Blocks.REDSTONE_LAMP.defaultBlockState().setValue(BlockStateProperties.LIT, true));
+        number(index, BlockMetric.OPACITY, 15, Blocks.STONE.defaultBlockState());
+        number(index, BlockMetric.OPACITY, 0, Blocks.GLASS.defaultBlockState());
+        number(index, BlockMetric.OPACITY, 15, Blocks.TINTED_GLASS.defaultBlockState());
+        number(index, BlockMetric.BLAST_RESISTANCE, 6, Blocks.REDSTONE_BLOCK.defaultBlockState());
+        number(index, BlockMetric.BLAST_RESISTANCE, 1200, Blocks.OBSIDIAN.defaultBlockState());
+        number(index, BlockMetric.HARDNESS, 5, Blocks.REDSTONE_BLOCK.defaultBlockState());
+        number(index, BlockMetric.HARDNESS, -1, Blocks.BEDROCK.defaultBlockState());
+        number(index, BlockMetric.WIDTH, 14, Blocks.HONEY_BLOCK.defaultBlockState());
+        number(index, BlockMetric.HEIGHT, 15, Blocks.HONEY_BLOCK.defaultBlockState());
+        number(index, BlockMetric.DEPTH, 14, Blocks.HONEY_BLOCK.defaultBlockState());
+        number(index, BlockMetric.TOP_GAP, 1, Blocks.HONEY_BLOCK.defaultBlockState());
+        number(index, BlockMetric.BOTTOM_GAP, 0, Blocks.HONEY_BLOCK.defaultBlockState());
+        number(index, BlockMetric.SIDE_GAP, 1, Blocks.HONEY_BLOCK.defaultBlockState());
+        number(index, BlockMetric.HEIGHT, 24, Blocks.OAK_FENCE.defaultBlockState());
+
+        BlockState wetRoots =
+                Blocks.MANGROVE_ROOTS
+                        .defaultBlockState()
+                        .setValue(BlockStateProperties.WATERLOGGED, true);
+        checkFlag(index, BlockMetric.STICKY, true, wetRoots);
+        checkFlag(index, BlockMetric.WATERLOGGABLE, true, wetRoots);
+        checkFlag(index, BlockMetric.FLAMMABLE, false, wetRoots);
+        checkFlag(index, BlockMetric.FLUSHED, false, wetRoots);
+        checkFlag(
+                index,
+                BlockMetric.RANDOM_TICKABLE,
+                false,
+                Blocks.WHEAT.defaultBlockState().setValue(BlockStateProperties.AGE_7, 7));
+        checkFlag(
+                index,
+                BlockMetric.FULL_TOP,
+                true,
+                Blocks.OAK_SLAB
+                        .defaultBlockState()
+                        .setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP));
+        checkFlag(index, BlockMetric.FULL_TOP, false, Blocks.OAK_SLAB.defaultBlockState());
+        checkFlag(
+                index,
+                BlockMetric.MOVEMENT,
+                true,
+                Blocks.OAK_TRAPDOOR.defaultBlockState().setValue(BlockStateProperties.OPEN, true));
+        checkFlag(index, BlockMetric.MOVEMENT, false, Blocks.OAK_TRAPDOOR.defaultBlockState());
+    }
+
+    static void pistonAdhesion(ClientGameTestContext context, TestSingleplayerContext game) {
+        Map<BlockState, Boolean> expected =
+                game.getServer()
+                        .computeOnServer(
+                                server -> {
+                                    var level = server.overworld();
+                                    BlockPos adhesivePos = new BlockPos(8, 160, 8);
+                                    BlockPos candidatePos = adhesivePos.above();
+                                    BlockPos pistonPos = adhesivePos.west();
+                                    LevelChunkSection section =
+                                            level.getChunk(adhesivePos)
+                                                    .getSection(
+                                                            level.getSectionIndex(
+                                                                    adhesivePos.getY()));
+                                    Map<BlockPos, BlockState> original = new HashMap<>();
+                                    // Mutate only the section palette, so
+                                    // unsupported/extended/block-entity states retain
+                                    // their exact registry values without placement callbacks,
+                                    // scheduled ticks or packets.
+                                    for (BlockPos pos :
+                                            BlockPos.betweenClosed(5, 160, 5, 11, 164, 11)) {
+                                        original.put(pos.immutable(), level.getBlockState(pos));
+                                        put(section, pos, Blocks.AIR.defaultBlockState());
+                                    }
+                                    Map<BlockState, Boolean> results = new HashMap<>();
+                                    try {
+                                        for (Block block : BuiltInRegistries.BLOCK) {
+                                            for (BlockState state :
+                                                    block.getStateDefinition()
+                                                            .getPossibleStates()) {
+                                                put(section, candidatePos, state);
+                                                boolean carried = false;
+                                                for (Block adhesive :
+                                                        new Block[] {
+                                                            Blocks.SLIME_BLOCK, Blocks.HONEY_BLOCK
+                                                        }) {
+                                                    put(
+                                                            section,
+                                                            adhesivePos,
+                                                            adhesive.defaultBlockState());
+                                                    var resolver =
+                                                            new PistonStructureResolver(
+                                                                    level,
+                                                                    pistonPos,
+                                                                    Direction.EAST,
+                                                                    true);
+                                                    check(
+                                                            resolver.resolve(),
+                                                            "An isolated adhesive branch should resolve: "
+                                                                    + state);
+                                                    carried |=
+                                                            resolver.getToPush()
+                                                                    .contains(candidatePos);
+                                                }
+                                                results.put(state, carried);
+                                            }
+                                        }
+                                    } finally {
+                                        original.forEach((pos, state) -> put(section, pos, state));
+                                    }
+                                    return results;
+                                });
+        context.runOnClient(
+                client -> {
+                    var index = BlockEncyclopedia.instance();
+                    expected.forEach(
+                            (state, carried) ->
+                                    checkFlag(index, BlockMetric.STICKY, carried, state));
+                    Pocket.LOGGER.info(
+                            "Verified slime/honey piston adhesion for {} registry states",
+                            expected.size());
+                });
+    }
+
+    private static void put(LevelChunkSection section, BlockPos pos, BlockState state) {
+        section.setBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, state);
+    }
+
+    private static void flag(
+            BlockEncyclopedia index, BlockMetric metric, boolean expected, Block... blocks) {
+        for (Block block : blocks) checkFlag(index, metric, expected, block.defaultBlockState());
+    }
+
+    private static void checkFlag(
+            BlockEncyclopedia index, BlockMetric metric, boolean expected, BlockState state) {
+        var value = index.report(state).value(metric);
+        check(
+                value.available() && value.yes() == expected,
+                metric + " should be " + expected + " for " + state + ", got " + value.display());
+    }
+
+    private static void number(
+            BlockEncyclopedia index, BlockMetric metric, double expected, BlockState state) {
+        var value = index.report(state).value(metric);
+        check(
+                value.min() == expected && value.max() == expected,
+                metric + " should be " + expected + " for " + state + ", got " + value.display());
+    }
+}

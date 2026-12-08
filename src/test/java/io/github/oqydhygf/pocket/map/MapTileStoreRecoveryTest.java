@@ -1,0 +1,377 @@
+package io.github.oqydhygf.pocket.map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.IOException;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.material.MapColor;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Saved map tiles survive unreadable files, failed writes and lost LOD parents. */
+final class MapTileStoreRecoveryTest {
+    private static final String DIM = "minecraft:overworld";
+    private static final long CAP = 4L * 1024 * 1024;
+    private static final byte[] GRASS = solid(MapColor.GRASS);
+    private static final byte[] STONE = solid(MapColor.STONE);
+    private static final short[] H64 = flat((short) 64);
+
+    @TempDir Path tempDir;
+    private final List<String> warnings = new CopyOnWriteArrayList<>();
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    private static byte[] solid(MapColor color) {
+        byte[] colors = new byte[SurfaceData.COLUMNS];
+        Arrays.fill(colors, color.getPackedId(MapColor.Brightness.NORMAL));
+        return colors;
+    }
+
+    private static short[] flat(short y) {
+        short[] heights = new short[SurfaceData.COLUMNS];
+        Arrays.fill(heights, y);
+        return heights;
+    }
+
+    private MapTileStore open(String world) {
+        return new MapTileStore(tempDir, world, CAP, warnings::add);
+    }
+
+    private static MapTile awaitTile(MapTileStore store, int tx, int tz)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        MapTile tile;
+        while ((tile = store.getLoadedTile(DIM, tx, tz)) == null && System.nanoTime() < deadline) {
+            store.requestTileAsync(DIM, 0, tx, tz);
+            store.drainCompleted();
+            Thread.sleep(2);
+        }
+        return tile;
+    }
+
+    private static List<Path> backups(Path file) throws IOException {
+        try (Stream<Path> siblings = Files.list(file.getParent())) {
+            return siblings.filter(
+                            p ->
+                                    p.getFileName()
+                                            .toString()
+                                            .startsWith(file.getFileName() + ".broken-"))
+                    .toList();
+        }
+    }
+
+    @Test
+    void chunksPutIntoASavedTileThatIsNotLoadedKeepTheSavedChunks() throws Exception {
+        try (MapTileStore store = open("merge")) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            store.putChunk(DIM, 0, 3, GRASS, 0, H64, 0, 3L);
+            store.flush();
+        }
+        try (MapTileStore store = open("merge")) {
+            store.putChunk(DIM, 1, 0, STONE, 0, H64, 0, 2L);
+            store.removeChunk(DIM, 0, 3);
+            store.flush();
+            MapTile saved = MapTile.readFile(store.tilePath(DIM, 0, 0), 0, 0);
+            assertEquals(1L, saved.stamp(MapTile.localIndex(0, 0)));
+            assertEquals(2L, saved.stamp(MapTile.localIndex(1, 0)));
+            assertEquals(SurfaceData.STATUS_ABSENT, saved.status(MapTile.localIndex(0, 3)));
+        }
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    void dimensionListFailuresAreReported() throws Exception {
+        Path index = MapTileStore.worldDirectory(tempDir, "index").resolve("dimensions.txt");
+        Files.createDirectories(index.getParent());
+        Files.write(index, new byte[] {(byte) 0xFF, (byte) 0xFE, 'x'});
+        try (MapTileStore store = open("index")) {
+            assertEquals(1, warnings.size(), warnings.toString());
+            assertTrue(warnings.getFirst().contains("dimension list"), warnings.toString());
+
+            // A directory in the index's place makes saving it fail.
+            Files.delete(index);
+            Files.createDirectories(index.resolve("blocker"));
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            store.flush();
+        }
+        assertEquals(2, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(1).contains("dimension list"), warnings.toString());
+    }
+
+    @Test
+    void unreadableTileIsBackedUpBeforeItIsReplaced() throws Exception {
+        try (MapTileStore store = open("broken")) {
+            Path file = store.tilePath(DIM, 0, 0);
+            Files.createDirectories(file.getParent());
+            byte[] garbage = "not a map tile".getBytes();
+            Files.write(file, garbage);
+
+            store.putChunk(DIM, 5, 5, GRASS, 0, H64, 0, 3L);
+            store.flush();
+            store.putChunk(DIM, 6, 5, GRASS, 0, H64, 0, 4L);
+            store.flush();
+
+            List<Path> backups = backups(file);
+            assertEquals(1, backups.size());
+            assertArrayEquals(garbage, Files.readAllBytes(backups.get(0)));
+            MapTile saved = MapTile.readFile(file, 0, 0);
+            assertEquals(3L, saved.stamp(MapTile.localIndex(5, 5)));
+            assertEquals(4L, saved.stamp(MapTile.localIndex(6, 5)));
+            assertFalse(store.isLoading(DIM, 0, 0, 0));
+        }
+        assertEquals(1, warnings.size(), warnings.toString());
+    }
+
+    @Test
+    void tileThatFailsToDecodeDoesNotWedgeLoading() throws Exception {
+        int stone = Block.getId(Blocks.STONE.defaultBlockState());
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
+        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
+        try (MapTileStore store = new MapTileStore(tempDir, "decode", CAP, warnings::add, named)) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, blocks, null, 0, 1L);
+            store.flush();
+        }
+        // A biome lookup that throws stands in for any unchecked failure while decoding.
+        SurfaceNames.Biomes throwing =
+                new SurfaceNames.Biomes() {
+                    @Override
+                    public int id(String name) {
+                        throw new IllegalStateException("registry unavailable");
+                    }
+
+                    @Override
+                    public String name(int id) {
+                        return null;
+                    }
+                };
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "decode", CAP, warnings::add, throwing)) {
+            store.requestTileAsync(DIM, 0, 0, 0);
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (store.isLoading(DIM, 0, 0, 0) && System.nanoTime() < deadline) {
+                store.drainCompleted();
+                Thread.sleep(2);
+            }
+            assertFalse(store.isLoading(DIM, 0, 0, 0));
+            assertEquals(1, backups(store.tilePath(DIM, 0, 0)).size());
+            store.putChunk(DIM, 1, 0, GRASS, 0, H64, 0, 2L);
+            assertNotNull(store.getLoadedTile(DIM, 0, 0));
+        }
+    }
+
+    @Test
+    void tileThatCannotBeBackedUpIsNeverOverwritten() throws Exception {
+        Assumptions.assumeTrue(
+                FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+        try (MapTileStore store = open("locked")) {
+            Path file = store.tilePath(DIM, 0, 0);
+            Files.createDirectories(file.getParent());
+            byte[] original = "saved by a locked file".getBytes();
+            Files.write(file, original);
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("---------"));
+            try {
+                Assumptions.assumeFalse(Files.isReadable(file), "running with superuser rights");
+                store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+                store.flush();
+                // Shown for this session, but the original stays untouched on disk.
+                assertNotNull(store.getLoadedTile(DIM, 0, 0));
+                store.putChunk(DIM, 1, 0, GRASS, 0, H64, 0, 2L);
+                store.flush();
+            } finally {
+                Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+            }
+            assertArrayEquals(original, Files.readAllBytes(file));
+            assertEquals(List.of(), backups(file));
+        }
+        assertEquals(1, warnings.size(), warnings.toString());
+    }
+
+    @Test
+    void failedWriteOfAResidentTileIsRetried() throws Exception {
+        try (MapTileStore store = open("retry")) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            assertNotNull(awaitTile(store, 0, 0));
+            Path file = store.tilePath(DIM, 0, 0);
+            Path blocker = file.resolve("blocker");
+            Files.createDirectories(file);
+            Files.writeString(blocker, "x");
+            store.flush();
+            assertFalse(Files.isRegularFile(file));
+            assertEquals(1, warnings.size(), warnings.toString());
+
+            Files.delete(blocker);
+            Files.delete(file);
+            store.flush();
+            assertEquals(1L, MapTile.readFile(file, 0, 0).stamp(MapTile.localIndex(0, 0)));
+        }
+    }
+
+    @Test
+    void failedWriteOfAnEvictedTileKeepsItsDataAndIsRetried() throws Exception {
+        try (MapTileStore store = open("evicted")) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            assertNotNull(awaitTile(store, 0, 0));
+            Path file = store.tilePath(DIM, 0, 0);
+            Path blocker = file.resolve("blocker");
+            Files.createDirectories(file);
+            Files.writeString(blocker, "x");
+            store.flush();
+
+            // Three full tiles overflow the 4 MiB cache and evict the failed tile.
+            for (int tx = 1; tx <= 3; tx++) {
+                for (int i = 0; i < MapTile.CHUNKS_PER_TILE; i++) {
+                    store.putChunk(DIM, tx * 32 + (i & 31), i >>> 5, STONE, 0, H64, 0, 5L);
+                }
+            }
+            store.flush();
+            assertNull(store.peekLoadedTile(DIM, 0, 0), "the failed tile should be evicted");
+            assertFalse(Files.isRegularFile(file));
+
+            Files.delete(blocker);
+            Files.delete(file);
+            store.flush();
+            assertEquals(1L, MapTile.readFile(file, 0, 0).stamp(MapTile.localIndex(0, 0)));
+        }
+    }
+
+    @Test
+    void stashedChunksOfEveryTileAreSavedOnCloseDespiteABrokenTile() throws Exception {
+        Path good;
+        Path broken;
+        try (MapTileStore store = open("close")) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            store.putChunk(DIM, 32, 0, GRASS, 0, H64, 0, 1L);
+            store.flush();
+            good = store.tilePath(DIM, 0, 0);
+            broken = store.tilePath(DIM, 1, 0);
+        }
+        Files.write(broken, "torn".getBytes());
+        try (MapTileStore store = open("close")) {
+            store.putChunk(DIM, 1, 0, STONE, 0, H64, 0, 2L);
+            store.putChunk(DIM, 33, 0, STONE, 0, H64, 0, 2L);
+        }
+        MapTile merged = MapTile.readFile(good, 0, 0);
+        assertEquals(1L, merged.stamp(MapTile.localIndex(0, 0)));
+        assertEquals(2L, merged.stamp(MapTile.localIndex(1, 0)));
+        assertEquals(2L, MapTile.readFile(broken, 1, 0).stamp(MapTile.localIndex(33, 0)));
+        // The closing writer and a still-running read may each have made the copy.
+        assertFalse(backups(broken).isEmpty());
+    }
+
+    @Test
+    void unreadableLodParentIsRebuiltFromAllItsChildren() throws Exception {
+        int grass = MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL);
+        int stone = MapColor.STONE.calculateARGBColor(MapColor.Brightness.NORMAL);
+        try (MapTileStore store = open("lod")) {
+            for (int tx = 0; tx < 2; tx++) {
+                for (int tz = 0; tz < 2; tz++) {
+                    store.putChunk(DIM, tx * 32, tz * 32, GRASS, 0, H64, 0, 1L);
+                }
+            }
+            store.flush();
+            Path lod1 = store.lodPath(DIM, 1, 0, 0);
+            for (boolean corrupt : new boolean[] {true, false}) {
+                if (corrupt) {
+                    Files.write(lod1, "corrupt".getBytes());
+                } else {
+                    Files.delete(lod1);
+                }
+                store.putChunk(DIM, 0, 0, corrupt ? STONE : GRASS, 0, H64, 0, 2L);
+                store.flush();
+                int[] argb = MapTile.readLodFile(lod1, 1, 0, 0);
+                assertEquals(corrupt ? stone : grass, argb[0]);
+                assertEquals(grass, argb[256], "east sibling");
+                assertEquals(grass, argb[256 * 512], "south sibling");
+                assertEquals(grass, argb[256 * 512 + 256], "south-east sibling");
+            }
+        }
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    void negativeTileAndLodCoordinatesRoundTrip() throws Exception {
+        int grass = MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL);
+        try (MapTileStore store = open("negative")) {
+            store.putChunk(DIM, -1, -1, GRASS, 0, H64, 0, 1L);
+            store.putChunk(DIM, -33, -1, GRASS, 0, H64, 0, 2L);
+            store.flush();
+            for (int level = 1; level <= MapTileStore.MAX_LOD; level++) {
+                assertTrue(Files.isRegularFile(store.lodPath(DIM, level, -1, -1)));
+            }
+        }
+        try (MapTileStore store = open("negative")) {
+            MapTile tile = awaitTile(store, -1, -1);
+            assertNotNull(tile);
+            assertEquals(1L, tile.stamp(MapTile.localIndex(-1, -1)));
+            assertEquals(2L, awaitTile(store, -2, -1).stamp(MapTile.localIndex(-33, -1)));
+            int[] lod1 = MapTile.readLodFile(store.lodPath(DIM, 1, -1, -1), 1, -1, -1);
+            // Tile (-1,-1) is the south-east child; its last chunk is the bottom-right corner.
+            assertEquals(grass, lod1[511 * 512 + 511]);
+            assertEquals(grass, lod1[511 * 512 + 255]); // tile (-2,-1), the south-west child
+            assertEquals(0, lod1[0]);
+        }
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    void fullLodRebuildRedrawsEveryTileWithTheNewPalette() throws Exception {
+        try (MapTileStore store = open("palette")) {
+            for (int tx = 0; tx < 40; tx++) store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, 1L);
+            store.flush();
+            store.setLodSignature(0x1234);
+            store.flush();
+            for (int tx = 0; tx < 20; tx++) {
+                assertNotNull(MapTile.readLodFile(store.lodPath(DIM, 1, tx, 0), 1, tx, 0, 0x1234));
+            }
+            Path marker =
+                    store.worldDirectory()
+                            .resolve(MapTileStore.dimensionFolderName(DIM))
+                            .resolve("lod-palette.txt");
+            assertEquals("1234", Files.readString(marker).trim());
+        }
+    }
+
+    @Test
+    void staleTempFilesAreDeletedOnOpen() throws Exception {
+        Path world = MapTileStore.worldDirectory(tempDir, "temps");
+        Path folder = world.resolve(MapTileStore.dimensionFolderName(DIM));
+        Path dims = world.resolve("dims-1.txt.tmp");
+        Path tile = folder.resolve("tile-1.umap.tmp");
+        Path lod = folder.resolve("lod3").resolve("lod-1.ulod.tmp");
+        Path fresh = folder.resolve("tile-2.umap.tmp");
+        Path keep = folder.resolve("notes.tmp");
+        Files.createDirectories(lod.getParent());
+        FileTime old = FileTime.fromMillis(System.currentTimeMillis() - 24L * 3600 * 1000);
+        for (Path p : List.of(dims, tile, lod, fresh, keep)) {
+            Files.writeString(p, "x");
+            if (p != fresh) Files.setLastModifiedTime(p, old);
+        }
+        try (MapTileStore store = open("temps")) {
+            store.flush();
+        }
+        assertFalse(Files.exists(dims));
+        assertFalse(Files.exists(tile));
+        assertFalse(Files.exists(lod));
+        assertTrue(Files.exists(fresh), "a temp file of a running write is kept");
+        assertTrue(Files.exists(keep));
+    }
+}

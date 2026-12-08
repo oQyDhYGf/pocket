@@ -1,0 +1,1385 @@
+package io.github.oqydhygf.pocket.map;
+
+import com.google.common.hash.Hashing;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.zip.DataFormatException;
+import java.util.zip.Deflater;
+import java.util.zip.Inflater;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.util.Mth;
+import net.minecraft.util.SimpleBitStorage;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.MapColor;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Single shared surface definition used by both client and server so both sides produce
+ * byte-identical surface data and identical hashes for any chunk.
+ *
+ * <p>Heightmap choice (open-sky dimensions): queries {@code WORLD_SURFACE}, then {@code
+ * MOTION_BLOCKING}, then {@code MOTION_BLOCKING_NO_LEAVES} (the three heightmaps synced to clients
+ * and persisted in region files), stopping at the first block whose {@link MapColor} is non-{@code
+ * NONE}. Only when all three heightmaps hit a {@code MapColor.NONE} block (such as a clear glass or
+ * barrier roof) does it scan downward through non-empty sections to find the surface beneath.
+ *
+ * <p>Ceiling dimensions (such as The Nether) are sampled the same way by default, so their map
+ * shows the roof and anything built on it. Sampled "under the roof" instead (the map's cavern view,
+ * kept as its own map), a column is scanned downward from {@code minY + logicalHeight - 1} past the
+ * solid roof into the first open air/non-colored space, then to the first non-{@code NONE} floor
+ * block (falling back to the roof block if the column is solid all the way down). Both client and
+ * server use the exact same rules, keeping canonical hashes byte-identical.
+ *
+ * <p>Water columns also record their floor: the first block under the water that is not water, a
+ * water plant or see-through, and how deep it lies ({@link #packFloor}), so the map can show the
+ * ground through the water.
+ *
+ * <p>Canonical encoding (2,816 bytes, column order {@code (lz << 4) | lx}): 256 packed color bytes
+ * ({@code (mapColorId << 2) | brightnessId}, 0 for {@code MapColor.NONE}), 256 signed big-endian
+ * 16-bit heights ({@link #NO_HEIGHT} for empty columns), 256 big-endian 32-bit block words ({@link
+ * #packBlock}: the surface block state's global ID plus its biome, 0 when unknown), then 256
+ * big-endian 32-bit water floor words (0 for columns that are not water). Shading is strictly
+ * intra-chunk (comparing each column's height to {@code lz - 1}, with {@code lz == 0} using {@code
+ * NORMAL}) so a chunk's canonical bytes never depend on neighboring chunks. The drawn map shades by
+ * {@link #relief} instead, which also looks at neighboring chunks.
+ *
+ * <p>Block state IDs are the same on both sides of a connection (chunk packets rely on them) and
+ * biome IDs follow the synchronized biome registry, so the block words hash identically too. Map
+ * colors stay alongside them as the classic palette and as the fallback for unknown blocks.
+ */
+public final class SurfaceData {
+    public static final int CHUNK_SIDE = 16;
+    public static final int COLUMNS = 256;
+    public static final int CANONICAL_BYTES = COLUMNS + COLUMNS * 2 + COLUMNS * 4 + COLUMNS * 4;
+    public static final short NO_HEIGHT = Short.MIN_VALUE;
+
+    /** Low bits of a block word: the global block state ID (0 = unknown). */
+    public static final int STATE_BITS = 20;
+
+    public static final int STATE_MASK = (1 << STATE_BITS) - 1;
+    private static final int BIOME_FIELD_MAX = (1 << (32 - STATE_BITS)) - 1;
+
+    /** How far under the water surface the floor is looked for. */
+    public static final int MAX_WATER_DEPTH = 64;
+
+    private static final int WATER_COLOR = MapColor.WATER.id;
+
+    /** Side of the height windows {@link #relief} reads: a chunk plus one column all around. */
+    public static final int WINDOW = CHUNK_SIDE + 2;
+
+    public static final int WINDOW_CELLS = WINDOW * WINDOW;
+
+    /** Brightness of flat ground (out of 255), like the classic map's normal shade. */
+    public static final int FLAT_SHADE = 220;
+
+    // Relief shading: how much brighter ground facing the light (north-west) gets per block of
+    // slope, and how much darker the foot (or brighter the brow) of a step gets per block of it.
+    private static final float LIGHT_PER_BLOCK = 0.05f;
+    private static final float FOOT_PER_BLOCK = 0.045f;
+    private static final float BROW_PER_BLOCK = 0.02f;
+    private static final int MAX_STEP = 2;
+
+    // On stairs, how much brighter even steps are than odd ones.
+    private static final float STAIR_BANDING = 0.03f;
+
+    // Water over its floor, per depth: how much of the water color covers the floor, and how dark
+    // the water itself gets.
+    private static final float[] WATER_COVER = new float[MAX_WATER_DEPTH + 1];
+    private static final float[] WATER_SHADE = new float[MAX_WATER_DEPTH + 1];
+
+    static {
+        for (int depth = 0; depth <= MAX_WATER_DEPTH; depth++) {
+            WATER_COVER[depth] = (float) (0.3 + 0.6 * (1.0 - Math.exp(-depth / 6.0)));
+            WATER_SHADE[depth] = (float) (1.0 - 0.45 * (1.0 - Math.exp(-depth / 16.0)));
+        }
+    }
+
+    public static final byte STATUS_ABSENT = 0;
+    public static final byte STATUS_PRESENT = 1;
+    public static final byte STATUS_NOT_GENERATED = 2;
+    public static final byte STATUS_UNAVAILABLE = 3;
+
+    private static final int BRIGHTNESS_LOW = 0;
+    private static final int BRIGHTNESS_NORMAL = 1;
+    private static final int BRIGHTNESS_HIGH = 2;
+
+    /** Precomputed 0xAARRGGBB lookup table for all 256 packed color+shade bytes. */
+    private static final int[] ARGB_LUT = new int[256];
+
+    static {
+        for (int i = 0; i < 256; i++) ARGB_LUT[i] = MapColor.getColorFromPackedId(i);
+    }
+
+    /** Per-thread reusable scratch buffers to avoid allocations in hot sampling/encoding paths. */
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+
+    private static final class Scratch {
+        final byte[] baseColors = new byte[COLUMNS];
+        final byte[] canonical = new byte[CANONICAL_BYTES];
+        final byte[] deflateBuf = new byte[4096];
+        final int[] blockPalette = new int[COLUMNS];
+        final LoadedLookup loaded = new LoadedLookup();
+        final byte[] blockIndices = new byte[COLUMNS];
+        final byte[] packedColors = new byte[COLUMNS];
+        final int[] shade = new int[COLUMNS];
+        final int[] floorShade = new int[COLUMNS];
+        final int[] chunkPixels = new int[COLUMNS];
+        final Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION);
+        final Inflater inflater = new Inflater();
+    }
+
+    private SurfaceData() {}
+
+    public static int argb(byte packedColor) {
+        return ARGB_LUT[packedColor & 0xFF];
+    }
+
+    /**
+     * Packs a surface block into one word: the global block state ID in the low {@value
+     * #STATE_BITS} bits and {@code biomeId + 1} above them (0 when the biome is unknown). Returns 0
+     * (unknown block) when the state ID does not fit.
+     */
+    public static int packBlock(int stateId, int biomeId) {
+        if (stateId <= 0 || stateId > STATE_MASK) return 0;
+        int biomeField = biomeId < 0 || biomeId >= BIOME_FIELD_MAX ? 0 : biomeId + 1;
+        return (biomeField << STATE_BITS) | stateId;
+    }
+
+    /** Global block state ID of a block word, or 0 when unknown. */
+    public static int blockState(int block) {
+        return block & STATE_MASK;
+    }
+
+    /** Biome registry ID of a block word, or -1 when unknown. */
+    public static int blockBiome(int block) {
+        return (block >>> STATE_BITS) - 1;
+    }
+
+    /**
+     * Packs a water column's floor into one word: how many blocks under the water surface it lies
+     * (1 to {@value #MAX_WATER_DEPTH}) above its global block state ID (0 when no floor was found
+     * that close). 0 means the column is not water.
+     */
+    public static int packFloor(int depth, int stateId) {
+        int d = Math.clamp(depth, 1, MAX_WATER_DEPTH);
+        return (d << STATE_BITS) | (stateId > 0 && stateId <= STATE_MASK ? stateId : 0);
+    }
+
+    /** Blocks between the water surface and its floor, or 0 when the column is not water. */
+    public static int floorDepth(int floor) {
+        return floor >>> STATE_BITS;
+    }
+
+    /** Global block state ID of a water floor, or 0 when unknown. */
+    public static int floorState(int floor) {
+        return floor & STATE_MASK;
+    }
+
+    /** Colors one chunk of surface data; installed by the client to draw with block textures. */
+    public interface Colorizer {
+        /**
+         * Writes 256 ARGB pixels ({@code (lz << 4) | lx} order) for one chunk whose north-west
+         * column is at world {@code (originX, originZ)}. {@code packed} holds the map colors,
+         * {@code blocks} and {@code floors} the block and water floor words (or {@code null} when
+         * none were recorded), {@code shade} each column's {@link #relief} brightness and {@code
+         * floorShade} that of the ground under the water.
+         */
+        void colorChunk(
+                byte[] packed,
+                int @Nullable [] blocks,
+                int @Nullable [] floors,
+                int blockOff,
+                int[] shade,
+                int[] floorShade,
+                int originX,
+                int originZ,
+                int[] out);
+
+        /** Changes whenever the produced colors change, so cached images can be rebuilt. */
+        int signature();
+    }
+
+    /** The classic in-game map palette. */
+    public static final Colorizer MAP_COLORS =
+            new Colorizer() {
+                @Override
+                public void colorChunk(
+                        byte[] packed,
+                        int @Nullable [] blocks,
+                        int @Nullable [] floors,
+                        int blockOff,
+                        int[] shade,
+                        int[] floorShade,
+                        int originX,
+                        int originZ,
+                        int[] out) {
+                    for (int i = 0; i < COLUMNS; i++) {
+                        byte p = packed[i];
+                        if (p == 0) {
+                            out[i] = 0;
+                            continue;
+                        }
+                        int color = baseArgb(p);
+                        int floor = floors == null ? 0 : floors[blockOff + i];
+                        if (floor == 0 || (p & 0xFF) >> 2 != WATER_COLOR) {
+                            out[i] = multiply(color, shade[i]);
+                            continue;
+                        }
+                        int ground = floorState(floor);
+                        out[i] =
+                                overWater(
+                                        ground == 0
+                                                ? 0
+                                                : multiply(stateMapColor(ground), floorShade[i]),
+                                        color,
+                                        floorDepth(floor));
+                    }
+                }
+
+                @Override
+                public int signature() {
+                    return 0x4D415031; // "MAP1"
+                }
+            };
+
+    /** The full-brightness classic color of a packed map color, ignoring its stored shade. */
+    public static int baseArgb(byte packedColor) {
+        return ARGB_LUT[(packedColor & 0xFC) | BRIGHTNESS_HIGH];
+    }
+
+    private static int stateMapColor(int stateId) {
+        try {
+            return 0xFF000000
+                    | Block.stateById(stateId)
+                            .getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+                            .col;
+        } catch (RuntimeException exception) {
+            return 0;
+        }
+    }
+
+    /**
+     * The color of water {@code depth} blocks deep over ground of color {@code floor} (0 when
+     * unknown): the ground shows through shallow water, and the water darkens as it deepens.
+     */
+    public static int overWater(int floor, int water, int depth) {
+        int d = Math.clamp(depth, 0, MAX_WATER_DEPTH);
+        int deep = scale(water, WATER_SHADE[d]);
+        return floor == 0 ? deep : mix(floor, deep, WATER_COVER[d]);
+    }
+
+    /** How much of the water's own color covers its floor at {@code depth}, 0 to 1. */
+    public static float waterCover(int depth) {
+        return WATER_COVER[Math.clamp(depth, 0, MAX_WATER_DEPTH)];
+    }
+
+    /** How dark water is at {@code depth}, as a brightness multiplier. */
+    public static float waterShade(int depth) {
+        return WATER_SHADE[Math.clamp(depth, 0, MAX_WATER_DEPTH)];
+    }
+
+    /** Multiplies an opaque color by a brightness of {@code shade}/255. */
+    public static int multiply(int argb, int shade) {
+        int r = ((argb >>> 16) & 0xFF) * shade / 255;
+        int g = ((argb >>> 8) & 0xFF) * shade / 255;
+        int b = (argb & 0xFF) * shade / 255;
+        return 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
+    private static int scale(int argb, float factor) {
+        return multiply(argb, Math.round(factor * 255));
+    }
+
+    private static int mix(int a, int b, float t) {
+        float u = 1.0f - t;
+        int r = Math.round(((a >>> 16) & 0xFF) * u + ((b >>> 16) & 0xFF) * t);
+        int g = Math.round(((a >>> 8) & 0xFF) * u + ((b >>> 8) & 0xFF) * t);
+        int bl = Math.round((a & 0xFF) * u + (b & 0xFF) * t);
+        return 0xFF000000 | r << 16 | g << 8 | bl;
+    }
+
+    private static volatile Colorizer colorizer = MAP_COLORS;
+
+    public static Colorizer colorizer() {
+        return colorizer;
+    }
+
+    public static void setColorizer(Colorizer next) {
+        colorizer = next == null ? MAP_COLORS : next;
+    }
+
+    /** Biome registry ID of a holder, or -1 when it is not registered. */
+    public static int biomeId(@Nullable Registry<Biome> biomes, Holder<Biome> holder) {
+        if (biomes == null || !holder.isBound()) return -1;
+        return biomes.getId(holder.value());
+    }
+
+    private static @Nullable Registry<Biome> biomeRegistry(LevelChunk chunk) {
+        try {
+            return chunk.getLevel().registryAccess().lookupOrThrow(Registries.BIOME);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    private static final class LoadedLookup implements BlockColorAt {
+        private LevelChunkSection[] sections;
+        private int minSectionY;
+        private @Nullable Registry<Biome> biomes;
+
+        LoadedLookup bind(LevelChunk chunk, @Nullable Registry<Biome> biomes) {
+            this.sections = chunk.getSections();
+            this.minSectionY = chunk.getMinSectionY();
+            this.biomes = biomes;
+            return this;
+        }
+
+        void release() {
+            sections = null;
+            biomes = null;
+        }
+
+        private @Nullable LevelChunkSection section(int sy) {
+            int idx = sy - minSectionY;
+            return idx < 0 || idx >= sections.length ? null : sections[idx];
+        }
+
+        @Override
+        public boolean isSectionEmpty(int sectionY) {
+            LevelChunkSection sec = section(sectionY);
+            return sec == null || sec.hasOnlyAir();
+        }
+
+        @Override
+        public int colorId(int lx, int y, int lz) {
+            LevelChunkSection sec = section(y >> 4);
+            if (sec == null || sec.hasOnlyAir()) return 0;
+            return sec.getBlockState(lx, y & 15, lz)
+                    .getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+                    .id;
+        }
+
+        @Override
+        public int stateId(int lx, int y, int lz) {
+            LevelChunkSection sec = section(y >> 4);
+            return sec == null ? 0 : Block.getId(sec.getBlockState(lx, y & 15, lz));
+        }
+
+        @Override
+        public int biomeId(int lx, int y, int lz) {
+            LevelChunkSection sec = section(y >> 4);
+            if (sec == null || biomes == null) return -1;
+            return SurfaceData.biomeId(
+                    biomes,
+                    sec.getNoiseBiome(
+                            QuartPos.fromBlock(lx) & 3,
+                            QuartPos.fromBlock(y) & 3,
+                            QuartPos.fromBlock(lz) & 3));
+        }
+    }
+
+    /**
+     * Samples a loaded {@link LevelChunk} into 256-entry arrays, also recording each column's block
+     * word into {@code blocksOut} and water floor word into {@code floorsOut} when they are not
+     * {@code null}. {@code underRoof} samples a ceiling dimension's caverns instead of its top.
+     */
+    public static void sampleLoadedChunk(
+            LevelChunk chunk,
+            byte[] packedColorsOut,
+            int colorOff,
+            short[] heightsOut,
+            int hOff,
+            int @Nullable [] blocksOut,
+            int @Nullable [] floorsOut,
+            int blockOff,
+            boolean underRoof) {
+        int minY = chunk.getMinY();
+        int maxY = chunk.getMaxY();
+        var dimType = chunk.getLevel().dimensionType();
+        boolean hasCeiling = underRoof && dimType.hasCeiling();
+        int ceilingTop = Math.min(maxY, minY + dimType.logicalHeight() - 1);
+        int minSectionY = chunk.getMinSectionY();
+
+        Scratch scratch = SCRATCH.get();
+        byte[] baseColors = scratch.baseColors;
+        LoadedLookup lookup =
+                scratch.loaded.bind(chunk, blocksOut != null ? biomeRegistry(chunk) : null);
+        try {
+            if (hasCeiling) {
+                sampleCeilingChunk(
+                        lookup, minSectionY, minY, ceilingTop, baseColors, heightsOut, hOff);
+            } else {
+                Heightmap ws = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE);
+                Heightmap mb = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING);
+                Heightmap mbnl =
+                        chunk.getOrCreateHeightmapUnprimed(
+                                Heightmap.Types.MOTION_BLOCKING_NO_LEAVES);
+                for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+                    int row = lz << 4;
+                    for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                        int idx = row | lx;
+                        long picked =
+                                sampleOpenColumn(
+                                        lookup,
+                                        minSectionY,
+                                        minY,
+                                        maxY,
+                                        lx,
+                                        lz,
+                                        ws.getHighestTaken(lx, lz),
+                                        mb.getHighestTaken(lx, lz),
+                                        mbnl.getHighestTaken(lx, lz));
+                        baseColors[idx] = (byte) unpackPickedColor(picked);
+                        heightsOut[hOff + idx] = unpackPickedHeight(picked);
+                    }
+                }
+            }
+            applyShades(baseColors, heightsOut, hOff, packedColorsOut, colorOff);
+            fillBlockLayers(
+                    lookup, minY, baseColors, heightsOut, hOff, blocksOut, floorsOut, blockOff);
+        } finally {
+            lookup.release();
+        }
+    }
+
+    /**
+     * Incrementally updates column {@code (lx, lz)} (and re-shades {@code (lx, lz + 1)}) from a
+     * loaded chunk, also refreshing the column's block and floor words, and sampling a ceiling
+     * dimension's caverns when {@code underRoof}. Produces byte-identical results to {@link
+     * #sampleLoadedChunk}.
+     */
+    public static boolean updateLoadedColumn(
+            LevelChunk chunk,
+            int lx,
+            int lz,
+            byte[] packedColors,
+            int colorOff,
+            short[] heights,
+            int hOff,
+            int @Nullable [] blocks,
+            int @Nullable [] floors,
+            int blockOff,
+            boolean underRoof) {
+        int minY = chunk.getMinY();
+        int maxY = chunk.getMaxY();
+        var dimType = chunk.getLevel().dimensionType();
+        int minSectionY = chunk.getMinSectionY();
+
+        LoadedLookup lookup =
+                SCRATCH.get().loaded.bind(chunk, blocks != null ? biomeRegistry(chunk) : null);
+        try {
+            long picked;
+            if (underRoof && dimType.hasCeiling()) {
+                int ceilingTop = Math.min(maxY, minY + dimType.logicalHeight() - 1);
+                picked = sampleCeilingColumn(lookup, minSectionY, minY, ceilingTop, lx, lz);
+            } else {
+                picked =
+                        sampleOpenColumn(
+                                lookup,
+                                minSectionY,
+                                minY,
+                                maxY,
+                                lx,
+                                lz,
+                                chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz),
+                                chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, lx, lz),
+                                chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz));
+            }
+
+            int c = unpackPickedColor(picked);
+            short newH = unpackPickedHeight(picked);
+            int idx = (lz << 4) | lx;
+            short northH = lz == 0 ? NO_HEIGHT : heights[hOff + idx - CHUNK_SIDE];
+            byte newPacked = packColor(c, newH, northH);
+
+            boolean changed =
+                    packedColors[colorOff + idx] != newPacked || heights[hOff + idx] != newH;
+            packedColors[colorOff + idx] = newPacked;
+            heights[hOff + idx] = newH;
+            if (blocks != null) {
+                int block =
+                        c == 0 || newH == NO_HEIGHT
+                                ? 0
+                                : packBlock(
+                                        lookup.stateId(lx, newH, lz), lookup.biomeId(lx, newH, lz));
+                if (blocks[blockOff + idx] != block) {
+                    blocks[blockOff + idx] = block;
+                    changed = true;
+                }
+            }
+            if (floors != null) {
+                int floor =
+                        c != WATER_COLOR || newH == NO_HEIGHT
+                                ? 0
+                                : sampleFloor(lookup, minY, lx, newH, lz);
+                if (floors[blockOff + idx] != floor) {
+                    floors[blockOff + idx] = floor;
+                    changed = true;
+                }
+            }
+
+            if (lz + 1 < CHUNK_SIDE) {
+                int southIdx = idx + CHUNK_SIDE;
+                int southBase = (packedColors[colorOff + southIdx] & 0xFF) >> 2;
+                byte southPacked = packColor(southBase, heights[hOff + southIdx], newH);
+                if (packedColors[colorOff + southIdx] != southPacked) {
+                    packedColors[colorOff + southIdx] = southPacked;
+                    changed = true;
+                }
+            }
+            return changed;
+        } finally {
+            lookup.release();
+        }
+    }
+
+    private static long packPicked(int colorId, int y) {
+        return ((long) (colorId & 0x3F) << 32) | (y & 0xFFFFL);
+    }
+
+    private static int unpackPickedColor(long packed) {
+        return (int) (packed >>> 32);
+    }
+
+    private static short unpackPickedHeight(long packed) {
+        return (short) packed;
+    }
+
+    private static void sampleCeilingChunk(
+            BlockColorAt lookup,
+            int minSectionY,
+            int minY,
+            int ceilingTop,
+            byte[] baseColors,
+            short[] heightsOut,
+            int hOff) {
+        for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+            int row = lz << 4;
+            for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                int idx = row | lx;
+                long picked = sampleCeilingColumn(lookup, minSectionY, minY, ceilingTop, lx, lz);
+                baseColors[idx] = (byte) unpackPickedColor(picked);
+                heightsOut[hOff + idx] = unpackPickedHeight(picked);
+            }
+        }
+    }
+
+    private static long sampleOpenColumn(
+            BlockColorAt lookup,
+            int minSectionY,
+            int minY,
+            int maxY,
+            int lx,
+            int lz,
+            int yWs,
+            int yMb,
+            int yMbnl) {
+        if (yWs >= minY && yWs <= maxY) {
+            int c = lookup.colorId(lx, yWs, lz);
+            if (c != 0) return packPicked(c, yWs);
+        }
+        if (yMb >= minY && yMb <= maxY && yMb != yWs) {
+            int c = lookup.colorId(lx, yMb, lz);
+            if (c != 0) return packPicked(c, yMb);
+        }
+        if (yMbnl >= minY && yMbnl <= maxY && yMbnl != yWs && yMbnl != yMb) {
+            int c = lookup.colorId(lx, yMbnl, lz);
+            if (c != 0) return packPicked(c, yMbnl);
+        }
+        // Only scan downward if a MapColor.NONE block (e.g. clear glass or barrier) sat on top.
+        int scanStart = Math.min(maxY, yWs) - 1;
+        if (yWs >= minY && scanStart >= minY) {
+            for (int sy = (scanStart >> 4); sy >= minSectionY; sy--) {
+                if (lookup.isSectionEmpty(sy)) continue;
+                int topLy = sy == (scanStart >> 4) ? (scanStart & 15) : 15;
+                int botLy = sy == (minY >> 4) ? (minY & 15) : 0;
+                for (int ly = topLy; ly >= botLy; ly--) {
+                    int y = (sy << 4) | ly;
+                    if (y == yMb || y == yMbnl) continue;
+                    int sc = lookup.colorId(lx, y, lz);
+                    if (sc != 0) return packPicked(sc, y);
+                }
+            }
+        }
+        return packPicked(0, NO_HEIGHT);
+    }
+
+    private static long sampleCeilingColumn(
+            BlockColorAt lookup, int minSectionY, int minY, int ceilingTop, int lx, int lz) {
+        boolean foundAir = false;
+        int roofColor = 0;
+        int roofY = NO_HEIGHT;
+        for (int sy = (ceilingTop >> 4); sy >= minSectionY; sy--) {
+            if (lookup.isSectionEmpty(sy)) {
+                foundAir = true;
+                continue;
+            }
+            int topLy = sy == (ceilingTop >> 4) ? (ceilingTop & 15) : 15;
+            int botLy = sy == (minY >> 4) ? (minY & 15) : 0;
+            for (int ly = topLy; ly >= botLy; ly--) {
+                int y = (sy << 4) | ly;
+                int c = lookup.colorId(lx, y, lz);
+                if (!foundAir) {
+                    if (c == 0) {
+                        foundAir = true;
+                    } else if (roofColor == 0) {
+                        roofColor = c;
+                        roofY = y;
+                    }
+                } else if (c != 0) {
+                    return packPicked(c, y);
+                }
+            }
+        }
+        return roofColor != 0 ? packPicked(roofColor, roofY) : packPicked(0, NO_HEIGHT);
+    }
+
+    /**
+     * Computes surface data from raw heightmap long arrays and a section color reader, used by the
+     * server when reading unloaded chunks from storage without loading them.
+     */
+    @FunctionalInterface
+    public interface BlockColorAt {
+        /** Returns {@link MapColor#id} (0..63) at chunk-local {@code (lx, y, lz)}. */
+        int colorId(int lx, int y, int lz);
+
+        /** Optional fast-path: returns {@code true} if the entire section has no colored blocks. */
+        default boolean isSectionEmpty(int sectionY) {
+            return false;
+        }
+
+        /** Global block state ID at chunk-local {@code (lx, y, lz)}, or 0 when unknown. */
+        default int stateId(int lx, int y, int lz) {
+            return 0;
+        }
+
+        /** Biome registry ID at chunk-local {@code (lx, y, lz)}, or -1 when unknown. */
+        default int biomeId(int lx, int y, int lz) {
+            return -1;
+        }
+    }
+
+    /**
+     * Samples a chunk from region storage, recording block words into {@code blocksOut} and water
+     * floor words into {@code floorsOut}. {@code underRoof} samples a ceiling dimension's caverns
+     * (and needs no heightmaps); otherwise the heightmaps pick the top.
+     */
+    public static void sampleFromStorage(
+            long[] worldSurfaceRaw,
+            long[] motionBlockingRaw,
+            long[] motionBlockingNoLeavesRaw,
+            int minY,
+            int levelHeight,
+            boolean underRoof,
+            int logicalHeight,
+            BlockColorAt colorLookup,
+            byte[] packedColorsOut,
+            int colorOff,
+            short[] heightsOut,
+            int hOff,
+            int @Nullable [] blocksOut,
+            int @Nullable [] floorsOut,
+            int blockOff) {
+        int maxY = minY + levelHeight - 1;
+        int minSectionY = minY >> 4;
+        byte[] baseColors = SCRATCH.get().baseColors;
+        if (underRoof) {
+            int ceilingTop = Math.min(maxY, minY + logicalHeight - 1);
+            sampleCeilingChunk(
+                    colorLookup, minSectionY, minY, ceilingTop, baseColors, heightsOut, hOff);
+        } else {
+            int bits = Mth.ceillog2(levelHeight + 1);
+            SimpleBitStorage ws = bitStorage(bits, worldSurfaceRaw);
+            SimpleBitStorage mb = bitStorage(bits, motionBlockingRaw);
+            SimpleBitStorage mbnl = bitStorage(bits, motionBlockingNoLeavesRaw);
+
+            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+                int row = lz << 4;
+                for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                    int idx = row | lx;
+                    long picked =
+                            sampleOpenColumn(
+                                    colorLookup,
+                                    minSectionY,
+                                    minY,
+                                    maxY,
+                                    lx,
+                                    lz,
+                                    ws == null ? minY - 1 : ws.get(idx) + minY - 1,
+                                    mb == null ? minY - 1 : mb.get(idx) + minY - 1,
+                                    mbnl == null ? minY - 1 : mbnl.get(idx) + minY - 1);
+                    baseColors[idx] = (byte) unpackPickedColor(picked);
+                    heightsOut[hOff + idx] = unpackPickedHeight(picked);
+                }
+            }
+        }
+        applyShades(baseColors, heightsOut, hOff, packedColorsOut, colorOff);
+        fillBlockLayers(
+                colorLookup, minY, baseColors, heightsOut, hOff, blocksOut, floorsOut, blockOff);
+    }
+
+    private static void fillBlockLayers(
+            BlockColorAt lookup,
+            int minY,
+            byte[] baseColors,
+            short[] heights,
+            int hOff,
+            int @Nullable [] blocksOut,
+            int @Nullable [] floorsOut,
+            int blockOff) {
+        if (blocksOut == null && floorsOut == null) return;
+        for (int idx = 0; idx < COLUMNS; idx++) {
+            short y = heights[hOff + idx];
+            boolean empty = baseColors[idx] == 0 || y == NO_HEIGHT;
+            int lx = idx & 15;
+            int lz = idx >>> 4;
+            if (blocksOut != null) {
+                blocksOut[blockOff + idx] =
+                        empty ? 0 : packBlock(lookup.stateId(lx, y, lz), lookup.biomeId(lx, y, lz));
+            }
+            if (floorsOut != null) {
+                floorsOut[blockOff + idx] =
+                        empty || baseColors[idx] != WATER_COLOR
+                                ? 0
+                                : sampleFloor(lookup, minY, lx, y, lz);
+            }
+        }
+    }
+
+    /**
+     * Floor word of a water column whose surface is at {@code surfaceY}: the first block below it
+     * that is not water, a water plant or see-through.
+     */
+    private static int sampleFloor(BlockColorAt lookup, int minY, int lx, int surfaceY, int lz) {
+        int bottom = Math.max(minY, surfaceY - MAX_WATER_DEPTH);
+        for (int y = surfaceY - 1; y >= bottom; y--) {
+            if (lookup.isSectionEmpty(y >> 4)) {
+                // Skip to the top of the section below.
+                y &= ~15;
+                continue;
+            }
+            int color = lookup.colorId(lx, y, lz);
+            if (color != 0 && color != WATER_COLOR) {
+                return packFloor(surfaceY - y, lookup.stateId(lx, y, lz));
+            }
+        }
+        return packFloor(MAX_WATER_DEPTH, 0);
+    }
+
+    private static SimpleBitStorage bitStorage(int bits, long[] raw) {
+        if (raw == null) return null;
+        int valuesPerLong = 64 / bits;
+        int expectedLongs = (COLUMNS + valuesPerLong - 1) / valuesPerLong;
+        if (raw.length != expectedLongs) return null;
+        return new SimpleBitStorage(bits, COLUMNS, raw);
+    }
+
+    /** Applies canonical intra-chunk brightness shading to base {@link MapColor} IDs. */
+    public static void applyShades(
+            byte[] baseColorIds, short[] heights, int hOff, byte[] packedColorsOut, int colorOff) {
+        for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+            int row = lz << 4;
+            for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                int idx = row | lx;
+                short northH = lz == 0 ? NO_HEIGHT : heights[hOff + idx - CHUNK_SIDE];
+                packedColorsOut[colorOff + idx] =
+                        packColor(baseColorIds[idx] & 0x3F, heights[hOff + idx], northH);
+            }
+        }
+    }
+
+    public static byte packColor(int mapColorId, short height, short northHeight) {
+        if (mapColorId <= 0 || mapColorId >= 64) return 0;
+        int brightness;
+        if (northHeight == NO_HEIGHT || height == NO_HEIGHT) {
+            brightness = BRIGHTNESS_NORMAL;
+        } else if (height > northHeight) {
+            brightness = BRIGHTNESS_HIGH;
+        } else if (height < northHeight) {
+            brightness = BRIGHTNESS_LOW;
+        } else {
+            brightness = BRIGHTNESS_NORMAL;
+        }
+        return (byte) ((mapColorId << 2) | brightness);
+    }
+
+    /**
+     * Writes the {@value #CANONICAL_BYTES}-byte canonical representation: 256 colors, 256
+     * big-endian short heights, 256 big-endian block words and 256 big-endian water floor words
+     * ({@code null} layers are zeros).
+     */
+    public static void writeCanonical(
+            byte[] packedColors,
+            int colorOff,
+            short[] heights,
+            int hOff,
+            int @Nullable [] blocks,
+            int @Nullable [] floors,
+            int blockOff,
+            byte[] out) {
+        System.arraycopy(packedColors, colorOff, out, 0, COLUMNS);
+        int pos = COLUMNS;
+        for (int i = 0; i < COLUMNS; i++) {
+            short h = heights[hOff + i];
+            out[pos++] = (byte) (h >>> 8);
+            out[pos++] = (byte) h;
+        }
+        pos = writeWords(out, pos, blocks, blockOff);
+        writeWords(out, pos, floors, blockOff);
+    }
+
+    private static int writeWords(byte[] out, int pos, int @Nullable [] words, int off) {
+        for (int i = 0; i < COLUMNS; i++) {
+            int w = words == null ? 0 : words[off + i];
+            out[pos++] = (byte) (w >>> 24);
+            out[pos++] = (byte) (w >>> 16);
+            out[pos++] = (byte) (w >>> 8);
+            out[pos++] = (byte) w;
+        }
+        return pos;
+    }
+
+    /** A 64-bit fingerprint of a chunk's canonical encoding. */
+    public static long hashCanonical(
+            byte[] packedColors,
+            int colorOff,
+            short[] heights,
+            int hOff,
+            int @Nullable [] blocks,
+            int @Nullable [] floors,
+            int blockOff) {
+        byte[] buf = SCRATCH.get().canonical;
+        writeCanonical(packedColors, colorOff, heights, hOff, blocks, floors, blockOff, buf);
+        return Hashing.farmHashFingerprint64().hashBytes(buf).asLong();
+    }
+
+    /**
+     * Compactly encodes one chunk's surface into a stream: PackBits RLE for the 256 packed colors,
+     * followed by initial height + zero-run-aware zigzag-varint deltas for the 256 heights.
+     */
+    public static void writeCompactChunk(
+            DataOutputStream out, byte[] colors, int colorOff, short[] heights, int hOff)
+            throws IOException {
+        writeRle(out, colors, colorOff, COLUMNS);
+        short prev = heights[hOff];
+        out.writeShort(prev);
+        int i = 1;
+        while (i < COLUMNS) {
+            int zeros = 0;
+            while (i + zeros < COLUMNS && heights[hOff + i + zeros] == prev) zeros++;
+            if (zeros >= 1) {
+                // Tag 0x00 followed by runLength (1..255) encodes a run of identical heights.
+                int run = Math.min(zeros, 255);
+                out.writeByte(0);
+                out.writeByte(run);
+                i += run;
+            } else {
+                short cur = heights[hOff + i];
+                int diff = cur - prev;
+                int zigzag = (diff << 1) ^ (diff >> 31);
+                writeVarInt(out, zigzag);
+                prev = cur;
+                i++;
+            }
+        }
+    }
+
+    public static void readCompactChunk(
+            DataInputStream in, byte[] colors, int colorOff, short[] heights, int hOff)
+            throws IOException {
+        readRle(in, colors, colorOff, COLUMNS);
+        short prev = in.readShort();
+        heights[hOff] = prev;
+        int i = 1;
+        while (i < COLUMNS) {
+            int first = in.readUnsignedByte();
+            if (first == 0) {
+                int run = in.readUnsignedByte();
+                if (run <= 0 || i + run > COLUMNS) throw new IOException("Invalid height zero run");
+                Arrays.fill(heights, hOff + i, hOff + i + run, prev);
+                i += run;
+            } else {
+                int zigzag = readVarIntTail(in, first);
+                int diff = (zigzag >>> 1) ^ -(zigzag & 1);
+                prev = (short) (prev + diff);
+                heights[hOff + i] = prev;
+                i++;
+            }
+        }
+    }
+
+    /**
+     * Writes 256 block words as a small palette (varint size, then raw words) followed by
+     * bit-packed palette indices. {@code null} or all-zero blocks cost one byte.
+     */
+    public static void writeBlockLayer(DataOutputStream out, int @Nullable [] blocks, int off)
+            throws IOException {
+        if (blocks == null) {
+            out.writeByte(0);
+            return;
+        }
+        int[] palette = SCRATCH.get().blockPalette;
+        byte[] indices = SCRATCH.get().blockIndices;
+        int size = 0;
+        for (int i = 0; i < COLUMNS; i++) {
+            int b = blocks[off + i];
+            int p = 0;
+            while (p < size && palette[p] != b) p++;
+            if (p == size) palette[size++] = b;
+            indices[i] = (byte) p;
+        }
+        if (size == 1 && palette[0] == 0) {
+            out.writeByte(0);
+            return;
+        }
+        writeVarInt(out, size);
+        for (int i = 0; i < size; i++) out.writeInt(palette[i]);
+        if (size == 1) return;
+        int bits = Mth.ceillog2(size);
+        int acc = 0;
+        int accBits = 0;
+        for (int i = 0; i < COLUMNS; i++) {
+            acc |= (indices[i] & 0xFF) << accBits;
+            accBits += bits;
+            while (accBits >= 8) {
+                out.writeByte(acc & 0xFF);
+                acc >>>= 8;
+                accBits -= 8;
+            }
+        }
+        if (accBits > 0) out.writeByte(acc & 0xFF);
+    }
+
+    /** Reads a block layer written by {@link #writeBlockLayer}; {@code blocks} may be null. */
+    public static void readBlockLayer(DataInputStream in, int @Nullable [] blocks, int off)
+            throws IOException {
+        int size = readVarInt(in);
+        if (size < 0 || size > COLUMNS) {
+            throw new IOException("Invalid block palette size: " + size);
+        }
+        if (size == 0) {
+            if (blocks != null) Arrays.fill(blocks, off, off + COLUMNS, 0);
+            return;
+        }
+        int[] palette = new int[size];
+        for (int i = 0; i < size; i++) palette[i] = in.readInt();
+        if (size == 1) {
+            if (blocks != null) Arrays.fill(blocks, off, off + COLUMNS, palette[0]);
+            return;
+        }
+        int bits = Mth.ceillog2(size);
+        int mask = (1 << bits) - 1;
+        int acc = 0;
+        int accBits = 0;
+        for (int i = 0; i < COLUMNS; i++) {
+            while (accBits < bits) {
+                acc |= in.readUnsignedByte() << accBits;
+                accBits += 8;
+            }
+            int p = acc & mask;
+            acc >>>= bits;
+            accBits -= bits;
+            if (p >= size) throw new IOException("Block palette index out of range");
+            if (blocks != null) blocks[off + i] = palette[p];
+        }
+    }
+
+    static int readVarInt(DataInputStream in) throws IOException {
+        return readVarIntTail(in, in.readUnsignedByte());
+    }
+
+    private static void writeRle(DataOutputStream out, byte[] src, int off, int len)
+            throws IOException {
+        int i = 0;
+        while (i < len) {
+            int run = 1;
+            byte val = src[off + i];
+            while (i + run < len && run < 128 && src[off + i + run] == val) run++;
+            if (run >= 3) {
+                out.writeByte(-(run - 1));
+                out.writeByte(val);
+                i += run;
+            } else {
+                int litStart = i;
+                int lit = 0;
+                while (i + lit < len && lit < 128) {
+                    if (i + lit + 2 < len
+                            && src[off + i + lit] == src[off + i + lit + 1]
+                            && src[off + i + lit] == src[off + i + lit + 2]) break;
+                    lit++;
+                }
+                if (lit == 0) lit = 1;
+                out.writeByte(lit - 1);
+                out.write(src, off + litStart, lit);
+                i += lit;
+            }
+        }
+    }
+
+    private static void readRle(DataInputStream in, byte[] dst, int off, int len)
+            throws IOException {
+        int i = 0;
+        while (i < len) {
+            int header = in.readByte();
+            if (header < 0) {
+                int run = (-header) + 1;
+                if (i + run > len) throw new IOException("RLE repeat overflows chunk");
+                byte val = in.readByte();
+                Arrays.fill(dst, off + i, off + i + run, val);
+                i += run;
+            } else {
+                int lit = header + 1;
+                if (i + lit > len) throw new IOException("RLE literal overflows chunk");
+                in.readFully(dst, off + i, lit);
+                i += lit;
+            }
+        }
+    }
+
+    static void writeVarInt(DataOutputStream out, int value) throws IOException {
+        while ((value & ~0x7F) != 0) {
+            out.writeByte((value & 0x7F) | 0x80);
+            value >>>= 7;
+        }
+        out.writeByte(value);
+    }
+
+    private static int readVarIntTail(DataInputStream in, int firstByte) throws IOException {
+        int result = firstByte & 0x7F;
+        int shift = 7;
+        int b = firstByte;
+        while ((b & 0x80) != 0) {
+            if (shift >= 32) throw new IOException("VarInt overflow");
+            b = in.readUnsignedByte();
+            // The fifth byte only has room for the top 4 of 32 bits.
+            if (shift == 28 && (b & 0xF0) != 0) throw new IOException("VarInt overflow");
+            result |= (b & 0x7F) << shift;
+            shift += 7;
+        }
+        return result;
+    }
+
+    /** Deflates bytes using the calling thread's reusable {@link Deflater}. */
+    public static byte[] deflate(byte[] raw, int len) {
+        Scratch scratch = SCRATCH.get();
+        Deflater deflater = scratch.deflater;
+        deflater.reset();
+        deflater.setInput(raw, 0, len);
+        deflater.finish();
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, len / 2));
+        byte[] buf = scratch.deflateBuf;
+        while (!deflater.finished()) {
+            int n = deflater.deflate(buf);
+            if (n > 0) out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Inflates bytes with a strict output size cap using the thread's reusable {@link Inflater}.
+     */
+    public static byte[] inflate(byte[] compressed, int maxOutputBytes) throws IOException {
+        Scratch scratch = SCRATCH.get();
+        Inflater inflater = scratch.inflater;
+        inflater.reset();
+        inflater.setInput(compressed);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(Math.min(maxOutputBytes, 2048));
+        byte[] buf = scratch.deflateBuf;
+        int total = 0;
+        try {
+            while (!inflater.finished()) {
+                int n = inflater.inflate(buf);
+                if (n > 0) {
+                    total += n;
+                    if (total > maxOutputBytes)
+                        throw new IOException("Compressed map data exceeds byte limit");
+                    out.write(buf, 0, n);
+                } else if (inflater.needsDictionary() || inflater.needsInput()) {
+                    throw new EOFException("Truncated compressed map data");
+                }
+            }
+        } catch (DataFormatException exception) {
+            throw new IOException("Corrupt compressed map data", exception);
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Copies the columns a chunk shares with the chunk at offset {@code (dcx, dcz)} (each -1, 0 or
+     * 1) from it into that chunk's relief windows: the whole chunk for {@code (0, 0)}, else the
+     * row, column or corner bordering it. {@code surface} gets the height of the ground (under
+     * plants, torches and other things that stand on it) and {@code floor} the height of the ground
+     * under water (the surface elsewhere). Cells nothing is copied into should hold {@link
+     * #NO_HEIGHT}.
+     */
+    public static void copyIntoWindows(
+            short[] heights,
+            int hOff,
+            int @Nullable [] blocks,
+            int @Nullable [] floors,
+            int blockOff,
+            int dcx,
+            int dcz,
+            short[] surface,
+            short[] floor) {
+        int minX = dcx < 0 ? 15 : 0;
+        int maxX = dcx > 0 ? 0 : 15;
+        int minZ = dcz < 0 ? 15 : 0;
+        int maxZ = dcz > 0 ? 0 : 15;
+        for (int lz = minZ; lz <= maxZ; lz++) {
+            int row = (lz + 1 + dcz * CHUNK_SIDE) * WINDOW + 1 + dcx * CHUNK_SIDE;
+            for (int lx = minX; lx <= maxX; lx++) {
+                int i = (lz << 4) | lx;
+                short h = heights[hOff + i];
+                if (h == NO_HEIGHT) {
+                    surface[row + lx] = NO_HEIGHT;
+                    floor[row + lx] = NO_HEIGHT;
+                    continue;
+                }
+                int ground = blocks != null && standsOnGround(blocks[blockOff + i]) ? h - 1 : h;
+                int depth = floors == null ? 0 : floorDepth(floors[blockOff + i]);
+                surface[row + lx] = (short) ground;
+                floor[row + lx] = (short) (ground - depth);
+            }
+        }
+    }
+
+    /**
+     * Shades a chunk's columns by the heights around them (a {@link #WINDOW}-square window filled
+     * by {@link #copyIntoWindows}), as brightness out of 255. Ground facing the light from the
+     * north-west is brighter and ground facing away darker, and every step shows as an edge, dark
+     * at its foot and light along its top, so hills and stairs read even when they are all one
+     * block. On stairs rising one block per block, where every step looks alike, alternate steps
+     * are a little lighter and darker. Unknown neighbors count as level with the column.
+     */
+    public static void relief(short[] window, int[] out) {
+        for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+            for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                out[(lz << 4) | lx] = level(columnShade(window, (lz + 1) * WINDOW + lx + 1));
+            }
+        }
+    }
+
+    /** The {@link #relief} of window cell {@code c}, as a brightness multiplier. */
+    private static float columnShade(short[] window, int c) {
+        int h = window[c];
+        if (h == NO_HEIGHT) return FLAT_SHADE / 255.0f;
+        int n = step(window[c - WINDOW], h);
+        int s = step(window[c + WINDOW], h);
+        int w = step(window[c - 1], h);
+        int e = step(window[c + 1], h);
+        int diagonals =
+                step(window[c - WINDOW - 1], h)
+                        + step(window[c - WINDOW + 1], h)
+                        + step(window[c + WINDOW - 1], h)
+                        + step(window[c + WINDOW + 1], h);
+        // Positive at the foot of a step (higher ground around), negative along its top.
+        float around = n + s + w + e + 0.5f * diagonals;
+        // Positive where the ground rises to the south-east, so it faces the light.
+        float facing = 0.5f * (s - n + e - w);
+        float shade =
+                FLAT_SHADE / 255.0f
+                        + LIGHT_PER_BLOCK * facing
+                        - (around > 0 ? FOOT_PER_BLOCK : BROW_PER_BLOCK) * around;
+        // Every step of a staircase looks alike, so they alternate a little to tell them apart.
+        if (w * e == -1 || n * s == -1) shade += (h & 1) == 0 ? STAIR_BANDING : -STAIR_BANDING;
+        return shade;
+    }
+
+    private static int level(float shade) {
+        return Math.round(Math.clamp(shade, 0.5f, 1.0f) * 255);
+    }
+
+    /**
+     * Like {@link #relief}, but per corner of each column, for drawing blocks big enough to show a
+     * gradient: {@code out[column * 4 + k]} for the north-west, north-east, south-west and
+     * south-east corners. Corners next to higher ground are darker and corners next to lower ground
+     * lighter, so each step of a staircase shades from light to dark toward the next one up; the
+     * four corners average to the column's {@link #relief} (unless they reach full brightness).
+     */
+    public static void reliefCorners(short[] window, int[] out) {
+        for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+            for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                int c = (lz + 1) * WINDOW + lx + 1;
+                int o = ((lz << 4) | lx) * 4;
+                float shade = columnShade(window, c);
+                int h = window[c];
+                if (h == NO_HEIGHT) {
+                    Arrays.fill(out, o, o + 4, level(shade));
+                    continue;
+                }
+                int n = step(window[c - WINDOW], h);
+                int s = step(window[c + WINDOW], h);
+                int w = step(window[c - 1], h);
+                int e = step(window[c + 1], h);
+                // How much higher the ground around each corner is.
+                int nw = n + w + step(window[c - WINDOW - 1], h);
+                int ne = n + e + step(window[c - WINDOW + 1], h);
+                int sw = s + w + step(window[c + WINDOW - 1], h);
+                int se = s + e + step(window[c + WINDOW + 1], h);
+                float mean = (nw + ne + sw + se) * 0.25f;
+                out[o] = level(shade - FOOT_PER_BLOCK * (nw - mean));
+                out[o + 1] = level(shade - FOOT_PER_BLOCK * (ne - mean));
+                out[o + 2] = level(shade - FOOT_PER_BLOCK * (sw - mean));
+                out[o + 3] = level(shade - FOOT_PER_BLOCK * (se - mean));
+            }
+        }
+    }
+
+    /** Whether a surface block stands on the ground below it without filling its own block. */
+    private static boolean standsOnGround(int block) {
+        int id = blockState(block);
+        if (id == 0) return false;
+        try {
+            BlockState state = Block.stateById(id);
+            return state.getFluidState().isEmpty()
+                    && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
+    private static int step(short neighbor, int h) {
+        return neighbor == NO_HEIGHT ? 0 : Math.clamp(neighbor - h, -MAX_STEP, MAX_STEP);
+    }
+
+    /**
+     * Rasterizes a 16×16 chunk with the installed {@link #colorizer()} into an ARGB pixel buffer,
+     * shaded by the {@link #relief} of its windows (see {@link #copyIntoWindows}). {@code
+     * originX/Z} is the chunk's north-west world column (used for biome tint noise).
+     */
+    public static void rasterizeChunkArgb(
+            byte[] colors,
+            int colorOff,
+            int @Nullable [] blocks,
+            int @Nullable [] floors,
+            int blockOff,
+            short[] surfaceWindow,
+            short[] floorWindow,
+            int[] dstArgb,
+            int dstX,
+            int dstY,
+            int dstStride,
+            int originX,
+            int originZ) {
+        rasterizeChunkArgb(
+                colors,
+                colorOff,
+                blocks,
+                floors,
+                blockOff,
+                surfaceWindow,
+                floorWindow,
+                dstArgb,
+                dstX,
+                dstY,
+                dstStride,
+                originX,
+                originZ,
+                colorizer);
+    }
+
+    /** Like the overload above, coloring with {@code with}. */
+    public static void rasterizeChunkArgb(
+            byte[] colors,
+            int colorOff,
+            int @Nullable [] blocks,
+            int @Nullable [] floors,
+            int blockOff,
+            short[] surfaceWindow,
+            short[] floorWindow,
+            int[] dstArgb,
+            int dstX,
+            int dstY,
+            int dstStride,
+            int originX,
+            int originZ,
+            Colorizer with) {
+        Scratch scratch = SCRATCH.get();
+        byte[] packed = scratch.packedColors;
+        System.arraycopy(colors, colorOff, packed, 0, COLUMNS);
+        relief(surfaceWindow, scratch.shade);
+        relief(floorWindow, scratch.floorShade);
+        int[] pixels = scratch.chunkPixels;
+        with.colorChunk(
+                packed,
+                blocks,
+                floors,
+                blockOff,
+                scratch.shade,
+                scratch.floorShade,
+                originX,
+                originZ,
+                pixels);
+        for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+            System.arraycopy(pixels, lz << 4, dstArgb, (dstY + lz) * dstStride + dstX, CHUNK_SIDE);
+        }
+    }
+
+    /**
+     * Downsamples a {@code srcSize × srcSize} ARGB image by 2×2 into a quadrant of {@code dstArgb},
+     * averaging only non-transparent pixels so explored coastlines stay crisp against empty space.
+     */
+    public static void downsample2x2(
+            int[] srcArgb, int srcSize, int[] dstArgb, int dstX, int dstY, int dstStride) {
+        int half = srcSize >>> 1;
+        for (int y = 0; y < half; y++) {
+            int sy0 = (y << 1) * srcSize;
+            int sy1 = sy0 + srcSize;
+            int dy = (dstY + y) * dstStride + dstX;
+            for (int x = 0; x < half; x++) {
+                int sx = x << 1;
+                int p0 = srcArgb[sy0 + sx];
+                int p1 = srcArgb[sy0 + sx + 1];
+                int p2 = srcArgb[sy1 + sx];
+                int p3 = srcArgb[sy1 + sx + 1];
+                int r = 0, g = 0, b = 0, count = 0;
+                if ((p0 & 0xFF000000) != 0) {
+                    r += (p0 >>> 16) & 0xFF;
+                    g += (p0 >>> 8) & 0xFF;
+                    b += p0 & 0xFF;
+                    count++;
+                }
+                if ((p1 & 0xFF000000) != 0) {
+                    r += (p1 >>> 16) & 0xFF;
+                    g += (p1 >>> 8) & 0xFF;
+                    b += p1 & 0xFF;
+                    count++;
+                }
+                if ((p2 & 0xFF000000) != 0) {
+                    r += (p2 >>> 16) & 0xFF;
+                    g += (p2 >>> 8) & 0xFF;
+                    b += p2 & 0xFF;
+                    count++;
+                }
+                if ((p3 & 0xFF000000) != 0) {
+                    r += (p3 >>> 16) & 0xFF;
+                    g += (p3 >>> 8) & 0xFF;
+                    b += p3 & 0xFF;
+                    count++;
+                }
+                dstArgb[dy + x] =
+                        count == 0
+                                ? 0
+                                : 0xFF000000
+                                        | ((r / count) << 16)
+                                        | ((g / count) << 8)
+                                        | (b / count);
+            }
+        }
+    }
+}

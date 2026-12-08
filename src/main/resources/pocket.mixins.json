@@ -1,0 +1,26 @@
+{
+	"required": true,
+	"package": "io.github.oqydhygf.pocket.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"mixins": [
+		"EntityOwnerReferenceAccessor",
+		"ItemOwnerAccessor",
+		"ServerLevelExplosionMixin",
+		"WindChargedMobEffectMixin",
+		"SimpleRegionStorageAccessor",
+		"PendingStoreAccessor",
+		"RegionFileMapMixin",
+		"RegionFileStorageMapMixin",
+		"IOWorkerMapMixin",
+		"ChunkMapMapAccessor",
+		"LevelChunkMapStampMixin",
+		"ChunkAccessMapStampMixin",
+		"PalettedContainerMapMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

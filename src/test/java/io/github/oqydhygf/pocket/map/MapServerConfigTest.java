@@ -1,0 +1,154 @@
+package io.github.oqydhygf.pocket.map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+final class MapServerConfigTest {
+    @TempDir Path tempDir;
+
+    @Test
+    void configRoundTripsAndClampsBounds() {
+        Path file = tempDir.resolve("pocket-server.json");
+        MapServerConfig cfg = MapServerConfig.load(file, msg -> fail(msg));
+        // Both features default to operators only; the singleplayer host counts as one.
+        assertTrue(cfg.allowMapFill);
+        assertTrue(cfg.allow3DView);
+        assertTrue(cfg.mapFillOperatorsOnly);
+        assertTrue(cfg.view3DOperatorsOnly);
+        assertEquals(256, cfg.max3DAreaChunks);
+
+        cfg.allow3DView = false;
+        cfg.mapFillOperatorsOnly = false;
+        cfg.max3DAreaChunks = 999_999; // clamped to 1024
+        cfg.mapFillChunksPerSecond = 0; // clamped to 1
+        cfg.save(file, msg -> fail(msg));
+
+        MapServerConfig reloaded = MapServerConfig.load(file, msg -> fail(msg));
+        assertFalse(reloaded.allow3DView);
+        assertFalse(reloaded.mapFillOperatorsOnly);
+        assertEquals(1024, reloaded.max3DAreaChunks);
+        assertEquals(1, reloaded.mapFillChunksPerSecond);
+    }
+
+    @Test
+    void brokenFileFailsClosedAtStartupAndIsLeftAlone() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        // Half-written: the permissive defaults must not fill in the unread fields.
+        String broken = "{\n  \"allowMapFill\": false,\n  \"allow3D";
+        Files.writeString(file, broken);
+        List<String> warnings = new ArrayList<>();
+
+        assertNull(MapServerConfig.load(file, warnings::add));
+        assertEquals(1, warnings.size());
+
+        MapServerConfig cfg = new MapServerConfig.Watcher(file, warnings::add).loadInitial();
+        assertFalse(cfg.allowMapFill);
+        assertFalse(cfg.allow3DView);
+        assertEquals(2, warnings.size());
+        assertTrue(warnings.get(1).contains("disabled"), warnings.get(1));
+        assertEquals(broken, Files.readString(file));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "",
+                "[]",
+                "{\"allow3DView\": \"false\"}",
+                "{\"allow3DView\": null}",
+                "{\"allow3DView\": 0}",
+                "{\"allow3DView\": flase}",
+                "{\"max3DAreaChunks\": \"two\"}",
+                "{\"max3DAreaChunks\": 1.5}",
+                "{\"max3DAreaChunks\": true}",
+                "{\"max3DAreaChunks\": NaN}",
+                "{\"allow3DView\": false} trailing"
+            })
+    void wrongValueTypesAreRejected(String json) throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        Files.writeString(file, json);
+        List<String> warnings = new ArrayList<>();
+        assertNull(MapServerConfig.load(file, warnings::add));
+        assertEquals(1, warnings.size());
+    }
+
+    @Test
+    void outOfRangeValuesAreClamped() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        Files.writeString(
+                file,
+                """
+                {
+                  "max3DAreaChunks": 99999999999,
+                  "mapFillChunksPerSecond": -5,
+                  "view3DChunksPerSecond": 2.0
+                }
+                """);
+        MapServerConfig cfg = MapServerConfig.load(file, msg -> fail(msg));
+        assertNotNull(cfg);
+        assertEquals(1024, cfg.max3DAreaChunks);
+        assertEquals(1, cfg.mapFillChunksPerSecond);
+        assertEquals(2, cfg.view3DChunksPerSecond);
+        // Keys left out keep their defaults.
+        assertTrue(cfg.allow3DView);
+    }
+
+    @Test
+    void unknownKeysWarnButStillLoad() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        Files.writeString(file, "{\"alow3DView\": false, \"allowMapFill\": false}");
+        List<String> warnings = new ArrayList<>();
+        MapServerConfig cfg = MapServerConfig.load(file, warnings::add);
+        assertNotNull(cfg);
+        assertFalse(cfg.allowMapFill);
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.getFirst().contains("alow3DView"), warnings.getFirst());
+    }
+
+    @Test
+    void reloadKeepsCurrentSettingsUntilTheFileIsFixed() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        Files.writeString(file, "{\"allow3DView\": false}");
+        FileTime mtime = FileTime.fromMillis(1_000_000L);
+        Files.setLastModifiedTime(file, mtime);
+        List<String> warnings = new ArrayList<>();
+        MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, warnings::add);
+        assertFalse(watcher.loadInitial().allow3DView);
+        assertNull(watcher.poll(), "unchanged file");
+
+        FileTime brokenMtime = FileTime.fromMillis(2_000_000L);
+        Files.writeString(file, "{\"allow3DView\": true,");
+        Files.setLastModifiedTime(file, brokenMtime);
+        assertNull(watcher.poll());
+        assertNull(watcher.poll());
+        assertEquals(1, warnings.size(), "the same failure is reported once: " + warnings);
+        assertTrue(warnings.getFirst().contains("keeping"), warnings.getFirst());
+
+        // Fixed within the same mtime tick: still picked up, since broken files are retried.
+        Files.writeString(file, "{\"allow3DView\": true, \"max3DAreaChunks\": 0}");
+        Files.setLastModifiedTime(file, brokenMtime);
+        MapServerConfig fixed = watcher.poll();
+        assertNotNull(fixed);
+        assertTrue(fixed.allow3DView);
+        assertEquals(1, fixed.max3DAreaChunks);
+        assertNull(watcher.poll(), "applied file is not re-read");
+        assertEquals(1, warnings.size());
+    }
+
+    @Test
+    void missingFileIsCreatedWithDefaults() {
+        Path file = tempDir.resolve("config").resolve("pocket-server.json");
+        MapServerConfig cfg = new MapServerConfig.Watcher(file, msg -> fail(msg)).loadInitial();
+        assertTrue(cfg.allowMapFill);
+        assertTrue(Files.exists(file));
+    }
+}

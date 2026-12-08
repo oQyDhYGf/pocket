@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "pocket-gametest",
+  "version": "${version}",
+  "name": "Pocket client tests",
+  "environment": "client",
+  "mixins": ["pocket.gametest.mixins.json"],
+  "entrypoints": {
+    "main": ["io.github.oqydhygf.pocket.client.screen.ComplexStateGameTest"],
+    "fabric-client-gametest": ["io.github.oqydhygf.pocket.client.gametest.PocketGameTests"]
+  }
+}

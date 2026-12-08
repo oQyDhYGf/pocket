@@ -1,0 +1,39 @@
+{
+	"schemaVersion": 1,
+	"id": "pocket",
+	"version": "${version}",
+	"name": "Pocket",
+	"description": "See how Minecraft works and build commands without typing them: a textured 2D and server-streamed 3D world map with waypoints, explosion and pickup ranges, mob searches, entity data, hitboxes, saved block scans, block and entity encyclopedias, Nether chunk borders and portal linking ranges, a command editor, an inventory-style give & summon menu, and relative/absolute coordinate conversion for command blocks. Works in singleplayer and multiplayer, and is optional on servers.",
+	"authors": [
+		"oQyDhYGf"
+	],
+	"contact": {
+		"homepage": "https://github.com/oQyDhYGf/pocket",
+		"sources": "https://github.com/oQyDhYGf/pocket",
+		"issues": "https://github.com/oQyDhYGf/pocket/issues"
+	},
+	"license": "MIT",
+	"icon": "assets/pocket/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"io.github.oqydhygf.pocket.PocketMod"
+		],
+		"client": [
+			"io.github.oqydhygf.pocket.client.PocketClient"
+		]
+	},
+	"mixins": [
+		"pocket.mixins.json",
+		{
+			"config": "pocket.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=${loader_version}",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": ">=${fabric_api_version}"
+	}
+}

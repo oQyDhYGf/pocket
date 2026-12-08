@@ -1,0 +1,43 @@
+{
+	"required": true,
+	"package": "io.github.oqydhygf.pocket.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"LocalPlayerMixin",
+		"ExplosionPacketMixin",
+		"ExplosionSourceRemovalMixin",
+		"PressurePlateBlockAccessor",
+		"DetectorRailBlockAccessor",
+		"ButtonBlockAccessor",
+		"BlockMechanicsAccessor",
+		"FireBlockAccessor",
+		"FlowingFluidAccessor",
+		"PistonStructureResolverAccessor",
+		"VoxelShapeAccessor",
+		"OwnerQueryPacketMixin",
+		"ReportingContextAccessor",
+		"BlockScanUpdateMixin",
+		"ClientLevelScanMixin",
+		"PreparedGizmoSinkMixin",
+		"EntitySelectorAccessor",
+		"EntityArgumentAccessor",
+		"CommandBlockEditScreenAccessor",
+		"EditBoxMixin",
+		"CommandSuggestionsMixin",
+		"CommandBlockScreenMixin",
+		"GuiGraphicsExtractorAccessor",
+		"SpriteContentsAccessor",
+		"ChatComponentWaypointMixin",
+		"ChatScreenWaypointMixin",
+		"GameRendererBobInvoker",
+		"RenderTypeAccessor",
+		"RenderSetupAccessor",
+		"TextureBindingAccessor"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

@@ -1,0 +1,352 @@
+package io.github.oqydhygf.pocket.map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.world.level.material.MapColor;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+final class MapTileStoreTest {
+    @TempDir Path tempDir;
+
+    private static byte[] solidColors(MapColor color) {
+        byte[] arr = new byte[SurfaceData.COLUMNS];
+        Arrays.fill(arr, color.getPackedId(MapColor.Brightness.NORMAL));
+        return arr;
+    }
+
+    private static short[] flatHeights(short y) {
+        short[] arr = new short[SurfaceData.COLUMNS];
+        Arrays.fill(arr, y);
+        return arr;
+    }
+
+    @Test
+    void tileFileRoundTripPreservesChunksAndStampsButNotRemovedChunks() throws Exception {
+        MapTile tile = new MapTile(-2, 3);
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        byte[] stone = solidColors(MapColor.STONE);
+        short[] h80 = flatHeights((short) 80);
+
+        int idxA = MapTile.localIndex(-64, 96);
+        int idxB = MapTile.localIndex(-33, 127);
+        int idxGone = MapTile.localIndex(-50, 100);
+
+        assertTrue(tile.putChunk(idxA, grass, 0, h64, 0, 123456789L, true));
+        assertTrue(tile.putChunk(idxB, stone, 0, h80, 0, 987654321L, true));
+        assertTrue(tile.putChunk(idxGone, grass, 0, h80, 0, 5L, true));
+        assertTrue(tile.removeChunk(idxGone, true));
+        assertFalse(tile.removeChunk(idxGone, true), "Only a saved chunk can be removed");
+
+        Path file = tempDir.resolve("t.-2.3.umap");
+        MapTile.writeFile(file, tile.snapshot());
+        assertTrue(Files.isRegularFile(file));
+
+        MapTile loaded = MapTile.readFile(file, -2, 3);
+        assertEquals(2, loaded.presentCount());
+        assertEquals(SurfaceData.STATUS_PRESENT, loaded.status(idxA));
+        assertEquals(123456789L, loaded.stamp(idxA));
+        assertEquals(SurfaceData.hashCanonical(grass, 0, h64, 0, null, null, 0), loaded.hash(idxA));
+        assertEquals(64, loaded.heightAt(idxA, 5, 7));
+
+        assertEquals(SurfaceData.STATUS_PRESENT, loaded.status(idxB));
+        assertEquals(987654321L, loaded.stamp(idxB));
+        assertEquals(80, loaded.heightAt(idxB, 15, 15));
+
+        assertEquals(SurfaceData.STATUS_ABSENT, loaded.status(idxGone));
+    }
+
+    @Test
+    void storeSeparatesDimensionsPropagatesLodsAndReloadsAfterEviction() throws Exception {
+        String world = "singleplayer:/tmp/test-world";
+        byte[] grass = solidColors(MapColor.GRASS);
+        byte[] netherrack = solidColors(MapColor.NETHER);
+        short[] h64 = flatHeights((short) 64);
+        short[] h127 = flatHeights((short) 127);
+
+        // Use a small 4 MiB cap and fill enough tiles + LODs to force eviction.
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, world, 4L * 1024 * 1024, msg -> fail("Unexpected: " + msg))) {
+            store.putChunk("minecraft:overworld", 0, 0, grass, 0, h64, 0, 111L);
+            store.putChunk("minecraft:the_nether", 0, 0, netherrack, 0, h127, 0, 222L);
+            store.putChunk("minecraft:overworld", 1, 0, grass, 0, h64, 0, 333L);
+            store.removeChunk("minecraft:overworld", 1, 0);
+            store.removeChunk("minecraft:overworld", 2, 0);
+            store.flush();
+
+            assertTrue(store.knownDimensions().contains("minecraft:overworld"));
+            assertTrue(store.knownDimensions().contains("minecraft:the_nether"));
+            assertTrue(Files.isRegularFile(store.tilePath("minecraft:overworld", 0, 0)));
+            assertTrue(Files.isRegularFile(store.tilePath("minecraft:the_nether", 0, 0)));
+            for (int lod = 1; lod <= MapTileStore.MAX_LOD; lod++) {
+                assertTrue(
+                        Files.isRegularFile(store.lodPath("minecraft:overworld", lod, 0, 0)),
+                        "Missing LOD" + lod + " file");
+            }
+        }
+
+        // Reopen in a fresh store instance (empty RAM) and verify async load & dimension isolation.
+        try (MapTileStore reopened =
+                new MapTileStore(
+                        tempDir, world, 4L * 1024 * 1024, msg -> fail("Unexpected: " + msg))) {
+            assertTrue(reopened.knownDimensions().contains("minecraft:overworld"));
+            assertTrue(reopened.knownDimensions().contains("minecraft:the_nether"));
+
+            reopened.requestTileAsync("minecraft:overworld", 0, 0, 0);
+            reopened.requestTileAsync("minecraft:the_nether", 0, 0, 0);
+            reopened.requestTileAsync("minecraft:overworld", 1, 0, 0);
+
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while ((reopened.getLoadedTile("minecraft:overworld", 0, 0) == null
+                            || reopened.getLoadedTile("minecraft:the_nether", 0, 0) == null
+                            || reopened.getLoadedLod("minecraft:overworld", 1, 0, 0) == null)
+                    && System.nanoTime() < deadline) {
+                reopened.drainCompleted();
+                Thread.sleep(5);
+            }
+
+            MapTile ow = reopened.getLoadedTile("minecraft:overworld", 0, 0);
+            MapTile nether = reopened.getLoadedTile("minecraft:the_nether", 0, 0);
+            MapTileStore.LodTile lod1 = reopened.getLoadedLod("minecraft:overworld", 1, 0, 0);
+            assertNotNull(ow);
+            assertNotNull(nether);
+            assertNotNull(lod1);
+            assertEquals(111L, ow.stamp(MapTile.localIndex(0, 0)));
+            assertEquals(SurfaceData.STATUS_ABSENT, ow.status(MapTile.localIndex(1, 0)));
+            assertEquals(SurfaceData.STATUS_ABSENT, ow.status(MapTile.localIndex(2, 0)));
+            assertEquals(222L, nether.stamp(MapTile.localIndex(0, 0)));
+            assertEquals(
+                    MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL), lod1.argb[0]);
+            assertEquals(0, lod1.argb[511 * 512 + 511]);
+        }
+    }
+
+    @Test
+    void zoomedOutLevelsKnowWhatTheyMissAndCatchUpWhenAsked() throws Exception {
+        String dim = "minecraft:overworld";
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir,
+                        "singleplayer:/tmp/lod-world",
+                        16L * 1024 * 1024,
+                        msg -> fail("Unexpected: " + msg))) {
+            assertFalse(store.hasPendingLodWork());
+            store.putChunk(dim, 3, 5, grass, 0, h64, 0, 1L);
+            MapTileStore.TileKey changed = new MapTileStore.TileKey(dim, 0, 0, 0);
+            // Every level above the changed tile misses it; others and other dimensions do not.
+            assertTrue(store.hasPendingLodWork());
+            assertEquals(List.of(changed), store.staleUnder(dim, 1, 0, 0));
+            assertEquals(List.of(changed), store.staleUnder(dim, 3, 0, 0));
+            assertTrue(store.staleUnder(dim, 1, 1, 0).isEmpty());
+            assertTrue(store.staleUnder("minecraft:the_nether", 1, 0, 0).isEmpty());
+
+            // Asked (as a zoomed-out map keeps doing), the levels catch up without the usual
+            // delay, once the tile the chunk went into has loaded.
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (store.hasPendingLodWork() && System.nanoTime() < deadline) {
+                store.drainCompleted();
+                store.rebuildLodsSoon(32);
+                Thread.sleep(5);
+            }
+            assertFalse(store.hasPendingLodWork());
+            assertTrue(store.staleUnder(dim, 1, 0, 0).isEmpty());
+            store.requestTileAsync(dim, 1, 0, 0);
+            while (store.getLoadedLod(dim, 1, 0, 0) == null && System.nanoTime() < deadline) {
+                store.drainCompleted();
+                Thread.sleep(5);
+            }
+            MapTileStore.LodTile lod1 = store.getLoadedLod(dim, 1, 0, 0);
+            assertNotNull(lod1);
+            // Chunk (3, 5) covers level-1 pixels 24-31 across and 40-47 down.
+            assertEquals(
+                    MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL),
+                    lod1.argb[44 * MapTile.TILE_PIXELS + 28]);
+        }
+    }
+
+    @Test
+    void dimensionFolderNamesStayInsideTheWorldFolderAndNeverCollide() {
+        // Existing maps of plain identifiers keep their folders.
+        assertEquals(
+                "minecraft__overworld", MapTileStore.dimensionFolderName("minecraft:overworld"));
+        assertEquals(
+                "minecraft__the_nether", MapTileStore.dimensionFolderName("minecraft:the_nether"));
+        assertEquals("mod-x__sky.v2", MapTileStore.dimensionFolderName("mod-x:sky.v2"));
+
+        Path world = tempDir.resolve("world");
+        List<String> odd =
+                List.of(
+                        "",
+                        ".",
+                        "..",
+                        "a_:b",
+                        "a:_b",
+                        "a__b",
+                        "a:b",
+                        "con",
+                        "nul.x",
+                        "com1",
+                        "end.",
+                        "../../escape",
+                        "Mixed:Case",
+                        "x".repeat(300),
+                        "x".repeat(300) + "y");
+        Set<String> names = new HashSet<>();
+        for (String dimension : odd) {
+            String name = MapTileStore.dimensionFolderName(dimension);
+            assertTrue(names.add(name), "collision for " + dimension + ": " + name);
+            assertTrue(name.length() <= 80, name);
+            assertFalse(name.endsWith("."), name);
+            assertFalse(name.contains("/") || name.contains("\\"), name);
+            assertNotEquals("con", name.split("\\.")[0]);
+            assertNotEquals("nul", name.split("\\.")[0]);
+            assertNotEquals("com1", name.split("\\.")[0]);
+            assertEquals(world, world.resolve(name).normalize().getParent(), name);
+            assertEquals(name, MapTileStore.dimensionFolderName(dimension));
+        }
+        assertEquals("a__b", MapTileStore.dimensionFolderName("a:b"));
+    }
+
+    @Test
+    void lruEvictionFlushesDirtyTilesAndEnforcesMemoryCap() throws Exception {
+        String world = "server:example.test:25565";
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, world, 4L * 1024 * 1024, msg -> fail("Unexpected: " + msg))) {
+            // Write 10 tiles with 256 chunks each (~216 KiB each, plus LODs of 1 MiB each -> > 4
+            // MiB)
+            for (int tx = 0; tx < 10; tx++) {
+                for (int i = 0; i < 256; i++) {
+                    store.putChunk(
+                            "minecraft:overworld",
+                            tx * 32 + (i & 31),
+                            i >>> 5,
+                            grass,
+                            0,
+                            h64,
+                            0,
+                            tx + 1);
+                }
+                store.saveDirtyAsync(1);
+                store.drainCompleted();
+            }
+            assertTrue(
+                    store.usedBytes() <= store.maxBytes(),
+                    "RAM cache exceeded cap: " + store.usedBytes() + " > " + store.maxBytes());
+            store.flush();
+            // Every tile must exist on disk even if evicted from RAM.
+            for (int tx = 0; tx < 10; tx++) {
+                assertTrue(
+                        Files.isRegularFile(store.tilePath("minecraft:overworld", tx, 0)),
+                        "Evicted tile " + tx + " was not saved to disk");
+            }
+        }
+    }
+
+    @Test
+    void lodRebuildIsBatchedAndMatchesChildren() throws Exception {
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "lod-world", 64L * 1024 * 1024, msg -> fail(msg))) {
+            // Four sibling tiles share every LOD parent.
+            for (int tx = 0; tx < 2; tx++) {
+                for (int tz = 0; tz < 2; tz++) {
+                    store.putChunk("minecraft:overworld", tx * 32, tz * 32, grass, 0, h64, 0, 1L);
+                }
+            }
+            store.flush();
+            assertEquals(0, store.pendingLodTiles());
+            for (int level = 1; level <= MapTileStore.MAX_LOD; level++) {
+                assertTrue(Files.isRegularFile(store.lodPath("minecraft:overworld", level, 0, 0)));
+            }
+            int[] lod1 =
+                    MapTile.readLodFile(store.lodPath("minecraft:overworld", 1, 0, 0), 1, 0, 0);
+            int grassArgb = MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL);
+            // Chunk (0,0) of each child lands in its own quadrant of the parent.
+            assertEquals(grassArgb, lod1[0]);
+            assertEquals(grassArgb, lod1[256]);
+            assertEquals(grassArgb, lod1[256 * 512]);
+            assertEquals(grassArgb, lod1[256 * 512 + 256]);
+            assertEquals(0, lod1[100 * 512 + 100]);
+        }
+    }
+
+    @Test
+    void pinnedTilesSurviveEvictionUntilTheyLeaveTheFrame() throws Exception {
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "pin-world", 4L * 1024 * 1024, msg -> fail(msg))) {
+            // Create 10 tiles of ~800 KiB each (far above the 4 MiB cap).
+            for (int tx = 0; tx < 10; tx++) {
+                for (int i = 0; i < 1024; i++) {
+                    store.putChunk(
+                            "minecraft:overworld",
+                            tx * 32 + (i & 31),
+                            i >>> 5,
+                            grass,
+                            0,
+                            h64,
+                            0,
+                            1L);
+                }
+            }
+            store.flush();
+            // A frame that draws all 10 tiles: load them and touch them every frame.
+            for (int tx = 0; tx < 10; tx++) store.requestTileAsync("minecraft:overworld", 0, tx, 0);
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            int resident = 0;
+            while (resident < 10 && System.nanoTime() < deadline) {
+                store.advanceEpoch();
+                store.drainCompleted();
+                resident = 0;
+                for (int tx = 0; tx < 10; tx++) {
+                    if (store.getLoadedTile("minecraft:overworld", tx, 0) != null) {
+                        resident++;
+                    } else {
+                        store.requestTileAsync("minecraft:overworld", 0, tx, 0);
+                    }
+                }
+                Thread.sleep(2);
+            }
+            assertEquals(10, resident, "Visible tiles must all stay resident while drawn");
+            assertTrue(store.usedBytes() > store.maxBytes());
+            assertTrue(store.usedBytes() <= store.maxBytes() + store.pinnedBytes());
+
+            // Once the frame stops drawing them, the next insertion shrinks back under the cap.
+            store.advanceEpoch();
+            store.advanceEpoch();
+            store.putChunk("minecraft:overworld", 0, 0, grass, 0, h64, 0, 2L);
+            assertTrue(store.usedBytes() <= store.maxBytes() + store.pinnedBytes());
+            assertTrue(store.usedBytes() <= store.maxBytes() + 1024 * 1024);
+        }
+    }
+
+    @Test
+    void removedChunksHideStaleSlotData() {
+        MapTile tile = new MapTile(0, 0);
+        int idx = MapTile.localIndex(3, 4);
+        tile.putChunk(idx, solidColors(MapColor.GRASS), 0, flatHeights((short) 72), 0, 1L, true);
+        assertEquals(72, tile.heightAt(idx, 5, 5));
+        assertTrue(tile.chunkDataOffset(idx) >= 0);
+
+        assertTrue(tile.removeChunk(idx, true));
+        assertEquals(SurfaceData.NO_HEIGHT, tile.heightAt(idx, 5, 5));
+        assertEquals(0, tile.colorAt(idx, 5, 5));
+        assertEquals(-1, tile.chunkDataOffset(idx));
+    }
+}

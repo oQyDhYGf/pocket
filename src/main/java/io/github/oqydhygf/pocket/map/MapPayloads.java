@@ -1,0 +1,329 @@
+package io.github.oqydhygf.pocket.map;
+
+import io.github.oqydhygf.pocket.Pocket;
+import io.github.oqydhygf.pocket.sync.SyncPayloads;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.ChunkPos;
+
+/**
+ * Compact binary custom payloads for server-assisted 2D map surfaces and 3D voxel streaming.
+ *
+ * <p>Minecraft 26.2 enforces 32,767 bytes max for serverbound custom payloads and 1,048,576 bytes
+ * max for clientbound custom payloads; every codec below enforces strict bounds well below those
+ * limits.
+ */
+public final class MapPayloads {
+    public static final int MAX_SURFACE_CHUNKS = 128;
+    public static final int MAX_VOXEL_CHUNKS = 64;
+    public static final int MAX_CLIENTBOUND_BLOB = 512 * 1024;
+    public static final int MAX_DIMENSIONS = 64;
+
+    public static final byte DENY_NONE = 0;
+    public static final byte DENY_DISABLED = 1;
+    public static final byte DENY_OPS_ONLY = 2;
+
+    /** Cancel kinds; each request kind has its own request ID sequence. */
+    public static final byte CANCEL_SURFACE = 1;
+
+    public static final byte CANCEL_VOXEL = 2;
+
+    private MapPayloads() {}
+
+    private static Identifier channel(String name) {
+        return Pocket.id("v" + SyncPayloads.PROTOCOL + "/map_" + name);
+    }
+
+    /**
+     * Sent on join (and on config/permission changes) so the client knows what the server allows.
+     */
+    public record Capabilities(
+            boolean canFill,
+            boolean can3D,
+            byte deny3DReason,
+            int max3DAreaChunks,
+            List<Identifier> dimensions)
+            implements CustomPacketPayload {
+        public static final Type<Capabilities> TYPE = new Type<>(channel("caps"));
+        static final StreamCodec<FriendlyByteBuf, Capabilities> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            buf.writeBoolean(p.canFill);
+                            buf.writeBoolean(p.can3D);
+                            buf.writeByte(p.deny3DReason);
+                            buf.writeVarInt(p.max3DAreaChunks);
+                            int dimCount = Math.min(p.dimensions.size(), MAX_DIMENSIONS);
+                            buf.writeVarInt(dimCount);
+                            for (int i = 0; i < dimCount; i++) {
+                                Identifier.STREAM_CODEC.encode(buf, p.dimensions.get(i));
+                            }
+                        },
+                        buf -> {
+                            boolean canFill = buf.readBoolean();
+                            boolean can3D = buf.readBoolean();
+                            byte deny3D = buf.readByte();
+                            int max3D = buf.readVarInt();
+                            int dimCount = Math.clamp(buf.readVarInt(), 0, MAX_DIMENSIONS);
+                            List<Identifier> dims = new ArrayList<>(dimCount);
+                            for (int i = 0; i < dimCount; i++) {
+                                dims.add(Identifier.STREAM_CODEC.decode(buf));
+                            }
+                            return new Capabilities(
+                                    canFill, can3D, deny3D, max3D, List.copyOf(dims));
+                        });
+
+        @Override
+        public Type<Capabilities> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * Client request for chunk surfaces, closest to the view center first. A chunk the client has
+     * never seen has hash {@code 0} and is always answered with its surface; a known chunk carries
+     * its 64-bit canonical surface hash and last server stamp ({@code 0} if unstamped) and is
+     * answered "unchanged" while it matches. {@code underRoof} asks for a ceiling dimension's
+     * caverns instead of its top.
+     *
+     * <p>Wire format per chunk: a flag byte, zigzag-varint X/Z deltas from the previous chunk, then
+     * the hash and stamp only when known — about 19 bytes for a stamped chunk and 3 for an unseen
+     * one instead of a flat 24.
+     */
+    public record SurfaceRequest(
+            Identifier dimension,
+            int requestId,
+            long[] chunks,
+            long[] hashes,
+            long[] stamps,
+            boolean underRoof)
+            implements CustomPacketPayload {
+        private static final int FLAG_HASH = 1;
+        private static final int FLAG_STAMP = 2;
+
+        public static final Type<SurfaceRequest> TYPE = new Type<>(channel("surface_req"));
+        static final StreamCodec<FriendlyByteBuf, SurfaceRequest> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeVarInt(p.requestId);
+                            buf.writeBoolean(p.underRoof);
+                            int n = Math.min(p.chunks.length, MAX_SURFACE_CHUNKS);
+                            buf.writeVarInt(n);
+                            int prevX = 0;
+                            int prevZ = 0;
+                            for (int i = 0; i < n; i++) {
+                                long hash = p.hashes[i];
+                                long stamp = p.stamps[i];
+                                int x = ChunkPos.getX(p.chunks[i]);
+                                int z = ChunkPos.getZ(p.chunks[i]);
+                                buf.writeByte(
+                                        (hash != 0L ? FLAG_HASH : 0)
+                                                | (stamp != 0L ? FLAG_STAMP : 0));
+                                buf.writeVarInt(zigzag(x - prevX));
+                                buf.writeVarInt(zigzag(z - prevZ));
+                                prevX = x;
+                                prevZ = z;
+                                if (hash != 0L) buf.writeLong(hash);
+                                if (stamp != 0L) buf.writeLong(stamp);
+                            }
+                        },
+                        buf -> {
+                            Identifier dim = Identifier.STREAM_CODEC.decode(buf);
+                            int reqId = buf.readVarInt();
+                            boolean underRoof = buf.readBoolean();
+                            int n = Math.clamp(buf.readVarInt(), 0, MAX_SURFACE_CHUNKS);
+                            long[] chunks = new long[n];
+                            long[] hashes = new long[n];
+                            long[] stamps = new long[n];
+                            int x = 0;
+                            int z = 0;
+                            for (int i = 0; i < n; i++) {
+                                int flags = buf.readUnsignedByte();
+                                x += unzigzag(buf.readVarInt());
+                                z += unzigzag(buf.readVarInt());
+                                chunks[i] = ChunkPos.pack(x, z);
+                                if ((flags & FLAG_HASH) != 0) hashes[i] = buf.readLong();
+                                if ((flags & FLAG_STAMP) != 0) stamps[i] = buf.readLong();
+                            }
+                            return new SurfaceRequest(
+                                    dim, reqId, chunks, hashes, stamps, underRoof);
+                        });
+
+        @Override
+        public Type<SurfaceRequest> type() {
+            return TYPE;
+        }
+    }
+
+    private static int zigzag(int value) {
+        return (value << 1) ^ (value >> 31);
+    }
+
+    private static int unzigzag(int value) {
+        return (value >>> 1) ^ -(value & 1);
+    }
+
+    /**
+     * Compact surface reply: unchanged chunks are marked in {@code unchangedBits} (1 bit/chunk),
+     * failed/unavailable chunks in {@code unavailableBits} (so the client backs off instead of
+     * treating them as unchanged), newly assigned server stamps are sent only for unchanged chunks
+     * whose stamp changed, and compressed surface data only for chunks that are new or changed.
+     */
+    public record SurfaceResponse(
+            Identifier dimension,
+            int requestId,
+            int checkedCount,
+            BitSet unchangedBits,
+            BitSet unavailableBits,
+            short[] stampedIndices,
+            long[] stampedValues,
+            byte[] changedCompressedBatch)
+            implements CustomPacketPayload {
+        public static final Type<SurfaceResponse> TYPE = new Type<>(channel("surface_res"));
+        static final StreamCodec<FriendlyByteBuf, SurfaceResponse> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeVarInt(p.requestId);
+                            int checked = Math.clamp(p.checkedCount, 0, MAX_SURFACE_CHUNKS);
+                            buf.writeVarInt(checked);
+                            buf.writeFixedBitSet(p.unchangedBits, checked);
+                            buf.writeFixedBitSet(p.unavailableBits, checked);
+                            int stamped = Math.min(p.stampedIndices.length, MAX_SURFACE_CHUNKS);
+                            buf.writeVarInt(stamped);
+                            for (int i = 0; i < stamped; i++) {
+                                buf.writeShort(p.stampedIndices[i]);
+                                buf.writeLong(p.stampedValues[i]);
+                            }
+                            buf.writeByteArray(p.changedCompressedBatch);
+                        },
+                        buf -> {
+                            Identifier dim = Identifier.STREAM_CODEC.decode(buf);
+                            int reqId = buf.readVarInt();
+                            int checked = Math.clamp(buf.readVarInt(), 0, MAX_SURFACE_CHUNKS);
+                            BitSet unchanged = buf.readFixedBitSet(checked);
+                            BitSet unavailable = buf.readFixedBitSet(checked);
+                            int stamped = Math.clamp(buf.readVarInt(), 0, MAX_SURFACE_CHUNKS);
+                            short[] indices = new short[stamped];
+                            long[] values = new long[stamped];
+                            for (int i = 0; i < stamped; i++) {
+                                indices[i] = buf.readShort();
+                                values[i] = buf.readLong();
+                            }
+                            byte[] changed = buf.readByteArray(MAX_CLIENTBOUND_BLOB);
+                            return new SurfaceResponse(
+                                    dim,
+                                    reqId,
+                                    checked,
+                                    unchanged,
+                                    unavailable,
+                                    indices,
+                                    values,
+                                    changed);
+                        });
+
+        @Override
+        public Type<SurfaceResponse> type() {
+            return TYPE;
+        }
+    }
+
+    /** Client request for simplified 3D voxel chunks within the allowed 3D area. */
+    public record VoxelRequest(Identifier dimension, int requestId, long[] chunks)
+            implements CustomPacketPayload {
+        public static final Type<VoxelRequest> TYPE = new Type<>(channel("3d_req"));
+        static final StreamCodec<FriendlyByteBuf, VoxelRequest> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeVarInt(p.requestId);
+                            int n = Math.min(p.chunks.length, MAX_VOXEL_CHUNKS);
+                            buf.writeVarInt(n);
+                            for (int i = 0; i < n; i++) buf.writeLong(p.chunks[i]);
+                        },
+                        buf -> {
+                            Identifier dim = Identifier.STREAM_CODEC.decode(buf);
+                            int reqId = buf.readVarInt();
+                            int n = Math.clamp(buf.readVarInt(), 0, MAX_VOXEL_CHUNKS);
+                            long[] chunks = new long[n];
+                            for (int i = 0; i < n; i++) chunks[i] = buf.readLong();
+                            return new VoxelRequest(dim, reqId, chunks);
+                        });
+
+        @Override
+        public Type<VoxelRequest> type() {
+            return TYPE;
+        }
+    }
+
+    public record VoxelEntry(long chunkPos, byte status, byte[] compressedData) {}
+
+    public record VoxelResponse(Identifier dimension, int requestId, List<VoxelEntry> entries)
+            implements CustomPacketPayload {
+        public static final Type<VoxelResponse> TYPE = new Type<>(channel("3d_res"));
+        static final StreamCodec<FriendlyByteBuf, VoxelResponse> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeVarInt(p.requestId);
+                            int n = Math.min(p.entries.size(), MAX_VOXEL_CHUNKS);
+                            buf.writeVarInt(n);
+                            for (int i = 0; i < n; i++) {
+                                VoxelEntry e = p.entries.get(i);
+                                buf.writeLong(e.chunkPos);
+                                buf.writeByte(e.status);
+                                buf.writeByteArray(e.compressedData);
+                            }
+                        },
+                        buf -> {
+                            Identifier dim = Identifier.STREAM_CODEC.decode(buf);
+                            int reqId = buf.readVarInt();
+                            int n = Math.clamp(buf.readVarInt(), 0, MAX_VOXEL_CHUNKS);
+                            List<VoxelEntry> list = new ArrayList<>(n);
+                            for (int i = 0; i < n; i++) {
+                                long pos = buf.readLong();
+                                byte status = buf.readByte();
+                                byte[] data = buf.readByteArray(MAX_CLIENTBOUND_BLOB);
+                                list.add(new VoxelEntry(pos, status, data));
+                            }
+                            return new VoxelResponse(dim, reqId, List.copyOf(list));
+                        });
+
+        @Override
+        public Type<VoxelResponse> type() {
+            return TYPE;
+        }
+    }
+
+    /** Cancels pending server-side work for requests older than {@code minKeepRequestId}. */
+    public record CancelRequest(byte kind, int minKeepRequestId) implements CustomPacketPayload {
+        public static final Type<CancelRequest> TYPE = new Type<>(channel("cancel"));
+        static final StreamCodec<FriendlyByteBuf, CancelRequest> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            buf.writeByte(p.kind);
+                            buf.writeVarInt(p.minKeepRequestId);
+                        },
+                        buf -> new CancelRequest(buf.readByte(), buf.readVarInt()));
+
+        @Override
+        public Type<CancelRequest> type() {
+            return TYPE;
+        }
+    }
+
+    public static void register() {
+        PayloadTypeRegistry.clientboundPlay().register(Capabilities.TYPE, Capabilities.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(SurfaceRequest.TYPE, SurfaceRequest.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SurfaceResponse.TYPE, SurfaceResponse.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(VoxelRequest.TYPE, VoxelRequest.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(VoxelResponse.TYPE, VoxelResponse.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(CancelRequest.TYPE, CancelRequest.CODEC);
+    }
+}

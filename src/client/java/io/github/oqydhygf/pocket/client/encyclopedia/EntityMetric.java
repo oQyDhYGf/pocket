@@ -1,0 +1,249 @@
+package io.github.oqydhygf.pocket.client.encyclopedia;
+
+import io.github.oqydhygf.pocket.text.UiText;
+import java.util.function.Function;
+import net.minecraft.world.entity.EntityAttachment;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.phys.Vec3;
+
+/** Sortable entity facts; sizes are in blocks. */
+public enum EntityMetric {
+    WIDTH(Group.SIZE, UiText.mark("Width"), "", entry -> size(entry.width())),
+    LENGTH(
+            Group.SIZE,
+            UiText.mark("Length"),
+            UiText.mark("Hitboxes are square, so this always equals the width."),
+            entry -> size(entry.width())),
+    HEIGHT(Group.SIZE, UiText.mark("Height"), "", entry -> size(entry.height())),
+    EYE_HEIGHT(Group.SIZE, UiText.mark("Eye height"), "", entry -> size(entry.eyeHeight())),
+    VOLUME(
+            Group.SIZE,
+            UiText.mark("Volume"),
+            "",
+            entry -> size(entry.width() * entry.width() * entry.height())),
+    SPAWN_WIDTH(
+            Group.SIZE,
+            UiText.mark("Spawn space width"),
+            UiText.mark("Free space a natural spawn needs; larger than the hitbox for some mobs."),
+            entry -> size(entry.spawnBox().getXsize())),
+    SPAWN_HEIGHT(
+            Group.SIZE,
+            UiText.mark("Spawn space height"),
+            "",
+            entry -> size(entry.spawnBox().getYsize())),
+    SCALABLE(
+            Group.SIZE,
+            UiText.mark("Scales with size"),
+            UiText.mark("Babies and the Scale attribute resize the hitbox."),
+            entry -> MetricValue.flag(!entry.type().getDimensions().fixed()),
+            true),
+    RIDER_HEIGHT(
+            Group.SIZE,
+            UiText.mark("Rider seat height"),
+            "",
+            entry -> attachmentHeight(entry, EntityAttachment.PASSENGER)),
+    RIDING_OFFSET(
+            Group.SIZE,
+            UiText.mark("Riding offset"),
+            UiText.mark("Where its feet sit relative to a vehicle's seat; negative is lower."),
+            // The vehicle attachment is subtracted from the seat, so it is the opposite offset.
+            entry -> {
+                MetricValue point = attachmentHeight(entry, EntityAttachment.VEHICLE);
+                return point.available() ? MetricValue.number(0 - point.min()) : point;
+            }),
+    NAME_TAG_HEIGHT(
+            Group.SIZE,
+            UiText.mark("Name tag height"),
+            "",
+            entry -> attachmentHeight(entry, EntityAttachment.NAME_TAG)),
+    MAX_HEALTH(
+            Group.ATTRIBUTES,
+            UiText.mark("Max health"),
+            "",
+            entry -> size(entry.attribute(Attributes.MAX_HEALTH))),
+    ARMOR(
+            Group.ATTRIBUTES,
+            UiText.mark("Armor"),
+            "",
+            entry -> size(entry.attribute(Attributes.ARMOR))),
+    ATTACK_DAMAGE(
+            Group.ATTRIBUTES,
+            UiText.mark("Attack damage"),
+            "",
+            entry -> size(entry.attribute(Attributes.ATTACK_DAMAGE))),
+    MOVEMENT_SPEED(
+            Group.ATTRIBUTES,
+            UiText.mark("Movement speed"),
+            "",
+            entry -> size(entry.attribute(Attributes.MOVEMENT_SPEED))),
+    FOLLOW_RANGE(
+            Group.ATTRIBUTES,
+            UiText.mark("Follow range"),
+            "",
+            entry -> size(entry.attribute(Attributes.FOLLOW_RANGE))),
+    KNOCKBACK_RESISTANCE(
+            Group.ATTRIBUTES,
+            UiText.mark("Knockback resistance"),
+            "",
+            entry -> size(entry.attribute(Attributes.KNOCKBACK_RESISTANCE))),
+    MOB_CAP(
+            Group.SPAWNING,
+            UiText.mark("Mob cap"),
+            UiText.mark("Per 289 spawnable chunks: one player's worth."),
+            entry -> {
+                int max = entry.category().getMaxInstancesPerChunk();
+                return max < 0 ? MetricValue.unavailable() : MetricValue.number(max);
+            }),
+    DESPAWN_DISTANCE(
+            Group.SPAWNING,
+            UiText.mark("Despawn distance"),
+            UiText.mark(
+                    "Despawns at once beyond this distance from every player, and randomly beyond 32, unless persistent."),
+            entry ->
+                    entry.despawnsFarAway()
+                            ? MetricValue.number(entry.category().getDespawnDistance())
+                            : MetricValue.unavailable()),
+    TRACKING_RANGE(
+            Group.SPAWNING,
+            UiText.mark("Tracking range"),
+            UiText.mark("How far away players receive it, in blocks."),
+            entry -> MetricValue.number(entry.type().clientTrackingRange() * 16)),
+    UPDATE_INTERVAL(
+            Group.SPAWNING,
+            UiText.mark("Update interval"),
+            UiText.mark("Ticks between position updates."),
+            entry -> MetricValue.number(entry.type().updateInterval())),
+    FIRE_IMMUNE(
+            Group.SPAWNING,
+            UiText.mark("Fire immune"),
+            "",
+            entry -> MetricValue.flag(entry.type().fireImmune()),
+            true),
+    FRIENDLY(
+            Group.SPAWNING,
+            UiText.mark("Spawns in Peaceful"),
+            "",
+            // Misc types (villagers, golems, objects) are outside natural mob spawning.
+            entry ->
+                    entry.category() == MobCategory.MISC
+                            ? MetricValue.unavailable()
+                            : MetricValue.flag(entry.category().isFriendly()),
+            true),
+    PEACEFUL(
+            Group.SPAWNING,
+            UiText.mark("Stays in Peaceful"),
+            "",
+            entry -> MetricValue.flag(entry.type().isAllowedInPeaceful()),
+            true),
+    SPAWNS_FAR(
+            Group.SPAWNING,
+            UiText.mark("Spawns far from players"),
+            UiText.mark("Can spawn more than 128 blocks away."),
+            entry -> MetricValue.flag(entry.type().canSpawnFarFromPlayer()),
+            true),
+    SUMMONABLE(
+            Group.SPAWNING,
+            UiText.mark("Summonable"),
+            "",
+            entry -> MetricValue.flag(entry.type().canSummon()),
+            true),
+    SAVED(
+            Group.SPAWNING,
+            UiText.mark("Saved with the world"),
+            "",
+            entry -> MetricValue.flag(entry.type().canSerialize()),
+            true);
+
+    public enum Group {
+        SIZE(UiText.mark("Size")),
+        ATTRIBUTES(UiText.mark("Attributes")),
+        SPAWNING(UiText.mark("Spawning and tracking"));
+
+        public final String label;
+
+        Group(String label) {
+            this.label = label;
+        }
+    }
+
+    private final Group group;
+    private final String label;
+    private final String description;
+    private final Function<EntityEncyclopedia.Entry, MetricValue> value;
+    private final boolean binary;
+
+    EntityMetric(
+            Group group,
+            String label,
+            String description,
+            Function<EntityEncyclopedia.Entry, MetricValue> value) {
+        this(group, label, description, value, false);
+    }
+
+    EntityMetric(
+            Group group,
+            String label,
+            String description,
+            Function<EntityEncyclopedia.Entry, MetricValue> value,
+            boolean binary) {
+        this.group = group;
+        this.label = label;
+        this.description = description;
+        this.value = value;
+        this.binary = binary;
+    }
+
+    public Group group() {
+        return group;
+    }
+
+    public String label() {
+        return UiText.text(label);
+    }
+
+    /** The English label, which menus translate when shown. */
+    public String fallbackLabel() {
+        return label;
+    }
+
+    public String description() {
+        return description.isEmpty() ? "" : UiText.text(description);
+    }
+
+    public boolean binary() {
+        return binary;
+    }
+
+    /** Lengths, in blocks; their tooltips add pixels. Volume is cubic, so it has none. */
+    public boolean length() {
+        return group == Group.SIZE && !binary && this != VOLUME;
+    }
+
+    MetricValue value(EntityEncyclopedia.Entry entry) {
+        try {
+            return value.apply(entry);
+        } catch (RuntimeException exception) {
+            // Modded types may compute dimensions or attachments lazily.
+            return MetricValue.unavailable();
+        }
+    }
+
+    /** Modded types can report sizes that are not numbers at all. */
+    private static MetricValue size(double value) {
+        return Double.isFinite(value)
+                ? MetricValue.number(round(value))
+                : MetricValue.unavailable();
+    }
+
+    private static MetricValue attachmentHeight(
+            EntityEncyclopedia.Entry entry, EntityAttachment attachment) {
+        Vec3 point = entry.attachment(attachment);
+        return point == null ? MetricValue.unavailable() : size(point.y);
+    }
+
+    /** Floats such as 0.6F print as 0.6, not 0.6000000238. */
+    public static double round(double value) {
+        return Math.round(value * 10_000) / 10_000.0;
+    }
+}

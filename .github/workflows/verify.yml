@@ -1,0 +1,32 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+        # The open-source cache. v6's default "enhanced" cache is a proprietary component,
+        # and using it accepts Gradle's Terms of Use (https://gradle.com/legal/terms-of-use/).
+        with:
+          cache-provider: basic
+      # build already runs spotlessCheck.
+      - run: ./gradlew build compileGametestJava
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: verification-reports
+          path: |
+            build/reports/
+            build/test-results/
+          if-no-files-found: ignore

@@ -1,0 +1,233 @@
+package io.github.oqydhygf.pocket.client.scan;
+
+import io.github.oqydhygf.pocket.client.render.Strokes;
+import io.github.oqydhygf.pocket.config.Setting;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.core.SectionPos;
+import net.minecraft.gizmos.Gizmos;
+import net.minecraft.gizmos.SimpleGizmoCollector;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.AABB;
+
+final class ScanMeshes {
+    private final Map<String, Map<Long, List<Mesh>>> byScan = new HashMap<>();
+    private final Map<String, Map<Long, Set<Long>>> byChunk = new HashMap<>();
+    private final SimpleGizmoCollector collector = new SimpleGizmoCollector();
+
+    void remove(String scan) {
+        byScan.remove(scan);
+        byChunk.remove(scan);
+    }
+
+    void invalidate(String scanId, long section) {
+        var meshes = byScan.get(scanId);
+        if (meshes != null) meshes.remove(section);
+    }
+
+    List<Mesh> section(String scanId, long key) {
+        return byScan.getOrDefault(scanId, Map.of()).get(key);
+    }
+
+    record Mesh(Integer color, int[] edges, int[] faces) {}
+
+    void rebuild(ScanWorld world, String scanId, long section) {
+        BitSet marks = world.data.getOrDefault(scanId, Map.of()).get(section);
+        if (marks != null) {
+            Map<Integer, BitSet> byColor = new HashMap<>();
+            Map<String, Integer> colors = world.colors.getOrDefault(scanId, Map.of());
+            world.types
+                    .getOrDefault(scanId, Map.of())
+                    .getOrDefault(section, Map.of())
+                    .forEach(
+                            (id, bits) ->
+                                    byColor.computeIfAbsent(
+                                                    colors.get(id), ignored -> new BitSet(4096))
+                                            .or(bits));
+            List<Mesh> meshes = new ArrayList<>();
+            byColor.forEach(
+                    (color, bits) ->
+                            meshes.add(
+                                    new Mesh(
+                                            color,
+                                            BlockScanGizmo.mesh(bits),
+                                            BlockScanGizmo.faces(bits))));
+            byScan.computeIfAbsent(scanId, ignored -> new HashMap<>()).put(section, meshes);
+            byChunk.computeIfAbsent(scanId, ignored -> new HashMap<>())
+                    .computeIfAbsent(
+                            ChunkPos.pack(SectionPos.x(section), SectionPos.z(section)),
+                            ignored -> new HashSet<>())
+                    .add(section);
+        } else {
+            if (byScan.containsKey(scanId)) byScan.get(scanId).remove(section);
+            Map<Long, Set<Long>> chunks = byChunk.get(scanId);
+            long chunk = ChunkPos.pack(SectionPos.x(section), SectionPos.z(section));
+            if (chunks != null && chunks.containsKey(chunk)) {
+                Set<Long> sections = chunks.get(chunk);
+                sections.remove(section);
+                if (sections.isEmpty()) chunks.remove(chunk);
+            }
+        }
+    }
+
+    /**
+     * Line segments and face quads drawn per frame across every scan. A section is up to 867
+     * segments, so this keeps very common blocks from stalling the frame; the nearest chunks are
+     * drawn first and farther sections are omitted once it is spent.
+     */
+    static final int FRAME_BUDGET = 262_144;
+
+    private long[] ringCosts = new long[0];
+
+    private interface SectionVisitor {
+        void visit(long section, List<Mesh> meshes, int ring);
+    }
+
+    /** {@code faceAlpha} is negative when faces are off; per-scan colors keep their own RGB. */
+    void extract(
+            LevelExtractionContext context,
+            List<String> scanIds,
+            int defaultColor,
+            int faceAlpha,
+            float width,
+            boolean throughWalls) {
+        if (scanIds.isEmpty()) return;
+        int radius = Minecraft.getInstance().options.getEffectiveRenderDistance() + 1;
+        var camera = context.camera().position();
+        int cx = SectionPos.posToSectionCoord(camera.x),
+                cz = SectionPos.posToSectionCoord(camera.z);
+        var frustum = context.camera().getCullFrustum();
+        boolean faces = faceAlpha >= 0;
+        if (ringCosts.length != radius + 1) ringCosts = new long[radius + 1];
+        Arrays.fill(ringCosts, 0);
+        long[] total = {0};
+        visit(
+                scanIds,
+                cx,
+                cz,
+                radius,
+                frustum,
+                (section, values, ring) -> {
+                    long cost = cost(values, faces);
+                    ringCosts[ring] += cost;
+                    total[0] += cost;
+                });
+        if (total[0] == 0) return;
+        // Draw whole rings while they fit, then the next ring until the budget runs out.
+        int lastRing = radius;
+        long remaining = FRAME_BUDGET;
+        if (total[0] > FRAME_BUDGET) {
+            for (int ring = 0; ring <= radius; ring++) {
+                if (ringCosts[ring] > remaining) {
+                    lastRing = ring;
+                    break;
+                }
+                remaining -= ringCosts[ring];
+            }
+        }
+        int limit = lastRing;
+        long[] partial = {total[0] > FRAME_BUDGET ? remaining : Long.MAX_VALUE};
+        try (var ignored = Gizmos.withCollector(collector)) {
+            visit(
+                    scanIds,
+                    cx,
+                    cz,
+                    radius,
+                    frustum,
+                    (section, values, ring) -> {
+                        if (ring > limit) return;
+                        if (ring == limit && total[0] > FRAME_BUDGET) {
+                            long cost = cost(values, faces);
+                            if (cost > partial[0]) return;
+                            partial[0] -= cost;
+                        }
+                        int x = SectionPos.x(section) << 4,
+                                y = SectionPos.y(section) << 4,
+                                z = SectionPos.z(section) << 4;
+                        for (Mesh mesh : values) {
+                            int color = mesh.color == null ? defaultColor : mesh.color;
+                            var properties =
+                                    Gizmos.addGizmo(
+                                            new BlockScanGizmo(
+                                                    x,
+                                                    y,
+                                                    z,
+                                                    mesh.edges,
+                                                    color,
+                                                    width,
+                                                    mesh.faces,
+                                                    Strokes.fill(
+                                                            faces,
+                                                            Setting.withAlpha(color, faceAlpha))));
+                            if (throughWalls) properties.setAlwaysOnTop();
+                        }
+                    });
+        }
+        Minecraft.getInstance().levelRenderer.addMainThreadGizmos(collector.drainGizmos());
+    }
+
+    private static long cost(List<Mesh> meshes, boolean faces) {
+        long cost = 0;
+        for (Mesh mesh : meshes) cost += mesh.edges.length + (faces ? mesh.faces.length : 0);
+        return cost;
+    }
+
+    /** Small scans iterate their own chunks; large ones walk the chunks in view distance. */
+    private void visit(
+            List<String> scanIds,
+            int cx,
+            int cz,
+            int radius,
+            Frustum frustum,
+            SectionVisitor visitor) {
+        long viewChunks = (2L * radius + 1) * (2L * radius + 1);
+        for (String scanId : scanIds) {
+            Map<Long, List<Mesh>> meshes = byScan.get(scanId);
+            Map<Long, Set<Long>> chunks = byChunk.get(scanId);
+            if (meshes == null || chunks == null || chunks.isEmpty()) continue;
+            if (chunks.size() < viewChunks) {
+                for (var entry : chunks.entrySet()) {
+                    int ring =
+                            Math.max(
+                                    Math.abs(ChunkPos.getX(entry.getKey()) - cx),
+                                    Math.abs(ChunkPos.getZ(entry.getKey()) - cz));
+                    if (ring <= radius)
+                        visitChunk(entry.getValue(), meshes, ring, frustum, visitor);
+                }
+                continue;
+            }
+            for (int chunkX = cx - radius; chunkX <= cx + radius; chunkX++)
+                for (int chunkZ = cz - radius; chunkZ <= cz + radius; chunkZ++) {
+                    Set<Long> sections = chunks.get(ChunkPos.pack(chunkX, chunkZ));
+                    int ring = Math.max(Math.abs(chunkX - cx), Math.abs(chunkZ - cz));
+                    if (sections != null) visitChunk(sections, meshes, ring, frustum, visitor);
+                }
+        }
+    }
+
+    private static void visitChunk(
+            Set<Long> sections,
+            Map<Long, List<Mesh>> meshes,
+            int ring,
+            Frustum frustum,
+            SectionVisitor visitor) {
+        for (long section : sections) {
+            List<Mesh> values = meshes.get(section);
+            if (values == null) continue;
+            int x = SectionPos.x(section) << 4,
+                    y = SectionPos.y(section) << 4,
+                    z = SectionPos.z(section) << 4;
+            if (frustum.isVisible(new AABB(x, y, z, x + 16, y + 16, z + 16)))
+                visitor.visit(section, values, ring);
+        }
+    }
+}

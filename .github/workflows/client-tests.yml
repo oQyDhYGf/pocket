@@ -1,0 +1,43 @@
+name: Client game tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+concurrency:
+  group: client-tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v6
+        # The open-source cache. v6's default "enhanced" cache is a proprietary component,
+        # and using it accepts Gradle's Terms of Use (https://gradle.com/legal/terms-of-use/).
+        with:
+          cache-provider: basic
+      - name: Install graphical runtime
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libopenal1 libxrandr2 libxcursor1 libxi6 libxinerama1
+      - run: xvfb-run -a -s '-screen 0 1280x720x24' ./gradlew runClientGameTest
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: client-test-evidence
+          path: |
+            build/reports/
+            build/test-results/
+            build/run/clientGameTest/screenshots/
+            build/run/clientGameTest/logs/
+          if-no-files-found: ignore

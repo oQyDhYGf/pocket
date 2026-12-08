@@ -1,0 +1,318 @@
+package io.github.oqydhygf.pocket.client.gametest;
+
+import io.github.oqydhygf.pocket.client.PocketClient;
+import io.github.oqydhygf.pocket.text.UiText;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.ContainerObjectSelectionList;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.FormattedBidiReorder;
+import net.minecraft.locale.Language;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.util.FormattedCharSequence;
+import org.lwjgl.glfw.GLFW;
+
+/** Fixtures and UI interactions shared by independently runnable client suites. */
+@SuppressWarnings("UnstableApiUsage")
+public final class GameTestSupport {
+    private GameTestSupport() {}
+
+    public static void withTranslations(Map<String, String> englishOverrides, Runnable action) {
+        withTranslations(englishOverrides, false, action);
+    }
+
+    public static void withTranslations(
+            Map<String, String> englishOverrides, boolean rightToLeft, Runnable action) {
+        var original = Language.getInstance();
+        var translated = new HashMap<String, String>();
+        englishOverrides.forEach((english, value) -> translated.put(UiText.key(english), value));
+        Language.inject(
+                new Language() {
+                    @Override
+                    public String getOrDefault(String key, String fallback) {
+                        return translated.getOrDefault(key, original.getOrDefault(key, fallback));
+                    }
+
+                    @Override
+                    public boolean has(String key) {
+                        return translated.containsKey(key) || original.has(key);
+                    }
+
+                    @Override
+                    public boolean isDefaultRightToLeft() {
+                        return rightToLeft || original.isDefaultRightToLeft();
+                    }
+
+                    @Override
+                    public FormattedCharSequence getVisualOrder(FormattedText text) {
+                        return rightToLeft
+                                ? FormattedBidiReorder.reorder(text, true)
+                                : original.getVisualOrder(text);
+                    }
+                });
+        try {
+            action.run();
+        } finally {
+            Language.inject(original);
+        }
+    }
+
+    public static TestSingleplayerContext createWorld(ClientGameTestContext context) {
+        TestSingleplayerContext game = context.worldBuilder().create();
+        game.getConnection().waitForChunksDownload();
+        game.getServer().runCommand("gamemode creative @a");
+        return game;
+    }
+
+    public static void deleteScans(Minecraft client) {
+        PocketClient.scans()
+                .savedScans(client)
+                .forEach(scan -> PocketClient.scans().delete(client, scan.id()));
+    }
+
+    public static void deleteScans(ClientGameTestContext context) {
+        context.waitFor(client -> PocketClient.scans().available(client), 300);
+        context.runOnClient(GameTestSupport::deleteScans);
+    }
+
+    public static void prepareGround(TestSingleplayerContext game) {
+        game.getServer().runCommand("fill -8 4 -4 12 4 16 minecraft:stone");
+        game.getServer().runCommand("tp @a 0 5 0 0 0");
+        game.getConnection().waitForClientboundPackets();
+    }
+
+    public static void setToggle(ClientGameTestContext context, String key, boolean enabled) {
+        context.runOnClient(
+                client ->
+                        PocketClient.settings().store.settings().stream()
+                                .filter(setting -> setting.key().equals(key))
+                                .findFirst()
+                                .orElseThrow()
+                                .edit(Boolean.toString(enabled)));
+    }
+
+    /** Turns faces on or off for every range color, each of which has its own switch. */
+    public static void setRangeFaces(boolean enabled) {
+        PocketClient.settings().store.settings().stream()
+                .filter(
+                        setting ->
+                                setting.category().equals("Ranges")
+                                        && setting.key().endsWith(".faces"))
+                .forEach(setting -> setting.edit(Boolean.toString(enabled)));
+    }
+
+    public static List<AbstractWidget> controls(Screen screen) {
+        List<AbstractWidget> widgets = new ArrayList<>();
+        for (var child : screen.children()) {
+            if (child instanceof ContainerObjectSelectionList<?> list) {
+                list.children().forEach(entry -> entry.visitWidgets(widgets::add));
+            }
+        }
+        return widgets;
+    }
+
+    public static void clickButton(ClientGameTestContext context, String label) {
+        clickButton(context, label, 0);
+    }
+
+    /** Clicks the {@code index}-th list button with this label, counting from zero. */
+    public static void clickButton(ClientGameTestContext context, String label, int index) {
+        // Exercise nested list controls through the real mouse event path.
+        context.runOnClient(
+                client -> {
+                    int seen = 0;
+                    for (var child : client.gui.screen().children()) {
+                        if (!(child instanceof ContainerObjectSelectionList<?> list)) continue;
+                        for (var entry : list.children()) {
+                            for (var widget : entry.children()) {
+                                if (!(widget instanceof Button button)
+                                        || !button.getMessage().getString().equals(label)) continue;
+                                if (seen++ < index) continue;
+                                if (button.getBottom() > list.getBottom()) {
+                                    list.setScrollAmount(
+                                            list.scrollAmount()
+                                                    + button.getBottom()
+                                                    - list.getBottom()
+                                                    + 2);
+                                } else if (button.getY() < list.getY()) {
+                                    list.setScrollAmount(
+                                            list.scrollAmount() + button.getY() - list.getY() - 2);
+                                }
+                                // The click below chooses the first matching button too.
+                                return;
+                            }
+                        }
+                    }
+                });
+        context.waitTick();
+        double[] point =
+                context.computeOnClient(
+                        client -> {
+                            Button button =
+                                    controls(client.gui.screen()).stream()
+                                            .filter(Button.class::isInstance)
+                                            .map(Button.class::cast)
+                                            .filter(
+                                                    widget ->
+                                                            widget.getMessage()
+                                                                    .getString()
+                                                                    .equals(label))
+                                            .skip(index)
+                                            .findFirst()
+                                            .orElseThrow(
+                                                    () ->
+                                                            new AssertionError(
+                                                                    "No button labeled " + label));
+                            var window = client.getWindow();
+                            return new double[] {
+                                (button.getX() + button.getWidth() / 2.0)
+                                        * window.getScreenWidth()
+                                        / window.getGuiScaledWidth(),
+                                (button.getY() + button.getHeight() / 2.0)
+                                        * window.getScreenHeight()
+                                        / window.getGuiScaledHeight()
+                            };
+                        });
+        context.getInput().setCursorPos(point[0], point[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        context.getInput().setCursorPos(0, 0);
+    }
+
+    /**
+     * Clicks a screen's own button by label, skipping the tab bar shared by every tool (its
+     * Entities tab and the give & summon Entities switch share a label).
+     */
+    public static void clickBelowTabs(ClientGameTestContext context, String label) {
+        double[] point =
+                context.computeOnClient(
+                        client -> {
+                            Button button =
+                                    client.gui.screen().children().stream()
+                                            .filter(Button.class::isInstance)
+                                            .map(Button.class::cast)
+                                            .filter(
+                                                    widget ->
+                                                            widget.visible
+                                                                    && widget.getY() >= 26
+                                                                    && widget.getMessage()
+                                                                            .getString()
+                                                                            .equals(label))
+                                            .findFirst()
+                                            .orElseThrow(
+                                                    () ->
+                                                            new AssertionError(
+                                                                    "No button labeled " + label));
+                            var window = client.getWindow();
+                            return new double[] {
+                                (button.getX() + button.getWidth() / 2.0)
+                                        * window.getScreenWidth()
+                                        / window.getGuiScaledWidth(),
+                                (button.getY() + button.getHeight() / 2.0)
+                                        * window.getScreenHeight()
+                                        / window.getGuiScaledHeight()
+                            };
+                        });
+        context.getInput().setCursorPos(point[0], point[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        context.getInput().setCursorPos(0, 0);
+    }
+
+    public static void checkLayout(Screen screen) {
+        List<AbstractWidget> widgets =
+                screen.children().stream()
+                        .filter(AbstractWidget.class::isInstance)
+                        .map(AbstractWidget.class::cast)
+                        .filter(widget -> widget.visible)
+                        .toList();
+        for (int i = 0; i < widgets.size(); i++) {
+            AbstractWidget first = widgets.get(i);
+            check(
+                    first.getX() >= 0
+                            && first.getY() >= 0
+                            && first.getRight() <= screen.width
+                            && first.getBottom() <= screen.height,
+                    "Visible controls must fit the screen: " + first.getMessage().getString());
+            for (int j = i + 1; j < widgets.size(); j++) {
+                AbstractWidget second = widgets.get(j);
+                // Segments of one control share a 1-pixel edge; anything more is an overlap.
+                int across =
+                        Math.min(first.getRight(), second.getRight())
+                                - Math.max(first.getX(), second.getX());
+                int down =
+                        Math.min(first.getBottom(), second.getBottom())
+                                - Math.max(first.getY(), second.getY());
+                check(
+                        across <= 1 || down <= 1,
+                        "Controls must not overlap: "
+                                + first.getMessage().getString()
+                                + " / "
+                                + second.getMessage().getString());
+            }
+        }
+    }
+
+    public static EditBox search(Screen screen) {
+        return (EditBox)
+                screen.children().stream()
+                        .filter(EditBox.class::isInstance)
+                        .findFirst()
+                        .orElseThrow();
+    }
+
+    public static EditBox field(Screen screen, String label) {
+        return controls(screen).stream()
+                .filter(EditBox.class::isInstance)
+                .map(EditBox.class::cast)
+                .filter(edit -> edit.getMessage().getString().equals(label))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    public static EditBox topField(Screen screen, String label) {
+        return screen.children().stream()
+                .filter(EditBox.class::isInstance)
+                .map(EditBox.class::cast)
+                .filter(edit -> edit.getMessage().getString().equals(label))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /**
+     * Shows the current screen as on a 1920×1080 fullscreen window at GUI scale 3 and 4, checks its
+     * layout and takes a screenshot of each, then restores the default test window.
+     */
+    public static void fullscreenShots(ClientGameTestContext context, String name) {
+        context.getInput().resizeWindow(1920, 1080);
+        for (int scale : new int[] {3, 4}) {
+            context.runOnClient(
+                    client -> {
+                        client.options.guiScale().set(scale);
+                        client.resizeGui();
+                    });
+            context.waitTick();
+            context.runOnClient(client -> checkLayout(client.gui.screen()));
+            context.takeScreenshot(name + "-1080p-gui" + scale);
+        }
+        context.runOnClient(
+                client -> {
+                    client.options.guiScale().set(0);
+                    client.resizeGui();
+                });
+        context.getInput().resizeWindow(1280, 720);
+        context.waitTick();
+    }
+
+    public static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}

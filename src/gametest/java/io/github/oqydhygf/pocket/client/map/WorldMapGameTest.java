@@ -1,0 +1,1884 @@
+package io.github.oqydhygf.pocket.client.map;
+
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
+
+import io.github.oqydhygf.pocket.client.PocketClient;
+import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
+import io.github.oqydhygf.pocket.client.gametest.TestProbe;
+import io.github.oqydhygf.pocket.client.gametest.mixin.MapClientServiceAccessor;
+import io.github.oqydhygf.pocket.client.scan.BlockScanner;
+import io.github.oqydhygf.pocket.client.screen.MapScreen;
+import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
+import io.github.oqydhygf.pocket.client.screen.WaypointEditScreen;
+import io.github.oqydhygf.pocket.client.screen.WaypointsScreen;
+import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import io.github.oqydhygf.pocket.client.waypoint.WaypointShare;
+import io.github.oqydhygf.pocket.map.MapPayloads;
+import io.github.oqydhygf.pocket.map.MapServerConfig;
+import io.github.oqydhygf.pocket.map.MapServerService;
+import io.github.oqydhygf.pocket.map.MapTile;
+import io.github.oqydhygf.pocket.map.MapTileStore;
+import io.github.oqydhygf.pocket.map.SurfaceData;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.storage.LevelResource;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * End-to-end client + integrated-server game tests for the world map: recording, byte-identical
+ * client/server surfaces, server fill without loading chunks, ungenerated chunks, stamp-fast and
+ * changed-chunk refresh, permission settings, 3D zoom/server gating, and vanilla 2D fallback.
+ */
+@SuppressWarnings("UnstableApiUsage")
+public final class WorldMapGameTest implements FabricClientGameTest {
+    @Override
+    public void runTest(ClientGameTestContext context) {
+        try (TestSingleplayerContext game = createWorld(context)) {
+            game.getServer().runCommand("gamerule minecraft:advance_time false");
+            game.getServer().runCommand("gamerule minecraft:spawn_mobs false");
+            game.getServer().runCommand("time set noon");
+            game.getServer().runCommand("tp @a 8 10 8 0 0");
+            game.getConnection().waitForClientboundPackets();
+            game.getConnection().waitForChunksRender();
+
+            context.waitFor(
+                    client ->
+                            PocketClient.map().ready()
+                                    && PocketClient.map().serverModActive()
+                                    && PocketClient.map().serverCapabilities() != null,
+                    300);
+
+            try {
+                testRecordingAndByteIdentity(context, game);
+                testServerFillAndUngeneratedWithoutLoading(context, game);
+                testRefreshUnchangedStampFastAndChangedReplace(context, game);
+                testRefreshNotGeneratedBecomesPresent(context, game);
+                testPermissionSettings(context, game);
+                test3DZoomLimitStreamingAndGpuPersistence(context, game);
+                testTexturesWaypointsAndHeatmap(context, game);
+                test3DFaithfulScene(context, game);
+                testVanillaServer2DFallback(context, game);
+                testNetherRoofAndCaverns(context, game);
+            } finally {
+                context.setScreen(() -> null);
+                TestProbe.hostIsOperator = true;
+                context.runOnClient(
+                        client -> {
+                            if (PocketClient.map() != null) {
+                                TestProbe.vanillaServer = false;
+                                TestProbe.noLocalBuilds = false;
+                            }
+                        });
+            }
+        }
+    }
+
+    private static void testRecordingAndByteIdentity(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        // Build a diverse test chunk at (0, 0): stone, grass, water, torch (MapColor.NONE
+        // fallback),
+        // and varying heights to exercise every heightmap priority and shading rule.
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            ServerLevel level = server.overworld();
+                            for (int x = 0; x < 16; x++) {
+                                for (int z = 0; z < 16; z++) {
+                                    boolean inWaterBasin = x >= 1 && x <= 3 && z >= 1 && z <= 14;
+                                    boolean basinRim = !inWaterBasin && x <= 4 && z <= 15;
+                                    int h = inWaterBasin ? 6 : basinRim ? 6 : 6 + (z % 4);
+                                    for (int y = 4; y <= 14; y++) {
+                                        level.setBlock(
+                                                new BlockPos(x, y, z),
+                                                Blocks.AIR.defaultBlockState(),
+                                                2);
+                                    }
+                                    for (int y = 4; y <= h; y++) {
+                                        var state =
+                                                y == h
+                                                        ? (inWaterBasin
+                                                                ? Blocks.WATER.defaultBlockState()
+                                                                : x < 8
+                                                                        ? Blocks.GRASS_BLOCK
+                                                                                .defaultBlockState()
+                                                                        : Blocks.STONE
+                                                                                .defaultBlockState())
+                                                        : Blocks.DIRT.defaultBlockState();
+                                        level.setBlock(new BlockPos(x, y, z), state, 2);
+                                    }
+                                }
+                            }
+                            // Place a torch (MapColor.NONE) on top of stone to test heightmap
+                            // fallback.
+                            level.setBlock(
+                                    new BlockPos(10, 8, 1), Blocks.TORCH.defaultBlockState(), 2);
+                        });
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(6);
+
+        // 1. Verify block change recording updates the exact column on the client.
+        game.getServer().runCommand("setblock 12 11 12 minecraft:gold_block");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(6);
+
+        byte[] clientBytes =
+                context.computeOnClient(
+                        client -> {
+                            MapTileStore store = PocketClient.map().store();
+                            MapTile tile = store.getLoadedTile("minecraft:overworld", 0, 0);
+                            check(tile != null, "Client must have recorded tile (0,0)");
+                            int localIdx = MapTile.localIndex(0, 0);
+                            check(
+                                    tile.status(localIdx) == SurfaceData.STATUS_PRESENT,
+                                    "Chunk (0,0) must be recorded on client");
+                            byte goldPacked = tile.colorAt(localIdx, 12, 12);
+                            check(
+                                    ((goldPacked & 0xFF) >> 2) == MapColor.GOLD.id
+                                            && tile.heightAt(localIdx, 12, 12) == 11,
+                                    "Block change must update client surface color & height: "
+                                            + ((goldPacked & 0xFF) >> 2)
+                                            + " y="
+                                            + tile.heightAt(localIdx, 12, 12));
+                            int off = tile.chunkDataOffset(localIdx);
+                            int goldWord = tile.blockAt(localIdx, 12, 12);
+                            check(
+                                    SurfaceData.blockState(goldWord)
+                                                    == Block.getId(
+                                                            Blocks.GOLD_BLOCK.defaultBlockState())
+                                            && SurfaceData.blockBiome(goldWord) >= 0,
+                                    "Block change must record the surface block and its biome");
+                            byte[] canonical = new byte[SurfaceData.CANONICAL_BYTES];
+                            SurfaceData.writeCanonical(
+                                    tile.colorsArray(),
+                                    off,
+                                    tile.heightsArray(),
+                                    off,
+                                    tile.blocksArray(),
+                                    tile.floorsArray(),
+                                    off,
+                                    canonical);
+                            return canonical;
+                        });
+
+        // 2. Compare against server in-memory chunk AND server storage (after saving to disk).
+        byte[][] serverBytes =
+                game.getServer()
+                        .computeOnServer(
+                                server -> {
+                                    ServerLevel level = server.overworld();
+                                    LevelChunk chunk = level.getChunkSource().getChunkNow(0, 0);
+                                    check(chunk != null, "Server chunk (0,0) should be loaded");
+                                    byte[] colors = new byte[SurfaceData.COLUMNS];
+                                    short[] heights = new short[SurfaceData.COLUMNS];
+                                    int[] blocks = new int[SurfaceData.COLUMNS];
+                                    int[] floors = new int[SurfaceData.COLUMNS];
+                                    SurfaceData.sampleLoadedChunk(
+                                            chunk, colors, 0, heights, 0, blocks, floors, 0, false);
+                                    byte[] memCanonical = new byte[SurfaceData.CANONICAL_BYTES];
+                                    SurfaceData.writeCanonical(
+                                            colors, 0, heights, 0, blocks, floors, 0, memCanonical);
+
+                                    // Flush to region storage and compute directly from storage.
+                                    server.saveEverything(false, true, true);
+                                    level.getChunkSource().chunkMap.synchronize(true).join();
+                                    byte[] storageCanonical =
+                                            MapServerService.computeSurfaceCanonicalFromStorage(
+                                                    level, new ChunkPos(0, 0));
+                                    return new byte[][] {memCanonical, storageCanonical};
+                                });
+
+        check(
+                Arrays.equals(clientBytes, serverBytes[0]),
+                "Client recorded surface bytes must be byte-identical to server memory bytes");
+        check(
+                serverBytes[1] != null && Arrays.equals(clientBytes, serverBytes[1]),
+                "Client recorded surface bytes must be byte-identical to server storage bytes");
+    }
+
+    private static void testServerFillAndUngeneratedWithoutLoading(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        // Generate and save two distant chunks at (40, 0) and (41, 0) with emerald & diamond roofs,
+        // then move player back to (0, 0) and wait until they fully unload from server memory.
+        int targetCx1 = 40;
+        int targetCx2 = 41;
+        int ungenCx = 120; // In region r.3.0.mca, never visited.
+
+        game.getServer().runCommand("tp @a " + (targetCx1 * 16 + 8) + " 12 8");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(10);
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            ServerLevel level = server.overworld();
+                            for (int x = targetCx1 * 16; x < targetCx1 * 16 + 16; x++) {
+                                for (int z = 0; z < 16; z++) {
+                                    level.setBlock(
+                                            new BlockPos(x, 10, z),
+                                            Blocks.DIAMOND_BLOCK.defaultBlockState(),
+                                            2);
+                                }
+                            }
+                            for (int x = targetCx2 * 16; x < targetCx2 * 16 + 16; x++) {
+                                for (int z = 0; z < 16; z++) {
+                                    level.setBlock(
+                                            new BlockPos(x, 10, z),
+                                            Blocks.LAPIS_BLOCK.defaultBlockState(),
+                                            2);
+                                }
+                            }
+                            server.saveEverything(false, true, true);
+                        });
+        game.getServer().runCommand("tp @a 8 10 8");
+        game.getConnection().waitForClientboundPackets();
+
+        // Wait until (40,0) and (41,0) are completely unloaded on both client and server.
+        context.waitFor(
+                client ->
+                        client.level
+                                        .getChunkSource()
+                                        .getChunk(targetCx1, 0, ChunkStatus.FULL, false)
+                                == null,
+                600);
+        boolean unloaded = false;
+        for (int i = 0; i < 200 && !unloaded; i++) {
+            unloaded =
+                    game.getServer()
+                            .computeOnServer(
+                                    server ->
+                                            server.overworld()
+                                                                    .getChunkSource()
+                                                                    .getChunkNow(targetCx1, 0)
+                                                            == null
+                                                    && server.overworld()
+                                                                    .getChunkSource()
+                                                                    .getChunkNow(targetCx2, 0)
+                                                            == null);
+            if (!unloaded) context.waitTicks(2);
+        }
+        check(unloaded, "Test precondition: chunks (40,0) and (41,0) did not unload on server");
+
+        // Save all chunks to disk and delete client's local map tile (1, 0) so (40,0)&(41,0) are
+        // unseen!
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            server.saveEverything(false, true, true);
+                            server.overworld().getChunkSource().chunkMap.synchronize(true).join();
+                        });
+        context.runOnClient(
+                client -> {
+                    MapClientService map = PocketClient.map();
+                    map.flush();
+                    Path tile10 = map.store().tilePath("minecraft:overworld", 1, 0);
+                    try {
+                        Files.deleteIfExists(tile10);
+                    } catch (Exception exception) {
+                        throw new AssertionError(exception);
+                    }
+                    // Reset store so tile (1,0) is cleanly absent from client RAM too.
+                    map.worldClosed();
+                });
+        context.waitFor(client -> PocketClient.map().ready(), 200);
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            for (var p : server.getPlayerList().getPlayers()) {
+                                MapServerService.sendCapabilities(p);
+                            }
+                        });
+        context.waitFor(client -> PocketClient.map().serverModActive(), 100);
+
+        Path ungenRegion =
+                game.getServer()
+                        .computeOnServer(
+                                server ->
+                                        server.getWorldPath(LevelResource.ROOT)
+                                                .resolve("region")
+                                                .resolve("r.3.0.mca"));
+        check(
+                !Files.exists(ungenRegion),
+                "Precondition: ungenerated region file must not exist yet: " + ungenRegion);
+
+        // Open MapScreen via /pocket map and pan over unloaded (40,0) and (41,0).
+        context.runOnClient(client -> client.player.connection.sendCommand("pocket map"));
+        context.waitForScreen(MapScreen.class);
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(targetCx1 * 16 + 16, 8, 1.0);
+                });
+
+        // Wait for server fill to deliver (40,0) and (41,0) to client!
+        context.waitFor(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 1, 0);
+                    return tile != null
+                            && tile.status(MapTile.localIndex(targetCx1, 0))
+                                    == SurfaceData.STATUS_PRESENT
+                            && tile.status(MapTile.localIndex(targetCx2, 0))
+                                    == SurfaceData.STATUS_PRESENT;
+                },
+                300);
+
+        // Verify filled colors and server stamps on client, AND assert server NEVER loaded them!
+        context.runOnClient(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 1, 0);
+                    int idx1 = MapTile.localIndex(targetCx1, 0);
+                    int idx2 = MapTile.localIndex(targetCx2, 0);
+                    check(
+                            ((tile.colorAt(idx1, 8, 8) & 0xFF) >> 2) == MapColor.DIAMOND.id,
+                            "Server fill must return diamond block surface at (40,0)");
+                    check(
+                            ((tile.colorAt(idx2, 8, 8) & 0xFF) >> 2) == MapColor.LAPIS.id,
+                            "Server fill must return lapis block surface at (41,0)");
+                    check(
+                            tile.stamp(idx1) != 0L && tile.stamp(idx2) != 0L,
+                            "Server-filled chunks must store server modification stamps");
+                });
+        boolean loadedAfterFill =
+                game.getServer()
+                        .computeOnServer(
+                                server ->
+                                        server.overworld()
+                                                                .getChunkSource()
+                                                                .getChunkNow(targetCx1, 0)
+                                                        != null
+                                                || server.overworld()
+                                                                .getChunkSource()
+                                                                .getChunkNow(targetCx2, 0)
+                                                        != null);
+        check(!loadedAfterFill, "Server MUST NOT load unloaded chunks to answer fill requests");
+
+        // Now pan to ungenerated chunk (120, 0): the server reports it as not generated without
+        // creating any region file or loading/generating the chunk, and the client keeps that in
+        // memory only, saving nothing for it.
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(ungenCx * 16 + 8, 8, 2.0);
+                });
+        context.waitFor(
+                client ->
+                        PocketClient.map().reportedNotGenerated("minecraft:overworld", ungenCx, 0),
+                300);
+        context.runOnClient(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 3, 0);
+                    check(
+                            tile == null
+                                    || tile.status(MapTile.localIndex(ungenCx, 0))
+                                            == SurfaceData.STATUS_ABSENT,
+                            "A chunk that is not generated must not be saved");
+                });
+        boolean ungenLoaded =
+                game.getServer()
+                        .computeOnServer(
+                                server ->
+                                        server.overworld().getChunkSource().getChunkNow(ungenCx, 0)
+                                                != null);
+        check(!ungenLoaded, "Ungenerated chunk must still not be loaded after map request");
+        check(
+                !Files.exists(ungenRegion),
+                "Ungenerated region file must still not exist after map request");
+    }
+
+    /**
+     * A chunk the server reported as not generated must be asked about again when the map is
+     * reopened, and filled in once someone has generated it on the server.
+     */
+    private static void testRefreshNotGeneratedBecomesPresent(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        int ngCx = 120;
+        context.runOnClient(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 3, 0);
+                    check(
+                            PocketClient.map().reportedNotGenerated("minecraft:overworld", ngCx, 0)
+                                    && (tile == null
+                                            || tile.status(MapTile.localIndex(ngCx, 0))
+                                                    == SurfaceData.STATUS_ABSENT),
+                            "Precondition: chunk (120,0) is known as not generated, unsaved");
+                });
+        // Generate the chunk on the server (as another player exploring would), then save it.
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            server.overworld().getChunk(ngCx, 0);
+                            server.saveEverything(false, true, true);
+                        });
+        long checks =
+                context.computeOnClient(
+                        client -> {
+                            MapScreen screen = (MapScreen) client.gui.screen();
+                            screen.setViewImmediate(ngCx * 16 + 8, 8, 3.0);
+                            return PocketClient.map().unseenChecks();
+                        });
+        waitForViewFilled(context, checks, 300);
+        context.runOnClient(
+                client -> {
+                    // Reopening the map asks about it again.
+                    PocketClient.map().forgetBackoffs();
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(ngCx * 16 + 8, 8, 3.0);
+                });
+        context.waitFor(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 3, 0);
+                    return tile != null
+                            && tile.status(MapTile.localIndex(ngCx, 0))
+                                    == SurfaceData.STATUS_PRESENT;
+                },
+                300);
+    }
+
+    private static void testRefreshUnchangedStampFastAndChangedReplace(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        int targetCx1 = 40;
+        int targetCx2 = 41;
+
+        // First zoom tightly onto (40,0) & (41,0) and wait until EVERY chunk in this small viewport
+        // is already filled so no unseen chunks are requested during the measurement.
+        long checks =
+                context.computeOnClient(
+                        client -> {
+                            MapScreen screen = (MapScreen) client.gui.screen();
+                            screen.setViewImmediate(targetCx1 * 16 + 16, 8, 3.0);
+                            return PocketClient.map().unseenChecks();
+                        });
+        waitForViewFilled(context, checks, 200);
+        // One check of this view first, so the client holds the stamps the server's region
+        // headers carry and no request is still being answered when the log resets.
+        int responses =
+                context.computeOnClient(
+                        client -> {
+                            forgetCheckedChunks();
+                            return TestProbe.responses.size();
+                        });
+        context.waitFor(
+                client ->
+                        TestProbe.responses.size() > responses
+                                && PocketClient.map().inFlightCount() == 0,
+                300);
+        context.waitTicks(10);
+
+        // Clear server caches (leaving chunks unloaded on disk), reset the logs, forget the
+        // client's check times, and let the view settle over (40,0) & (41,0).
+        game.getServer().runOnServer(server -> MapServerService.clearCaches());
+        context.runOnClient(
+                client -> {
+                    forgetCheckedChunks();
+                    TestProbe.responses.clear();
+                    TestProbe.storageReads.set(0);
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(targetCx1 * 16 + 16, 8, 3.0);
+                });
+        // Wait for idle settle (> 0.5 s) + an answer.
+        context.waitFor(client -> !TestProbe.responses.isEmpty(), 300);
+
+        var answer = TestProbe.responses.getFirst();
+        check(
+                answer.unchangedBits().cardinality() >= 2,
+                "Unchanged saved chunks must be answered unchanged: "
+                        + answer.unchangedBits().cardinality());
+        check(
+                answer.changedCompressedBatch().length == 0,
+                "No unchanged chunk should be sent again");
+        long reads = TestProbe.storageReads.get();
+        check(
+                reads == 0,
+                "Checks with matching disk stamps must NOT read chunk NBT from storage: reads="
+                        + reads);
+        check(
+                game.getServer()
+                                .computeOnServer(
+                                        server ->
+                                                server.overworld()
+                                                        .getChunkSource()
+                                                        .getChunkNow(targetCx1, 0))
+                        == null,
+                "Checks must not load unloaded chunks");
+
+        // Now modify chunk (40, 0) on the server while the client is away (keeping (41, 0)
+        // unchanged)!
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            ServerLevel level = server.overworld();
+                            // Temporarily load (40,0) via setBlock to simulate another player
+                            // editing it.
+                            for (int x = targetCx1 * 16; x < targetCx1 * 16 + 16; x++) {
+                                for (int z = 0; z < 16; z++) {
+                                    level.setBlock(
+                                            new BlockPos(x, 12, z),
+                                            Blocks.EMERALD_BLOCK.defaultBlockState(),
+                                            2);
+                                }
+                            }
+                            server.saveEverything(false, true, true);
+                        });
+        // Forget the check times and let the view settle again so the chunks are checked.
+        context.runOnClient(
+                client -> {
+                    forgetCheckedChunks();
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(targetCx1 * 16 + 16, 8, 2.0);
+                });
+        context.waitFor(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 1, 0);
+                    return tile != null
+                            && ((tile.colorAt(MapTile.localIndex(targetCx1, 0), 8, 8) & 0xFF) >> 2)
+                                    == MapColor.EMERALD.id;
+                },
+                300);
+
+        context.runOnClient(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 1, 0);
+                    check(
+                            ((tile.colorAt(MapTile.localIndex(targetCx2, 0), 8, 8) & 0xFF) >> 2)
+                                    == MapColor.LAPIS.id,
+                            "Unchanged sibling chunk (41,0) must stay untouched");
+                });
+    }
+
+    private static void forgetCheckedChunks() {
+        ((MapClientServiceAccessor) (Object) PocketClient.map()).pocketTest$checkedAt().clear();
+    }
+
+    private static void testPermissionSettings(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        MapServerConfig original = MapServerService.config().copy();
+        try {
+            // 1. Disable both features.
+            MapServerConfig disabled = original.copy();
+            disabled.allowMapFill = false;
+            disabled.allow3DView = false;
+            game.getServer().runOnServer(server -> MapServerService.applyConfig(server, disabled));
+            context.waitFor(
+                    client -> {
+                        var caps = PocketClient.map().serverCapabilities();
+                        return caps != null && !caps.canFill() && !caps.can3D();
+                    },
+                    100);
+            context.runOnClient(
+                    client -> {
+                        var caps = PocketClient.map().serverCapabilities();
+                        check(
+                                caps.deny3DReason() == MapPayloads.DENY_DISABLED,
+                                "Disabled 3D must report DENY_DISABLED");
+                    });
+
+            // 2. Enable both with operators-only, and simulate a non-op player.
+            MapServerConfig opsOnly = original.copy();
+            opsOnly.allowMapFill = true;
+            opsOnly.mapFillOperatorsOnly = true;
+            opsOnly.allow3DView = true;
+            opsOnly.view3DOperatorsOnly = true;
+            game.getServer()
+                    .runOnServer(
+                            server -> {
+                                TestProbe.hostIsOperator = false;
+                                MapServerService.applyConfig(server, opsOnly);
+                            });
+            context.waitFor(
+                    client -> {
+                        var caps = PocketClient.map().serverCapabilities();
+                        return caps != null
+                                && !caps.can3D()
+                                && caps.deny3DReason() == MapPayloads.DENY_OPS_ONLY;
+                    },
+                    100);
+            context.runOnClient(
+                    client ->
+                            check(
+                                    !PocketClient.map().serverCapabilities().canFill(),
+                                    "Non-op must be denied operators-only features"));
+
+            // 3. Re-grant operator status -> both become allowed again.
+            game.getServer().runOnServer(server -> TestProbe.hostIsOperator = true);
+            context.waitFor(
+                    client -> {
+                        var caps = PocketClient.map().serverCapabilities();
+                        return caps != null && caps.canFill() && caps.can3D();
+                    },
+                    100);
+        } finally {
+            game.getServer()
+                    .runOnServer(
+                            server -> {
+                                TestProbe.hostIsOperator = true;
+                                MapServerService.applyConfig(server, original);
+                            });
+            context.waitFor(
+                    client -> {
+                        var caps = PocketClient.map().serverCapabilities();
+                        return caps != null && caps.canFill() && caps.can3D();
+                    },
+                    100);
+        }
+    }
+
+    private static void test3DZoomLimitStreamingAndGpuPersistence(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        // Zoom way out so visible area > 256 chunks -> 3D toggle must be disabled!
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(8, 8, -3.0);
+                });
+        context.waitTicks(3);
+        context.takeScreenshot("map-2d-zoomed-out");
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    check(
+                            !screen.mode3DButtonActive(),
+                            "3D button must be disabled when zoomed out beyond max3DAreaChunks");
+                });
+
+        // Zoom in near player so visible area <= 256 chunks -> 3D toggle becomes enabled!
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(8, 8, 2.5);
+                });
+        context.waitTicks(3);
+        context.takeScreenshot("map-2d-zoomed-in");
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    check(
+                            screen.mode3DButtonActive(),
+                            "3D button must be enabled when zoomed in under max3DAreaChunks");
+                    MapScreenAccess.setMode3D(screen, true);
+                    check(screen.is3DMode(), "Must enter 3D mode when allowed");
+                });
+        // Mid-switch: the flat map pushes in as it fades and the 3D camera glides in.
+        context.waitTicks(5);
+        context.takeScreenshot("map-3d-transition");
+
+        // Chunks the client has loaded are built locally (no server round trip).
+        context.waitFor(
+                client ->
+                        PocketClient.map().voxelStream().meshesBuilt() > 0
+                                && PocketClient.map().voxelStream().isSettled(),
+                400);
+        context.runOnClient(
+                client -> {
+                    var stream = PocketClient.map().voxelStream();
+                    check(stream.localCaptures() > 0, "Loaded chunks must be captured locally");
+                    check(
+                            stream.hasMesh("minecraft:overworld", 0, 0),
+                            "Chunk (0,0) must be drawn in 3D");
+                });
+
+        // A live block edit keeps the chunk drawn and rebuilds it in place (no hole/flicker).
+        long meshesBeforeEdit =
+                context.computeOnClient(client -> PocketClient.map().voxelStream().meshesBuilt());
+        game.getServer().runCommand("setblock 6 20 6 minecraft:gold_block");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTick();
+        context.runOnClient(
+                client ->
+                        check(
+                                PocketClient.map()
+                                        .voxelStream()
+                                        .hasMesh("minecraft:overworld", 0, 0),
+                                "A block edit must not remove the chunk from the 3D view"));
+        context.waitFor(
+                client ->
+                        PocketClient.map().voxelStream().meshesBuilt() > meshesBeforeEdit
+                                && PocketClient.map().voxelStream().isSettled(),
+                200);
+        context.runOnClient(
+                client ->
+                        check(
+                                PocketClient.map()
+                                        .voxelStream()
+                                        .hasMesh("minecraft:overworld", 0, 0),
+                                "Edited chunk must stay drawn after its in-place rebuild"));
+
+        // Server streaming: with local builds off, every visible chunk comes from the server.
+        context.runOnClient(
+                client -> {
+                    TestProbe.noLocalBuilds = true;
+                    PocketClient.map().voxelStream().clearAll();
+                });
+        // Wait for all visible 3D voxel chunks to finish streaming, meshing, and uploading to GPU!
+        context.waitFor(
+                client ->
+                        PocketClient.map().voxelStream().chunksReceived() > 0
+                                && PocketClient.map().voxelStream().meshesBuilt() > 0
+                                && PocketClient.map().voxelStream().isSettled(),
+                400);
+        // Confirm one more quiet tick so no late follow-up batch is in flight.
+        context.waitTicks(4);
+        context.waitFor(client -> PocketClient.map().voxelStream().isSettled(), 200);
+        context.takeScreenshot("map-3d-view");
+
+        long meshesBeforeOrbit =
+                context.computeOnClient(client -> PocketClient.map().voxelStream().meshesBuilt());
+        // Orbit camera several times without changing chunk data -> meshes must NEVER rebuild!
+        for (int i = 0; i < 6; i++) {
+            context.runOnClient(
+                    client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 0.35F, 0.05F));
+            context.waitTick();
+        }
+        long meshesAfterOrbit =
+                context.computeOnClient(client -> PocketClient.map().voxelStream().meshesBuilt());
+        check(
+                meshesAfterOrbit == meshesBeforeOrbit,
+                "Orbiting the 3D camera must not rebuild GPU meshes: before="
+                        + meshesBeforeOrbit
+                        + " after="
+                        + meshesAfterOrbit);
+
+        // Verify 3D data is memory-only (no 3D files written to disk).
+        boolean any3DFile =
+                context.computeOnClient(
+                        client -> {
+                            Path dir = PocketClient.map().store().worldDirectory();
+                            if (!Files.exists(dir)) return false;
+                            // Files only: folders are named by hex hashes, which can hold "3d".
+                            try (var walk = Files.walk(dir)) {
+                                return walk.filter(Files::isRegularFile)
+                                        .anyMatch(
+                                                p ->
+                                                        p.getFileName().toString().contains("3d")
+                                                                || p.getFileName()
+                                                                        .toString()
+                                                                        .contains("voxel"));
+                            } catch (Exception e) {
+                                return false;
+                            }
+                        });
+        check(!any3DFile, "3D voxel data must never be written to disk");
+        TestProbe.noLocalBuilds = false;
+
+        // Zoom out past the allowed 3D limit via scroll -> must automatically switch back to 2D!
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    for (int i = 0; i < 30 && screen.is3DMode(); i++) {
+                        screen.mouseScrolled(screen.width * 0.5, screen.height * 0.5, 0.0, -2.0);
+                    }
+                    check(
+                            !screen.is3DMode(),
+                            "Zooming out past the allowed 3D chunk limit must switch back to 2D");
+                });
+    }
+
+    private static void testTexturesWaypointsAndHeatmap(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        // A small varied scene: grass, a pond with a sand rim, leaves, bricks and flowers.
+        var server = game.getServer();
+        server.runCommand("fill 16 20 0 40 20 24 minecraft:grass_block");
+        server.runCommand("fill 19 20 3 27 20 11 minecraft:sand");
+        server.runCommand("fill 20 20 4 26 20 10 minecraft:water");
+        server.runCommand("fill 30 21 2 35 22 7 minecraft:oak_leaves[persistent=true]");
+        server.runCommand("fill 30 21 14 36 23 20 minecraft:stone_bricks");
+        // A meadow: short grass with scattered flowers, a wheat field, a fence with torches.
+        server.runCommand("fill 17 21 14 24 21 20 minecraft:short_grass");
+        String[] flowers = {"poppy", "dandelion", "cornflower", "oxeye_daisy", "allium"};
+        for (int i = 0; i < 14; i++) {
+            server.runCommand(
+                    "setblock "
+                            + (17 + (i * 5) % 8)
+                            + " 21 "
+                            + (14 + (i * 3) % 7)
+                            + " minecraft:"
+                            + flowers[i % flowers.length]);
+        }
+        server.runCommand("fill 16 20 21 26 20 24 minecraft:farmland[moisture=7]");
+        server.runCommand("fill 16 21 21 26 21 24 minecraft:wheat[age=7]");
+        server.runCommand("fill 17 21 12 28 21 12 minecraft:oak_fence");
+        server.runCommand("setblock 17 22 12 minecraft:torch");
+        server.runCommand("setblock 28 22 12 minecraft:torch");
+        server.runCommand("fill 37 20 0 40 20 24 minecraft:dirt_path");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(10);
+        context.runOnClient(
+                client -> {
+                    check(
+                            PocketClient.map().texturedColorizer() != null
+                                    && PocketClient.map().detailColorizer() != null,
+                            "Detailed block textures must be active by default");
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 0, 0);
+                    check(tile != null, "Scene tile must be loaded");
+                    int word = tile.blockAt(MapTile.localIndex(1, 0), 22 - 16, 6);
+                    check(
+                            SurfaceData.blockState(word)
+                                    == Block.getId(Blocks.WATER.defaultBlockState()),
+                            "The pond's surface block must be recorded as water");
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
+                    screen.setViewImmediate(28, 12, 0.5);
+                });
+        context.waitTicks(4);
+        context.takeScreenshot("map-2d-textures");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(23, 15, 2.0));
+        context.waitTicks(4);
+        context.takeScreenshot("map-2d-textures-mid");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(22, 17, 4.0));
+        context.waitTicks(4);
+        context.takeScreenshot("map-2d-textures-closeup");
+
+        // Waypoints from the command: where you stand, and at a named position.
+        context.runOnClient(
+                client -> {
+                    client.player.connection.sendCommand(
+                            "pocket waypoint add 31 22 -7 Command base");
+                    client.player.connection.sendCommand("pocket waypoint add");
+                });
+        context.waitTicks(2);
+        context.runOnClient(
+                client -> {
+                    var store = PocketClient.waypoints();
+                    Waypoint named =
+                            store.all().stream()
+                                    .filter(w -> w.name().equals("Command base"))
+                                    .findFirst()
+                                    .orElse(null);
+                    check(
+                            named != null
+                                    && named.x() == 31
+                                    && named.y() == 22
+                                    && named.z() == -7
+                                    && named.dimension().equals("minecraft:overworld"),
+                            "/pocket waypoint add <x y z> <name> must add that waypoint");
+                    BlockPos here = client.player.blockPosition();
+                    Waypoint mine =
+                            store.all().stream()
+                                    .filter(
+                                            w ->
+                                                    w.x() == here.getX()
+                                                            && w.y() == here.getY()
+                                                            && w.z() == here.getZ()
+                                                            && w.name().startsWith("Waypoint "))
+                                    .findFirst()
+                                    .orElse(null);
+                    check(
+                            mine != null,
+                            "/pocket waypoint add must add one where the player stands");
+                    store.remove(named.id());
+                    store.remove(mine.id());
+                });
+
+        // Waypoints: add one, see it on the map, open its menu and the map context menu.
+        context.runOnClient(
+                client -> {
+                    var store = PocketClient.waypoints();
+                    check(store.ready(), "Waypoints must load with the world");
+                    store.add(
+                            Waypoint.create("Pond", "minecraft:overworld", 23, 21, 7, 0xFF5AB0F0));
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(26, 10, 2.0);
+                });
+        context.waitTicks(3);
+        // The same waypoint in the 3D view: a pin standing on its spot.
+        context.runOnClient(
+                client -> MapScreenAccess.setMode3D((MapScreen) client.gui.screen(), true));
+        context.waitFor(client -> PocketClient.map().voxelStream().isSettled(), 200);
+        context.waitTicks(20);
+        context.takeScreenshot("map-3d-waypoint");
+        context.runOnClient(
+                client -> MapScreenAccess.setMode3D((MapScreen) client.gui.screen(), false));
+        context.waitTicks(20);
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.openContextMenu(
+                            screen, screen.width * 0.5 + 20, screen.height * 0.5 + 30);
+                    check(screen.contextMenuOpen(), "Right-clicking the map must open its menu");
+                });
+        context.waitTicks(2);
+        context.takeScreenshot("map-context-menu");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(2);
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    check(
+                            screen != null && !screen.contextMenuOpen(),
+                            "Escape must close only the context menu");
+                    // A waypoint shared in chat becomes a link that adds it.
+                    var shared =
+                            WaypointShare.decorate(
+                                    Component.literal(
+                                            "<Alex> meet at [name:\"Cave\", x:31, y:21, z:16, dim:minecraft:overworld] ok"));
+                    var click = new AtomicReference<ClickEvent>();
+                    shared.visit(
+                            (style, text) -> {
+                                if (style.getClickEvent() != null) click.set(style.getClickEvent());
+                                return Optional.empty();
+                            },
+                            Style.EMPTY);
+                    check(
+                            click.get() instanceof ClickEvent.Custom,
+                            "Shared waypoint must be clickable");
+                    check(
+                            shared.getString()
+                                    .equals(
+                                            "<Alex> meet at [name:\"Cave\", x:31, y:21, z:16, dim:minecraft:overworld] ok"),
+                            "Decorating must keep the message text");
+                    check(
+                            WaypointShare.handleClick(click.get()),
+                            "Clicking must be handled locally");
+                    check(
+                            PocketClient.waypoints().all().stream()
+                                    .anyMatch(w -> w.name().equals("Cave") && w.x() == 31),
+                            "Clicking a shared waypoint must add it");
+                });
+        testWaypointMarkers(context);
+        testWaypointKeyboard(context);
+
+        // Heatmap of a scan for grass blocks around the scene.
+        context.runOnClient(
+                client -> {
+                    var result =
+                            PocketClient.scans()
+                                    .start(
+                                            client,
+                                            Set.of(Blocks.GRASS_BLOCK, Blocks.POPPY),
+                                            new BlockScanner.Bounds(0, 15, -8, 47, 25, 31));
+                    check(result.accepted(), "Scan for the heatmap must start: " + result.status());
+                });
+        context.waitFor(client -> !PocketClient.scans().busy(), 600);
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.setHeatmap(screen, true);
+                    screen.setViewImmediate(24, 12, 1.0);
+                });
+        context.waitTicks(4);
+        context.takeScreenshot("map-heatmap");
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.setHeatmap(screen, false);
+                });
+
+        // In game: the waypoint's label, and its beam once beams (off by default) are turned on.
+        setToggle(context, "waypoints.beams", true);
+        context.setScreen(() -> null);
+        server.runCommand("tp @a 23 40 40 180 30");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(10);
+        context.runOnClient(
+                client -> {
+                    var settings = PocketClient.settings();
+                    check(
+                            settings.waypointsInGame.get()
+                                    && settings.waypointLabels.get()
+                                    && settings.waypointBeams.get(),
+                            "Waypoints must be drawn in game with labels and beams");
+                    check(
+                            PocketClient.waypoints()
+                                    .inDimension(client.level.dimension().identifier().toString())
+                                    .stream()
+                                    .anyMatch(w -> w.name().equals("Pond") && w.visible()),
+                            "The Pond waypoint must be shown in the player's dimension");
+                });
+        context.takeScreenshot("waypoint-in-game");
+        // Aimed right at it: the tag shows in full beside the pin, the crosshair still on top.
+        server.runCommand("tp @a 23.5 40 40.5 facing 23.5 22 7.5");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(10);
+        context.takeScreenshot("waypoint-in-game-aimed");
+        setToggle(context, "waypoints.beams", false);
+        context.runOnClient(
+                client -> {
+                    GameTestSupport.deleteScans(client);
+                    var store = PocketClient.waypoints();
+                    store.all().forEach(w -> store.remove(w.id()));
+                    MapScreen.open(client, null);
+                    ((MapScreen) client.gui.screen()).setViewImmediate(8, 8, 2.5);
+                });
+        server.runCommand("tp @a 8 10 8 0 0");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(4);
+    }
+
+    /**
+     * On the 2D map every waypoint shows as its marker with its symbol; a name shows only near the
+     * cursor.
+     */
+    private static void testWaypointMarkers(ClientGameTestContext context) {
+        context.runOnClient(
+                client -> {
+                    var store = PocketClient.waypoints();
+                    store.add(
+                            Waypoint.create(
+                                    "Base 2",
+                                    "minecraft:overworld",
+                                    34,
+                                    21,
+                                    2,
+                                    Waypoint.PALETTE[0]));
+                    store.add(
+                            Waypoint.create(
+                                    "Nether portal",
+                                    "minecraft:overworld",
+                                    17,
+                                    21,
+                                    17,
+                                    Waypoint.PALETTE[4]));
+                    ((MapScreen) client.gui.screen()).setViewImmediate(26, 10, 2.5);
+                });
+        // Over the tab bar, the cursor names no waypoint.
+        context.getInput().setCursorPos(0, 0);
+        context.waitTicks(3);
+        context.takeScreenshot("map-2d-waypoints");
+        double[] near =
+                context.computeOnClient(
+                        client -> {
+                            MapScreen screen = (MapScreen) client.gui.screen();
+                            Waypoint pond =
+                                    PocketClient.waypoints().all().stream()
+                                            .filter(w -> w.name().equals("Pond"))
+                                            .findFirst()
+                                            .orElseThrow();
+                            check(pond.symbol().equals("P"), "Pond's marker must read P");
+                            double[] pos = MapScreenAccess.waypointPos(screen, pond);
+                            var window = client.getWindow();
+                            // Beside the marker, not on it.
+                            return new double[] {
+                                (pos[0] + 11)
+                                        * window.getScreenWidth()
+                                        / window.getGuiScaledWidth(),
+                                (pos[1] - 5)
+                                        * window.getScreenHeight()
+                                        / window.getGuiScaledHeight()
+                            };
+                        });
+        context.getInput().setCursorPos(near[0], near[1]);
+        context.waitTicks(3);
+        context.takeScreenshot("map-2d-waypoint-name");
+        // On the tile: its tag adds the distance and the position.
+        double[] on =
+                context.computeOnClient(
+                        client -> {
+                            MapScreen screen = (MapScreen) client.gui.screen();
+                            Waypoint pond =
+                                    PocketClient.waypoints().all().stream()
+                                            .filter(w -> w.name().equals("Pond"))
+                                            .findFirst()
+                                            .orElseThrow();
+                            double[] pos = MapScreenAccess.waypointPos(screen, pond);
+                            var window = client.getWindow();
+                            return new double[] {
+                                pos[0] * window.getScreenWidth() / window.getGuiScaledWidth(),
+                                pos[1] * window.getScreenHeight() / window.getGuiScaledHeight()
+                            };
+                        });
+        context.getInput().setCursorPos(on[0], on[1]);
+        context.waitTicks(3);
+        context.takeScreenshot("map-2d-waypoint-details");
+        context.getInput().setCursorPos(0, 0);
+        context.runOnClient(
+                client -> {
+                    var store = PocketClient.waypoints();
+                    store.all().stream()
+                            .filter(
+                                    w ->
+                                            w.name().equals("Base 2")
+                                                    || w.name().equals("Nether portal"))
+                            .toList()
+                            .forEach(w -> store.remove(w.id()));
+                });
+        context.waitTicks(2);
+    }
+
+    /**
+     * The waypoint list and editor work from the keyboard: Tab reaches every row's switch and
+     * actions, Enter presses the focused control (Cancel does not save), a bad hex color blocks
+     * saving, and the palette swatches are buttons.
+     */
+    private static void testWaypointKeyboard(ClientGameTestContext context) {
+        String first =
+                context.computeOnClient(
+                        client -> {
+                            MapScreen map = (MapScreen) client.gui.screen();
+                            client.gui.setScreen(new WaypointsScreen(map));
+                            return nearestWaypoint(client).id();
+                        });
+        context.waitForScreen(WaypointsScreen.class);
+        boolean wasVisible = waypoint(context, first).visible();
+        tabTo(
+                context,
+                widget ->
+                        widget instanceof AbstractWidget button
+                                && button.getMessage().getString().endsWith("in game"),
+                "the first row's switch");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitTicks(1);
+        check(
+                waypoint(context, first).visible() != wasVisible,
+                "Enter on a row's switch must toggle the waypoint in game");
+        // Focus stays on the rebuilt row's switch, so Enter toggles it back.
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitTicks(1);
+        check(
+                waypoint(context, first).visible() == wasVisible,
+                "The switch must keep focus after its row is rebuilt");
+        tabTo(context, widget -> message(widget).equals("Edit"), "the first row's Edit");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitForScreen(WaypointEditScreen.class);
+
+        // Typing changes the name; Enter on Cancel must discard it.
+        String name = waypoint(context, first).name();
+        context.getInput().typeChars("Changed");
+        tabTo(context, widget -> message(widget).equals("Cancel"), "Cancel");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitForScreen(WaypointsScreen.class);
+        check(waypoint(context, first).name().equals(name), "Enter on Cancel must not save");
+
+        tabTo(context, widget -> message(widget).equals("Edit"), "the first row's Edit");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitForScreen(WaypointEditScreen.class);
+        int color = waypoint(context, first).color();
+        context.runOnClient(client -> topField(client.gui.screen(), "Color").setValue("ZZZ"));
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitTicks(1);
+        context.runOnClient(
+                client ->
+                        check(
+                                client.gui.screen() instanceof WaypointEditScreen,
+                                "An invalid hex color must block saving"));
+        context.takeScreenshot("waypoint-edit-invalid-hex");
+
+        // The palette swatches are buttons: pick one with the keyboard, then save from a field.
+        int target =
+                Arrays.stream(Waypoint.PALETTE)
+                        .filter(value -> (value | 0xFF000000) != (color | 0xFF000000))
+                        .findFirst()
+                        .orElseThrow();
+        String targetName = "Color: " + paletteName(target);
+        tabTo(context, widget -> message(widget).equals(targetName), targetName);
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.runOnClient(
+                client ->
+                        check(
+                                topField(client.gui.screen(), "Color")
+                                        .getValue()
+                                        .equals(String.format("%06X", target & 0xFFFFFF)),
+                                "A swatch must fill in its hex color"));
+        tabTo(context, widget -> widget instanceof EditBox, "a text field");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitForScreen(WaypointsScreen.class);
+        check(
+                (waypoint(context, first).color() | 0xFF000000) == (target | 0xFF000000),
+                "Enter in a field must save the chosen swatch");
+        context.takeScreenshot("waypoint-list-keyboard");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitForScreen(MapScreen.class);
+    }
+
+    private static Waypoint nearestWaypoint(Minecraft client) {
+        return PocketClient.waypoints()
+                .sorted(
+                        client.level.dimension().identifier().toString(),
+                        client.player.getX(),
+                        client.player.getY(),
+                        client.player.getZ())
+                .getFirst();
+    }
+
+    private static Waypoint waypoint(ClientGameTestContext context, String id) {
+        return context.computeOnClient(client -> PocketClient.waypoints().byId(id).orElseThrow());
+    }
+
+    private static String paletteName(int color) {
+        String[] names = {"Red", "Blue", "Green", "Yellow", "Purple", "Teal", "Orange", "White"};
+        int[] palette = Waypoint.PALETTE;
+        for (int i = 0; i < palette.length; i++) if (palette[i] == color) return names[i];
+        throw new AssertionError("Not a palette color");
+    }
+
+    private static String message(GuiEventListener widget) {
+        return widget instanceof AbstractWidget button ? button.getMessage().getString() : "";
+    }
+
+    /** The innermost focused element, inside lists and their rows. */
+    private static GuiEventListener focused(Screen screen) {
+        GuiEventListener focused = screen.getFocused();
+        while (focused instanceof ContainerEventHandler container && container.getFocused() != null)
+            focused = container.getFocused();
+        return focused;
+    }
+
+    /** Presses Tab until the focused element matches, as a keyboard user would. */
+    private static void tabTo(
+            ClientGameTestContext context, Predicate<GuiEventListener> target, String what) {
+        for (int i = 0; i < 40; i++) {
+            context.getInput().pressKey(GLFW.GLFW_KEY_TAB);
+            if (context.computeOnClient(client -> target.test(focused(client.gui.screen()))))
+                return;
+        }
+        throw new AssertionError("Tab never reached " + what);
+    }
+
+    /**
+     * A scene of everything the 3D view draws like the game: flowing and falling water and lava,
+     * see-through blocks (stained glass, panes, ice, slime, honey), leaves, block entities (chests,
+     * shulker boxes, beds, signs, banners, skulls...) and the player's own model.
+     */
+    private static void test3DFaithfulScene(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        var server = game.getServer();
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
+                });
+        // A platform with a sunken pool, fed by a water tower; a lava tower beside it.
+        server.runCommand("fill 46 40 -42 73 40 -14 minecraft:smooth_stone");
+        server.runCommand("fill 46 39 -42 73 39 -14 minecraft:stone");
+        server.runCommand("fill 55 40 -40 60 40 -35 minecraft:water");
+        server.runCommand("fill 56 39 -39 59 39 -36 minecraft:sand");
+        server.runCommand("fill 50 41 -40 52 44 -38 minecraft:stone_bricks");
+        server.runCommand("setblock 51 45 -39 minecraft:water");
+        server.runCommand("fill 64 41 -40 66 43 -38 minecraft:polished_blackstone");
+        server.runCommand("setblock 65 44 -39 minecraft:lava");
+        server.runCommand("setblock 57 40 -37 minecraft:oak_stairs[facing=east,waterlogged=true]");
+        server.runCommand("setblock 59 40 -38 minecraft:oak_fence[waterlogged=true]");
+        // See-through blocks: stained glass in two colors one behind the other, glass, panes.
+        server.runCommand("fill 48 41 -31 54 44 -31 minecraft:red_stained_glass");
+        server.runCommand("fill 50 41 -29 56 43 -29 minecraft:blue_stained_glass");
+        server.runCommand("fill 58 41 -31 59 42 -30 minecraft:glass");
+        server.runCommand("fill 48 41 -26 54 43 -26 minecraft:glass_pane[east=true,west=true]");
+        server.runCommand(
+                "fill 48 41 -24 54 43 -24"
+                        + " minecraft:light_blue_stained_glass_pane[east=true,west=true]");
+        server.runCommand("fill 61 41 -31 62 42 -30 minecraft:slime_block");
+        server.runCommand("fill 64 41 -31 65 42 -30 minecraft:honey_block");
+        server.runCommand("fill 67 41 -31 69 41 -29 minecraft:ice");
+        // A small tree.
+        server.runCommand("fill 67 41 -25 67 44 -25 minecraft:oak_log");
+        server.runCommand("fill 65 44 -27 69 46 -23 minecraft:oak_leaves[persistent=true]");
+        server.runCommand("fill 66 47 -26 68 47 -24 minecraft:oak_leaves[persistent=true]");
+        // Beside the platform, a hill all of grass, whose steps only shading tells apart.
+        server.runCommand("fill 76 40 -42 98 40 -18 minecraft:grass_block");
+        int[] hillRadii = {10, 9, 8, 7, 7, 6, 5, 4, 3, 2, 1};
+        for (int i = 0; i < hillRadii.length; i++) {
+            int r = hillRadii[i];
+            int y = 41 + i;
+            int cut = r >= 4 ? 2 : 0;
+            server.runCommand(
+                    "fill %d %d %d %d %d %d minecraft:grass_block"
+                            .formatted(87 - r, y, -30 - r + cut, 87 + r, y, -30 + r - cut));
+            server.runCommand(
+                    "fill %d %d %d %d %d %d minecraft:grass_block"
+                            .formatted(87 - r + cut, y, -30 - r, 87 + r - cut, y, -30 + r));
+        }
+        // South of both, on one grass field: stone stairs rising east and north, a raised
+        // platform of the same stone, and a pond whose sand and gravel floor lies 1 to 7 deep.
+        server.runCommand("fill 46 30 -13 98 39 -2 minecraft:stone");
+        server.runCommand("fill 46 40 -13 98 40 -2 minecraft:grass_block");
+        for (int i = 0; i < 8; i++) {
+            server.runCommand(
+                    "fill %d 41 -12 %d %d -8 minecraft:stone".formatted(76 + i, 76 + i, 41 + i));
+            server.runCommand(
+                    "fill 88 41 %d 92 %d %d minecraft:stone".formatted(-3 - i, 41 + i, -3 - i));
+        }
+        server.runCommand("fill 46 41 -12 51 41 -8 minecraft:stone");
+        server.runCommand("fill 47 42 -11 50 42 -9 minecraft:stone");
+        server.runCommand("fill 54 33 -12 72 40 -3 minecraft:air");
+        server.runCommand("fill 54 32 -12 72 32 -3 minecraft:gravel");
+        server.runCommand("fill 54 33 -12 59 35 -3 minecraft:sand");
+        server.runCommand("fill 60 33 -12 63 33 -3 minecraft:sand");
+        server.runCommand("fill 66 33 -9 69 38 -6 minecraft:sand");
+        server.runCommand("fill 54 33 -12 72 39 -3 minecraft:water replace minecraft:air");
+        // Kelp up to the surface, seagrass on the floor and a lily pad on the water.
+        server.runCommand("fill 70 33 -11 71 38 -10 minecraft:kelp_plant");
+        server.runCommand("fill 70 39 -11 71 39 -10 minecraft:kelp[age=25]");
+        server.runCommand("fill 64 33 -5 66 33 -4 minecraft:seagrass");
+        server.runCommand("setblock 61 40 -6 minecraft:lily_pad");
+        // Block entities (skulls face the camera: their rotation points where they look).
+        server.runCommand("setblock 48 41 -19 minecraft:chest[facing=south]");
+        server.runCommand("setblock 50 41 -19 minecraft:chest[facing=south,type=right]");
+        server.runCommand("setblock 51 41 -19 minecraft:chest[facing=south,type=left]");
+        server.runCommand("setblock 53 41 -19 minecraft:trapped_chest[facing=south]");
+        server.runCommand("setblock 55 41 -19 minecraft:ender_chest[facing=south]");
+        server.runCommand("setblock 57 41 -19 minecraft:copper_chest[facing=south]");
+        server.runCommand("setblock 59 41 -19 minecraft:purple_shulker_box");
+        server.runCommand("setblock 61 41 -19 minecraft:shulker_box[facing=south]");
+        server.runCommand("setblock 63 41 -20 minecraft:red_bed[facing=south,part=foot]");
+        server.runCommand("setblock 63 41 -19 minecraft:red_bed[facing=south,part=head]");
+        server.runCommand("setblock 65 41 -19 minecraft:oak_sign[rotation=0]");
+        server.runCommand("setblock 67 41 -19 minecraft:red_banner[rotation=0]");
+        server.runCommand("setblock 69 41 -19 minecraft:skeleton_skull[rotation=8]");
+        server.runCommand("setblock 71 41 -19 minecraft:decorated_pot");
+        server.runCommand("setblock 48 41 -16 minecraft:bell[attachment=floor,facing=south]");
+        server.runCommand("setblock 50 41 -16 minecraft:enchanting_table");
+        server.runCommand("setblock 52 41 -16 minecraft:creeper_head[rotation=8]");
+        server.runCommand("setblock 54 41 -16 minecraft:stone_bricks");
+        server.runCommand("setblock 54 41 -15 minecraft:oak_wall_sign[facing=south]");
+        server.runCommand("setblock 56 42 -16 minecraft:stone_bricks");
+        server.runCommand("setblock 56 41 -16 minecraft:oak_hanging_sign[rotation=0]");
+        server.runCommand("fill 58 41 -17 62 41 -15 minecraft:red_carpet");
+        server.runCommand("fill 64 41 -17 66 41 -15 minecraft:snow[layers=3]");
+        server.runCommand("fill 68 41 -17 72 41 -15 minecraft:short_grass");
+        server.runCommand("setblock 69 41 -16 minecraft:poppy");
+        server.runCommand("setblock 71 41 -16 minecraft:dandelion");
+        // Stand on the platform, facing the scene, to be drawn with the real player model.
+        server.runCommand("tp @a 60 41 -22 200 0");
+        game.getConnection().waitForClientboundPackets();
+        // Let water run off the tower and lava spread.
+        waitForFluidsSettled(context, game);
+        game.getConnection().waitForClientboundPackets();
+
+        // In 2D, steps of the same block read by their shading, and the pond shows its floor.
+        context.runOnClient(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 0, -1);
+                    check(tile != null, "The pond's tile must be loaded");
+                    int off = tile.chunkDataOffset(MapTile.localIndex(56 >> 4, -6 >> 4));
+                    check(off >= 0, "The pond's chunk must be recorded");
+                    int floor = tile.floorsArray()[off + (((-6 & 15) << 4) | (56 & 15))];
+                    check(
+                            SurfaceData.floorDepth(floor) == 4
+                                    && SurfaceData.floorState(floor)
+                                            == Block.getId(Blocks.SAND.defaultBlockState()),
+                            "The pond must record the sand 4 blocks under its surface, not "
+                                    + SurfaceData.floorDepth(floor));
+                    // Kelp reaching the surface is drawn as water, not as a plant on grass.
+                    int kelp = MapTile.localIndex(70 >> 4, -10 >> 4);
+                    int kelpOff = tile.chunkDataOffset(kelp);
+                    short[] surface = new short[SurfaceData.WINDOW_CELLS];
+                    short[] floorWindow = new short[SurfaceData.WINDOW_CELLS];
+                    tile.reliefWindows(kelp, null, surface, floorWindow);
+                    int[] argb = new int[SurfaceData.COLUMNS];
+                    SurfaceData.rasterizeChunkArgb(
+                            tile.colorsArray(),
+                            kelpOff,
+                            tile.blocksArray(),
+                            tile.floorsArray(),
+                            kelpOff,
+                            surface,
+                            floorWindow,
+                            argb,
+                            0,
+                            0,
+                            SurfaceData.CHUNK_SIDE,
+                            (70 >> 4) << 4,
+                            (-10 >> 4) << 4,
+                            PocketClient.map().texturedColorizer());
+                    int color = argb[((-10 & 15) << 4) | (70 & 15)];
+                    int r = (color >>> 16) & 0xFF;
+                    int g = (color >>> 8) & 0xFF;
+                    int b = color & 0xFF;
+                    check(
+                            b > r + 20 && b > g,
+                            "Kelp at the surface must look like water, not "
+                                    + Integer.toHexString(color));
+                    ((MapScreen) client.gui.screen()).setViewImmediate(72, -22, 2.5);
+                });
+        context.waitTicks(6);
+        context.takeScreenshot("map-2d-relief");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(80, -8, 3.9));
+        context.waitTicks(6);
+        context.takeScreenshot("map-2d-relief-closeup");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(72, -22, -2.0));
+        context.waitTicks(6);
+        context.takeScreenshot("map-2d-relief-far");
+        testZoomedOutShowsChangesAtOnce(context, game);
+
+        context.runOnClient(
+                client -> {
+                    var stream = PocketClient.map().voxelStream();
+                    stream.clearAll();
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(60, -28, 2.6);
+                    MapScreenAccess.setMode3D(screen, true);
+                    check(screen.is3DMode(), "The scene must open in 3D");
+                });
+        waitFor3DSettled(context);
+        context.runOnClient(
+                client -> {
+                    var stream = PocketClient.map().voxelStream();
+                    String dim = "minecraft:overworld";
+                    // Flowing water keeps its level in the voxels.
+                    boolean flowing = false;
+                    for (int x = 46; x < 56 && !flowing; x++) {
+                        for (int z = -42; z < -34 && !flowing; z++) {
+                            int id = stream.stateAt(dim, x, 41, z);
+                            var state = Block.stateById(id);
+                            flowing =
+                                    id > 0
+                                            && state.getBlock() == Blocks.WATER
+                                            && state.getValue(
+                                                            net.minecraft.world.level.block
+                                                                    .LiquidBlock.LEVEL)
+                                                    > 0;
+                        }
+                    }
+                    check(flowing, "Flowing water must keep its level in the 3D voxels");
+                    int[] batches = stream.meshBatches(dim, 3, -3);
+                    boolean translucent = false;
+                    for (int b = 0; b < batches.length; b += 2) {
+                        translucent |=
+                                VoxelMeshBuilder.batchLayer(batches[b])
+                                        == VoxelMeshBuilder.LAYER_TRANSLUCENT;
+                    }
+                    check(translucent, "Water and stained glass must draw translucent");
+                    BlockAppearance look = PocketClient.map().appearance();
+                    for (var block :
+                            new Block[] {
+                                Blocks.CHEST,
+                                Blocks.TRAPPED_CHEST,
+                                Blocks.ENDER_CHEST,
+                                Blocks.COPPER_CHEST.weathering().unaffected(),
+                                Blocks.SHULKER_BOX,
+                                Blocks.BANNER.pick(DyeColor.RED),
+                                Blocks.SKELETON_SKULL,
+                                Blocks.DECORATED_POT
+                            }) {
+                        int id = Block.getId(block.defaultBlockState());
+                        look.prepare(id);
+                        boolean model = false;
+                        for (var quad : look.quads(id)) {
+                            model |= quad.texture() != MapTextures.BLOCKS;
+                        }
+                        check(model, block + " must draw its block entity model in 3D");
+                    }
+                });
+        context.takeScreenshot("map-3d-scene");
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 2.4F, -0.35F));
+        context.waitTicks(3);
+        context.takeScreenshot("map-3d-scene-low");
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), -1.4F, 0.5F));
+        context.waitTicks(3);
+        context.takeScreenshot("map-3d-scene-high");
+
+        // Pan drags move across the screen: looking across the scene, up and down moves the view
+        // up and down instead of along the ground; sideways keeps the height.
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.orbit(screen, 0.0F, -0.6F);
+                    double[] start = MapScreenAccess.pan3D(screen, 0, 0);
+                    double[] raised = MapScreenAccess.pan3D(screen, 0, 40);
+                    check(
+                            raised[1] > start[1] + 1.0,
+                            "Dragging down must raise the 3D view, not only slide it");
+                    double[] aside = MapScreenAccess.pan3D(screen, 40, 0);
+                    check(
+                            Math.abs(aside[1] - raised[1]) < 1e-6
+                                    && Math.hypot(aside[0] - raised[0], aside[2] - raised[2]) > 1.0,
+                            "Dragging sideways must move the 3D view sideways at its height");
+                });
+
+        // Close-ups of the fluids and of the block entities.
+        reopen3D(context, 58, -37, 3.6);
+        context.takeScreenshot("map-3d-fluids");
+        reopen3D(context, 60, -18, 3.8);
+        context.takeScreenshot("map-3d-block-entities");
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 3.14159F, 0.0F));
+        context.waitTicks(3);
+        context.takeScreenshot("map-3d-block-entities-back");
+
+        // Opaque leaves follow the game's leaves option.
+        reopen3D(context, 62, -27, 3.4);
+        context.takeScreenshot("map-3d-leaves");
+        context.runOnClient(client -> client.options.cutoutLeaves().set(false));
+        context.waitTicks(3);
+        waitFor3DSettled(context);
+        context.takeScreenshot("map-3d-leaves-opaque");
+        context.runOnClient(client -> client.options.cutoutLeaves().set(true));
+        context.waitTicks(3);
+        waitFor3DSettled(context);
+
+        // Flat classic colors still draw the scene.
+        setToggle(context, "map.textures3d", false);
+        context.waitTicks(3);
+        waitFor3DSettled(context);
+        context.takeScreenshot("map-3d-scene-classic");
+        setToggle(context, "map.textures3d", true);
+        context.waitTicks(3);
+        waitFor3DSettled(context);
+
+        // The grass hill: ambient occlusion shades the foot of every step.
+        reopen3D(context, 87, -30, 3.0);
+        context.takeScreenshot("map-3d-hill");
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 0.0F, 0.6F));
+        context.waitTicks(3);
+        context.takeScreenshot("map-3d-hill-above");
+        // The switch between 2D and 3D, held at points along the way: the 3D view fades in as an
+        // exact overlay of the flat map, then rises out of it and tilts into its orbit.
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 0.6F, -0.6F));
+        for (int percent : new int[] {15, 35, 55, 80}) {
+            context.runOnClient(
+                    client ->
+                            MapScreenAccess.holdTransition(
+                                    (MapScreen) client.gui.screen(), percent / 100.0));
+            context.waitTicks(3);
+            context.takeScreenshot("map-3d-switch-" + percent);
+        }
+        context.runOnClient(
+                client ->
+                        MapScreenAccess.holdTransition(
+                                (MapScreen) client.gui.screen(), Double.NaN));
+        // Mid-switch back to 2D.
+        context.runOnClient(
+                client -> MapScreenAccess.setMode3D((MapScreen) client.gui.screen(), false));
+        context.waitTicks(8);
+        context.takeScreenshot("map-3d-leave-transition");
+
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.setMode3D(screen, false);
+                    screen.setViewImmediate(8, 8, 2.5);
+                });
+        server.runCommand("tp @a 8 10 8 0 0");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(4);
+    }
+
+    /**
+     * Waits until the blocks on the scene's platform stop changing: water runs off the tower in a
+     * few seconds, lava spreads one block every 30 ticks.
+     */
+    private static void waitForFluidsSettled(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        int last = 0;
+        int stableTicks = 0;
+        for (int waited = 0; waited < 1200 && stableTicks < 40; waited += 5) {
+            int hash = game.getServer().computeOnServer(server -> platformHash(server.overworld()));
+            stableTicks = hash == last ? stableTicks + 5 : 0;
+            last = hash;
+            context.waitTicks(5);
+        }
+        check(stableTicks >= 40, "Water and lava on the 3D scene's platform did not settle");
+    }
+
+    /**
+     * Zoomed out, the map shows a downsampled level; a change (an area just explored, filled in or
+     * built) shows there at once, not only once that level is rebuilt.
+     */
+    private static void testZoomedOutShowsChangesAtOnce(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        var server = game.getServer();
+        String dim = "minecraft:overworld";
+        // Viewed zoomed out (level 1) until the levels are up to date.
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(126, -44, -3.0));
+        context.waitFor(client -> !PocketClient.map().store().hasPendingLodWork(), 600);
+        context.waitTicks(10);
+        server.runCommand("fill 110 49 -60 141 49 -29 minecraft:red_wool");
+        game.getConnection().waitForClientboundPackets();
+        int redId = MapColor.COLOR_RED.id;
+        context.waitFor(
+                client -> {
+                    MapTile tile = PocketClient.map().store().getLoadedTile(dim, 0, -1);
+                    return tile != null
+                            && ((tile.colorAt(
+                                                            MapTile.localIndex(126 >> 4, -44 >> 4),
+                                                            126 & 15,
+                                                            -44 & 15)
+                                                    & 0xFF)
+                                            >> 2)
+                                    == redId;
+                },
+                100);
+        double[] at =
+                context.computeOnClient(
+                        client -> {
+                            double[] pos =
+                                    MapScreenAccess.screenPos(
+                                            (MapScreen) client.gui.screen(), 126.5, -43.5);
+                            double scale = client.getWindow().getGuiScale();
+                            return new double[] {pos[0] * scale, pos[1] * scale};
+                        });
+        context.waitTicks(2);
+        Path shot = context.takeScreenshot("map-2d-zoomed-out-change");
+        try {
+            java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(shot.toFile());
+            int rgb = image.getRGB((int) at[0], (int) at[1]);
+            int r = (rgb >> 16) & 0xFF;
+            int g = (rgb >> 8) & 0xFF;
+            int b = rgb & 0xFF;
+            check(
+                    r > g + 40 && r > b + 40,
+                    "A change must show zoomed out at once, but the map there is "
+                            + Integer.toHexString(rgb & 0xFFFFFF));
+        } catch (java.io.IOException exception) {
+            throw new AssertionError("Could not read the screenshot", exception);
+        }
+        server.runCommand("fill 110 49 -60 141 49 -29 minecraft:air");
+        game.getConnection().waitForClientboundPackets();
+    }
+
+    private static int platformHash(ServerLevel level) {
+        int hash = 1;
+        for (BlockPos pos : BlockPos.betweenClosed(46, 40, -42, 73, 47, -14)) {
+            hash = 31 * hash + Block.getId(level.getBlockState(pos));
+        }
+        return hash;
+    }
+
+    private static void reopen3D(ClientGameTestContext context, double x, double z, double zoom) {
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.setMode3D(screen, false);
+                    screen.setViewImmediate(x, z, zoom);
+                });
+        context.waitTicks(30);
+        context.runOnClient(
+                client -> MapScreenAccess.setMode3D((MapScreen) client.gui.screen(), true));
+        waitFor3DSettled(context);
+    }
+
+    /**
+     * Waits until the map has checked the view set after {@code checksBefore} and found nothing on
+     * screen left to fill, rather than for a quiet moment that could come before any fill starts.
+     */
+    private static void waitForViewFilled(
+            ClientGameTestContext context, long checksBefore, int timeoutTicks) {
+        context.waitFor(
+                client ->
+                        PocketClient.map().unseenChecks() > checksBefore
+                                && PocketClient.map().unseenInView() == 0
+                                && !PocketClient.map().filling(),
+                timeoutTicks);
+    }
+
+    private static void waitFor3DSettled(ClientGameTestContext context) {
+        context.waitTicks(4);
+        context.waitFor(
+                client ->
+                        PocketClient.map().voxelStream().meshesBuilt() > 0
+                                && PocketClient.map().voxelStream().isSettled(),
+                600);
+        // Let the camera finish tilting in.
+        context.waitTicks(40);
+        context.waitFor(client -> PocketClient.map().voxelStream().isSettled(), 600);
+    }
+
+    private static void testVanillaServer2DFallback(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        context.runOnClient(
+                client -> {
+                    TestProbe.vanillaServer = true;
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(8, 8, 2.5);
+                });
+        context.waitTicks(4);
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    check(
+                            !screen.mode3DButtonActive() && !screen.is3DMode(),
+                            "Vanilla server (no mod) must disable 3D mode");
+                    // Panning & rendering in 2D must continue cleanly.
+                    screen.panByBlocks(16, 16);
+                });
+        // Live block edits must still record locally in 2D without server mod!
+        game.getServer().runCommand("setblock 4 11 4 minecraft:emerald_block");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(6);
+        context.runOnClient(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 0, 0);
+                    check(
+                            tile != null
+                                    && ((tile.colorAt(MapTile.localIndex(0, 0), 4, 4) & 0xFF) >> 2)
+                                            == MapColor.EMERALD.id,
+                            "2D client recording must keep working on vanilla servers");
+                    TestProbe.vanillaServer = false;
+                });
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(2);
+        context.runOnClient(
+                client ->
+                        check(client.gui.screen() == null, "Pressing Escape must close MapScreen"));
+
+        // Opened as a tab of the menu, Escape still goes back to the game, not to the settings.
+        context.runOnClient(client -> client.gui.setScreen(PocketClient.settingsHub()));
+        context.waitTicks(2);
+        context.runOnClient(client -> MapScreen.open(client, PocketClient.settingsHub()));
+        context.waitTicks(2);
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTicks(2);
+        context.runOnClient(
+                client ->
+                        check(
+                                client.gui.screen() == null,
+                                "Escape on the map tab must return to the game"));
+    }
+
+    /**
+     * The Nether's map shows its top by default (the bedrock roof and what is built on it) and,
+     * with the roof tool, the caverns under it, in 2D and 3D. A map the menu shows again later
+     * opens in the dimension the player is in now.
+     */
+    private static void testNetherRoofAndCaverns(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        var server = game.getServer();
+        String nether = "minecraft:the_nether";
+        String caves = MapTileStore.cavesKey(nether);
+        server.runCommand("execute in minecraft:the_nether run tp @a 8 75 8 0 0");
+        game.getConnection().waitForClientboundPackets();
+        context.waitFor(
+                client ->
+                        client.level != null
+                                && client.level.dimension().identifier().toString().equals(nether)
+                                && client.level
+                                                .getChunkSource()
+                                                .getChunk(0, 0, ChunkStatus.FULL, false)
+                                        != null
+                                && PocketClient.map().ready(),
+                600);
+        // A known column: netherrack up to the roof, one cavern with a gold floor, and a block
+        // built on top of the roof.
+        server.runCommand("execute in minecraft:the_nether run fill 0 5 0 15 126 15 netherrack");
+        server.runCommand("execute in minecraft:the_nether run fill 0 70 0 15 80 15 air");
+        server.runCommand("execute in minecraft:the_nether run fill 0 69 0 15 69 15 gold_block");
+        server.runCommand("execute in minecraft:the_nether run setblock 4 128 4 emerald_block");
+        game.getConnection().waitForClientboundPackets();
+        int local = MapTile.localIndex(0, 0);
+        context.waitFor(
+                client -> {
+                    MapTileStore store = PocketClient.map().store();
+                    MapTile top = store.getLoadedTile(nether, 0, 0);
+                    MapTile under = store.getLoadedTile(caves, 0, 0);
+                    return top != null
+                            && under != null
+                            && top.heightAt(local, 4, 4) == 128
+                            && top.heightAt(local, 8, 8) == 127
+                            && under.heightAt(local, 4, 4) == 69
+                            && under.heightAt(local, 8, 8) == 69;
+                },
+                300);
+        context.runOnClient(
+                client -> {
+                    MapTile under = PocketClient.map().store().getLoadedTile(caves, 0, 0);
+                    check(
+                            ((under.colorAt(local, 8, 8) & 0xFF) >> 2) == MapColor.GOLD.id,
+                            "The caverns map must show the cavern's gold floor");
+                    check(
+                            !PocketClient.map().knownDimensions().contains(caves),
+                            "The caverns map must not be listed as a dimension of its own");
+                });
+
+        // The menu shows the map it was left on, now in the player's dimension.
+        context.runOnClient(client -> PocketClient.settingsHub().reopen(null));
+        context.waitForScreen(MapScreen.class);
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    check(
+                            nether.equals(screen.viewedDimension()),
+                            "A reopened map must show the player's dimension, not "
+                                    + screen.viewedDimension());
+                    check(
+                            !PocketClient.settings().mapCaverns.get()
+                                    && nether.equals(MapScreenAccess.surfaceKey(screen)),
+                            "The Nether's map must show its top by default");
+                    screen.setViewImmediate(8, 8, 3.0);
+                });
+        context.waitTicks(10);
+        context.takeScreenshot("map-nether-roof");
+
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.toggleCaverns(screen);
+                    check(
+                            PocketClient.settings().mapCaverns.get()
+                                    && caves.equals(MapScreenAccess.surfaceKey(screen)),
+                            "The roof tool must switch the map to the caverns");
+                });
+        context.waitTicks(10);
+        context.takeScreenshot("map-nether-caverns");
+
+        // 3D: each column is cut down to its cavern's floor.
+        context.runOnClient(
+                client -> MapScreenAccess.setMode3D((MapScreen) client.gui.screen(), true));
+        waitFor3DSettled(context);
+        int gold = Block.getId(Blocks.GOLD_BLOCK.defaultBlockState());
+        context.runOnClient(
+                client -> {
+                    var stream = PocketClient.map().voxelStream();
+                    check(stream.roofCut() == 127, "The 3D caverns view must cut at Y 127");
+                    check(
+                            stream.stateAt(nether, 8, 69, 8) == gold
+                                    && stream.stateAt(nether, 8, 100, 8) == 0
+                                    && stream.stateAt(nether, 4, 128, 4) == 0,
+                            "The 3D caverns view must hide the roof down to the cavern floor");
+                });
+        context.takeScreenshot("map-3d-nether-caverns");
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.toggleCaverns(screen);
+                    var stream = PocketClient.map().voxelStream();
+                    check(
+                            stream.roofCut() == Integer.MAX_VALUE
+                                    && stream.stateAt(nether, 8, 100, 8) > 0,
+                            "Without the caverns view the 3D map must show the roof");
+                    MapScreenAccess.setMode3D(screen, false);
+                });
+        context.setScreen(() -> null);
+        server.runCommand("execute in minecraft:overworld run tp @a 8 10 8 0 0");
+        game.getConnection().waitForClientboundPackets();
+        context.waitFor(
+                client ->
+                        client.level != null
+                                && client.level
+                                        .dimension()
+                                        .identifier()
+                                        .toString()
+                                        .equals("minecraft:overworld"),
+                300);
+    }
+}

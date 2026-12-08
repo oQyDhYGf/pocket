@@ -1,0 +1,296 @@
+package io.github.oqydhygf.pocket.client.encyclopedia;
+
+import io.github.oqydhygf.pocket.client.mixin.BlockMechanicsAccessor;
+import io.github.oqydhygf.pocket.client.mixin.FireBlockAccessor;
+import io.github.oqydhygf.pocket.client.mixin.FlowingFluidAccessor;
+import io.github.oqydhygf.pocket.client.mixin.PistonStructureResolverAccessor;
+import io.github.oqydhygf.pocket.text.UiText;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.LiquidBlockContainer;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.shapes.VoxelShape;
+
+/** Measurements of one registry state in a read-only, isolated block view. */
+public final class BlockReport {
+    private final BlockState state;
+    private final EnumMap<BlockMetric, MetricValue> values = new EnumMap<>(BlockMetric.class);
+    private final EnumMap<BlockMetric, String> notes = new EnumMap<>(BlockMetric.class);
+    private CollisionGeometry geometry;
+    private final EnumMap<Direction, Boolean> fullFaces = new EnumMap<>(Direction.class);
+
+    // These predicates intentionally expose vanilla cactus and legacy motion flags.
+    @SuppressWarnings("deprecation")
+    BlockReport(
+            BlockState state,
+            BlockCodeInspector inspector,
+            Map<VoxelShape, CollisionGeometry> shapes,
+            VoxelShape preparedShape) {
+        this.state = state;
+        Block block = state.getBlock();
+        BlockGetter view = new IsolatedBlockView(state);
+        BlockCodeInspector.Handlers handlers = inspector.inspect(block.getClass());
+        measure(BlockMetric.LIGHT, () -> MetricValue.number(state.getLightEmission()));
+        flag(
+                BlockMetric.SPAWNABLE,
+                () -> state.isValidSpawn(view, BlockPos.ZERO, EntityTypes.ZOMBIE));
+        flag(BlockMetric.CONDUCTIVE, () -> state.isRedstoneConductor(view, BlockPos.ZERO));
+        flag(BlockMetric.MOVABLE, () -> pistonMovable(state, view));
+        flag(
+                BlockMetric.STICKY,
+                () ->
+                        sticksTo(state, view, Blocks.SLIME_BLOCK)
+                                || sticksTo(state, view, Blocks.HONEY_BLOCK));
+        flag(
+                BlockMetric.WATERLOGGABLE,
+                () ->
+                        state.hasProperty(BlockStateProperties.WATERLOGGED)
+                                || block instanceof LiquidBlockContainer container
+                                        && container.canPlaceLiquid(
+                                                null, view, BlockPos.ZERO, state, Fluids.WATER));
+        flag(
+                BlockMetric.REDIRECTS_REDSTONE,
+                () -> {
+                    for (Direction direction : Direction.Plane.HORIZONTAL)
+                        if (BlockMechanicsAccessor.pocket$connectsToWire(state, direction))
+                            return true;
+                    return false;
+                });
+        flag(BlockMetric.COMPARATOR, state::hasAnalogOutputSignal);
+        flag(BlockMetric.BLOCK_UPDATER, () -> !handlers.neighbor().isEmpty());
+        flag(BlockMetric.SHAPE_UPDATER, () -> !handlers.shape().isEmpty());
+        notes.put(
+                BlockMetric.BLOCK_UPDATER,
+                handlers.neighbor().isEmpty()
+                        ? UiText.text("Only the empty base handler.")
+                        : handlers.neighbor());
+        notes.put(
+                BlockMetric.SHAPE_UPDATER,
+                handlers.shape().isEmpty()
+                        ? UiText.text("Only the empty base handler.")
+                        : handlers.shape());
+        measure(
+                BlockMetric.MOVEMENT,
+                () -> {
+                    double speed = block.getSpeedFactor();
+                    double jump = block.getJumpFactor();
+                    double friction = block.getFriction();
+                    double bounce = block.getBounceRestitution();
+                    boolean climbing = BlockMovement.climbable(state);
+                    boolean soulSpeed = BlockMovement.soulSpeed(state);
+                    boolean factors =
+                            speed != 1
+                                    || jump != 1
+                                    || friction != 0.6F
+                                    || bounce != 0
+                                    || !state.getFluidState().isEmpty()
+                                    || climbing
+                                    || soulSpeed;
+                    notes.put(
+                            BlockMetric.MOVEMENT,
+                            UiText.format(
+                                    "Speed %s; jump %s; friction %s; bounce %s%s%s%s%s",
+                                    MetricValue.format(speed),
+                                    MetricValue.format(jump),
+                                    MetricValue.format(friction),
+                                    MetricValue.format(bounce),
+                                    climbing ? UiText.text("; Climbing") : "",
+                                    soulSpeed ? UiText.text("; Soul Speed") : "",
+                                    handlers.changesMovement()
+                                            ? UiText.text("; movement-changing contact handler")
+                                            : "",
+                                    !handlers.readable()
+                                            ? UiText.text("; contact analysis incomplete")
+                                            : ""));
+                    return factors || handlers.changesMovement()
+                            ? MetricValue.flag(true)
+                            : handlers.readable()
+                                    ? MetricValue.flag(false)
+                                    : MetricValue.unavailable();
+                });
+        flag(BlockMetric.SUFFOCATES, () -> state.isSuffocating(view, BlockPos.ZERO));
+        flag(
+                BlockMetric.OBSTRUCTS_CACTUS,
+                () ->
+                        state.isSolid()
+                                || (Minecraft.getInstance().level == null
+                                        ? state.getFluidState().getType().isSame(Fluids.LAVA)
+                                        : state.getFluidState().is(FluidTags.LAVA)));
+        flag(BlockMetric.RANDOM_TICKABLE, state::isRandomlyTicking);
+        flag(BlockMetric.FALLING, () -> block instanceof FallingBlock);
+        try {
+            VoxelShape shape =
+                    preparedShape == null
+                            ? state.getCollisionShape(view, BlockPos.ZERO)
+                            : preparedShape;
+            geometry = shapes.computeIfAbsent(shape, CollisionGeometry::from);
+            values.put(BlockMetric.COLLISION, MetricValue.flag(!shape.isEmpty()));
+            values.put(BlockMetric.FULL_CUBE, MetricValue.flag(Block.isShapeFullBlock(shape)));
+            for (Direction direction : Direction.values())
+                fullFaces.put(direction, Block.isFaceFull(shape, direction));
+            values.put(BlockMetric.FULL_TOP, MetricValue.flag(fullFaces.get(Direction.UP)));
+            values.put(
+                    BlockMetric.FULL_SIDE,
+                    MetricValue.flag(Direction.Plane.HORIZONTAL.stream().anyMatch(fullFaces::get)));
+            values.put(BlockMetric.WIDTH, MetricValue.number(geometry.width()));
+            values.put(BlockMetric.HEIGHT, MetricValue.number(geometry.height()));
+            values.put(BlockMetric.DEPTH, MetricValue.number(geometry.depth()));
+            values.put(BlockMetric.TOP_GAP, geometry.face(Direction.UP).value());
+            values.put(BlockMetric.BOTTOM_GAP, geometry.face(Direction.DOWN).value());
+            values.put(BlockMetric.SIDE_GAP, geometry.sideGaps());
+        } catch (RuntimeException exception) {
+            notes.put(
+                    BlockMetric.COLLISION,
+                    UiText.format(
+                            "Collision query unavailable: %s",
+                            exception.getClass().getSimpleName()));
+        }
+        flag(BlockMetric.OPAQUE, state::isSolidRender);
+        measure(BlockMetric.OPACITY, () -> MetricValue.number(state.getLightDampening()));
+        measure(
+                BlockMetric.BLAST_RESISTANCE,
+                () -> MetricValue.number(block.getExplosionResistance()));
+        measure(
+                BlockMetric.HARDNESS,
+                () -> MetricValue.number(state.getDestroySpeed(view, BlockPos.ZERO)));
+        flag(
+                BlockMetric.FLAMMABLE,
+                () ->
+                        ((FireBlockAccessor) Blocks.FIRE).pocket$igniteOdds(state) > 0
+                                || ((FireBlockAccessor) Blocks.FIRE).pocket$burnOdds(state) > 0);
+        flag(
+                BlockMetric.FLUSHED,
+                () ->
+                        !state.isAir()
+                                && state.getFluidState().isEmpty()
+                                && !(block instanceof LiquidBlockContainer)
+                                && FlowingFluidAccessor.pocket$canHoldFluid(
+                                        view, BlockPos.ZERO, state, Fluids.WATER));
+        flag(BlockMetric.BLOCKS_MOTION, state::blocksMotion);
+    }
+
+    public BlockState state() {
+        return state;
+    }
+
+    public CollisionGeometry geometry() {
+        return geometry;
+    }
+
+    public MetricValue value(BlockMetric metric) {
+        return values.getOrDefault(metric, MetricValue.unavailable());
+    }
+
+    public String note(BlockMetric metric) {
+        return notes.getOrDefault(metric, "");
+    }
+
+    public boolean fullFace(Direction direction) {
+        return fullFaces.getOrDefault(direction, false);
+    }
+
+    private void flag(BlockMetric metric, Supplier<Boolean> reader) {
+        measure(metric, () -> MetricValue.flag(reader.get()));
+    }
+
+    private void measure(BlockMetric metric, Supplier<MetricValue> reader) {
+        try {
+            values.put(metric, reader.get());
+        } catch (RuntimeException exception) {
+            values.put(metric, MetricValue.unavailable());
+            notes.put(
+                    metric,
+                    UiText.format("Query unavailable: %s", exception.getClass().getSimpleName()));
+        }
+    }
+
+    private static boolean sticksTo(BlockState state, BlockGetter view, Block adhesive) {
+        // Side branches and blocks pulled behind an adhesive must be movable even when the
+        // connection direction differs from the push direction. PUSH_ONLY states cannot follow.
+        return !state.isAir()
+                && pistonMovable(state, view)
+                && state.getPistonPushReaction() != PushReaction.PUSH_ONLY
+                && PistonStructureResolverAccessor.pocket$canStickToEachOther(
+                        state, adhesive.defaultBlockState());
+    }
+
+    private static boolean pistonMovable(BlockState state, BlockGetter view) {
+        return pistonPushable(state, view, false);
+    }
+
+    /** True when a piston is blocked, even if it is allowed to destroy the target. */
+    public static boolean blocksPiston(BlockState state) {
+        return !pistonPushable(state, new IsolatedBlockView(state), true);
+    }
+
+    /**
+     * Pure portion of PistonBaseBlock.isPushable; intentionally independent of current
+     * world/border. Allowing destruction must precede the block-entity check: shulker boxes break.
+     */
+    private static boolean pistonPushable(
+            BlockState state, BlockGetter view, boolean allowDestroyable) {
+        if (state.isAir()) return true;
+        if (state.is(Blocks.OBSIDIAN)
+                || state.is(Blocks.CRYING_OBSIDIAN)
+                || state.is(Blocks.RESPAWN_ANCHOR)
+                || state.is(Blocks.REINFORCED_DEEPSLATE)) return false;
+        if (state.is(Blocks.PISTON) || state.is(Blocks.STICKY_PISTON)) {
+            if (state.getValue(PistonBaseBlock.EXTENDED)) return false;
+        } else {
+            if (state.getDestroySpeed(view, BlockPos.ZERO) == -1) return false;
+            switch (state.getPistonPushReaction()) {
+                case BLOCK -> {
+                    return false;
+                }
+                case DESTROY -> {
+                    return allowDestroyable;
+                }
+                default -> {}
+            }
+        }
+        return !state.hasBlockEntity();
+    }
+
+    record IsolatedBlockView(BlockState state) implements BlockGetter {
+        @Override
+        public BlockEntity getBlockEntity(BlockPos pos) {
+            return null;
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            return pos.equals(BlockPos.ZERO) ? state : Blocks.AIR.defaultBlockState();
+        }
+
+        @Override
+        public FluidState getFluidState(BlockPos pos) {
+            return getBlockState(pos).getFluidState();
+        }
+
+        @Override
+        public int getHeight() {
+            return 384;
+        }
+
+        @Override
+        public int getMinY() {
+            return -64;
+        }
+    }
+}

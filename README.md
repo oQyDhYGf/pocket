@@ -1,0 +1,97 @@
+# Pocket
+
+A Fabric mod for Minecraft that lets you inspect game mechanics, explore worlds with a 2D/3D map, scan for blocks, and build commands visually.
+
+Works in singleplayer and multiplayer, and is **optional on servers**.
+
+## Requirements
+
+- **Minecraft** 26.2
+- **Fabric Loader** 0.19.3+
+- **Fabric API**
+- **Java** 25
+
+## Installation
+
+1. Download `pocket-<version>.jar` from the [latest release](https://github.com/oQyDhYGf/pocket/releases/latest) (or build it from source with `./gradlew assemble` → `build/libs/pocket-<version>.jar`).
+2. Put the JAR (not `-sources`) and **Fabric API** into your `mods` folder.
+3. Launch Minecraft and press **`U`** (or run `/pocket`) to open the menu.
+
+All overlays start disabled. Every tool shares one top tab bar, and saved data lives in `config/pocket/`.
+
+## Features
+
+### World Map & Waypoints
+- **2D Map** — Textured terrain with height shading, biome tinting, a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint).
+- **3D Voxel View** — Tilt smoothly from 2D into a rotatable 3D view in singleplayer or on servers with Pocket installed.
+- **Waypoints** — Per-world waypoints with optional in-world markers and beams, plus clickable waypoint sharing in chat.
+
+### Command Tools
+- **Give & Summon** — Inventory-style builder for items (enchantments, trims, attributes, lore, custom icons) and entities (entity-specific NBT, equipment, effects, riders).
+- **Command Editor** — Multi-line, syntax-colored editor with Tab completion and structured fields for selectors, coordinates, items, blocks, and NBT (`Ctrl+E` / `Cmd+E` from chat).
+- **Command Block QoL** — Auto-wrapping command input with one-click **Relative ↔ Absolute** coordinate conversion.
+
+### Mechanics Overlays
+- **Ranges** — Block detection ranges (sculk, pressure plates, detector rails, etc.), item pickup/merge ranges, and mob search volumes.
+- **Explosions** — Live explosion spheres and entity exposure rays.
+- **Hitboxes & Entity Data** — Past/current entity hitbox trails, overlapped block cells, internal block collision grids, and live entity data labels.
+- **Nether Portals** — Scaled other-dimension chunk borders and portal linking range preview (`/pocket portal`).
+- **Projectile Reach Limit** — Optionally cap how far away your crosshair targets hittable projectiles (like fireballs or shulker bullets).
+
+### Block Scans & Encyclopedias
+- **Block Scans** — Highlight specific blocks or `#tags` across loaded chunks or a target area (`/pocket scan <blocks>`), save reusable presets, and use the built-in `#pocket:immovable` tag to find piston-immovable blocks.
+- **Block & Entity Encyclopedias** — Searchable, filterable catalogs with rotatable 3D previews, hitboxes, stats, and properties.
+- **Mob Drops** — Each mob's loot table in the entity encyclopedia: exact drop chances and average counts without Looting and with Looting III, including burning and slime/magma cube size variants (needs Pocket on the server; always available in singleplayer).
+
+## Controls & Commands
+
+Keybinds can be changed under **Controls → Pocket**.
+
+| Tool | Shortcut / Command |
+| --- | --- |
+| Settings & tool hub | **`U`** or `/pocket` |
+| World map | **`M`** or `/pocket map` |
+| Give & summon | `/pocket give`, `/pocket summon` |
+| Command editor | `/pocket command [cmd]`, or **`Ctrl+E`** (`Cmd+E`) in chat |
+| Block scans | `/pocket scan <blocks\|preset> [x1 y1 z1 x2 y2 z2]` |
+| Add waypoint | `/pocket waypoint add [x y z] [name]` |
+| Nether portal preview | `/pocket portal [clear]` |
+| Encyclopedias | `/pocket blocks`, `/pocket entities` |
+
+## Optional Server Install
+
+Pocket works client-side on vanilla servers using client estimates and local 2D map recording. Installing the same JAR on a Fabric server unlocks:
+
+- Exact server-side entity positions, hitboxes, explosion rays, and entity data.
+- Server-streamed unseen and updated map chunks, and the **3D map view**.
+- Mob drop chances in the entity encyclopedia, read from the server's loot tables (including data-pack changes).
+
+On first start, the server creates `config/pocket/server.json`, and edits apply live. If the file cannot be read when the server starts, the map features stay off until it is fixed; a broken edit while the server runs keeps the settings in use. Both map features are limited to operators by default (the host of a singleplayer or LAN world counts as one):
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `allowMapFill` / `mapFillOperatorsOnly` | `true` / `true` | Send map chunks a player has not explored, and updates of explored ones. Reveals unexplored terrain. |
+| `allow3DView` / `view3DOperatorsOnly` | `true` / `true` | Stream blocks for the 3D view, underground included (works like x-ray). |
+| `max3DAreaChunks` | `256` | Largest area, in chunks, the 3D view may show at once (1–1024). |
+| `mapFillChunksPerSecond` | `64` | Per-player rate for map chunks; checking an unchanged chunk costs ⅛ (1–2048). |
+| `view3DChunksPerSecond` | `16` | Per-player rate for 3D chunks (1–512). |
+
+## Development
+
+```bash
+./gradlew assemble                          # Build the mod JAR only
+./gradlew build                             # Build + unit tests, formatting, and translation checks (needs python3)
+python3 scripts/update_translations.py      # Sync en_us.json after changing UI text
+./gradlew runClientGameTest -PgameTests=map # Run client game tests (comma-separated categories, or omit for all)
+```
+
+### Releasing
+
+1. Set `version` in `gradle.properties` and commit.
+2. Tag the commit and push the tag: `git tag v1.0.0 && git push origin v1.0.0`.
+
+The Release workflow checks that the tag matches `version`, runs `./gradlew build`, and publishes a GitHub release with the mod and sources JARs attached.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

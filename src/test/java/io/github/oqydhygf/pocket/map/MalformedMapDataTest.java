@@ -1,0 +1,364 @@
+package io.github.oqydhygf.pocket.map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.Random;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.material.MapColor;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Malformed map data from disk or a server must only ever fail with an {@link IOException}. */
+final class MalformedMapDataTest {
+    private static final int FUZZ_ROUNDS = 3000;
+
+    @TempDir Path tempDir;
+
+    @BeforeAll
+    static void bootstrap() {
+        // Tile files name their blocks, which needs the block registry.
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    private interface Decode {
+        void run() throws IOException;
+    }
+
+    private static void assertOnlyIOException(Decode decode, byte[] input) {
+        try {
+            decode.run();
+        } catch (IOException expected) {
+            // Rejected cleanly.
+        } catch (RuntimeException exception) {
+            fail("Decoding " + HexFormat.of().formatHex(input) + " threw " + exception, exception);
+        }
+    }
+
+    private static byte[] mutate(byte[] data, Random random) {
+        byte[] copy = data.clone();
+        int edits = 1 + random.nextInt(3);
+        for (int i = 0; i < edits; i++) {
+            int at = random.nextInt(copy.length);
+            copy[at] = random.nextBoolean() ? (byte) random.nextInt(256) : (byte) (copy[at] ^ 0x80);
+        }
+        return random.nextInt(8) == 0 ? Arrays.copyOf(copy, random.nextInt(copy.length)) : copy;
+    }
+
+    private static byte[] hillyColors() {
+        byte[] colors = new byte[SurfaceData.COLUMNS];
+        for (int i = 0; i < colors.length; i++) {
+            colors[i] =
+                    (i % 5 == 0 ? MapColor.WATER : MapColor.GRASS)
+                            .getPackedId(MapColor.Brightness.NORMAL);
+        }
+        return colors;
+    }
+
+    private static short[] hillyHeights() {
+        short[] heights = new short[SurfaceData.COLUMNS];
+        for (int i = 0; i < heights.length; i++) heights[i] = (short) (60 + (i * 7) % 13);
+        return heights;
+    }
+
+    private static int[] mixedBlocks() {
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        int stone = Block.getId(Blocks.STONE.defaultBlockState());
+        int grass = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
+        for (int i = 0; i < blocks.length; i++) {
+            blocks[i] = i % 3 == 0 ? 0 : SurfaceData.packBlock(i % 2 == 0 ? stone : grass, -1);
+        }
+        return blocks;
+    }
+
+    /** Water floors under some columns: sand at depths from 1 to 9. */
+    private static int[] waterFloors() {
+        int[] floors = new int[SurfaceData.COLUMNS];
+        int sand = Block.getId(Blocks.SAND.defaultBlockState());
+        for (int i = 0; i < floors.length; i++) {
+            floors[i] = i % 4 == 0 ? SurfaceData.packFloor(1 + i % 9, sand) : 0;
+        }
+        return floors;
+    }
+
+    private static byte[] compactChunk() throws IOException {
+        ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(raw)) {
+            SurfaceData.writeCompactChunk(out, hillyColors(), 0, hillyHeights(), 0);
+            SurfaceData.writeBlockLayer(out, mixedBlocks(), 0);
+            SurfaceData.writeBlockLayer(out, waterFloors(), 0);
+        }
+        return raw.toByteArray();
+    }
+
+    private static void readCompactChunk(byte[] raw) throws IOException {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(raw))) {
+            SurfaceData.readCompactChunk(
+                    in, new byte[SurfaceData.COLUMNS], 0, new short[SurfaceData.COLUMNS], 0);
+            SurfaceData.readBlockLayer(in, new int[SurfaceData.COLUMNS], 0);
+            SurfaceData.readBlockLayer(in, new int[SurfaceData.COLUMNS], 0);
+        }
+    }
+
+    private static void readBlockLayer(byte[] raw) throws IOException {
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(raw))) {
+            SurfaceData.readBlockLayer(in, new int[SurfaceData.COLUMNS], 0);
+        }
+    }
+
+    @Test
+    void blockLayerRejectsNegativeAndOversizedPaletteSizes() {
+        // -1 as a five-byte varint, the same with bits beyond 32, and 257 (> 256 columns).
+        for (String hex : new String[] {"ffffffff0f", "ffffffff7f", "8102", "ffffffff08"}) {
+            byte[] raw = HexFormat.of().parseHex(hex);
+            assertThrows(IOException.class, () -> readBlockLayer(raw), hex);
+        }
+    }
+
+    @Test
+    void compactChunksRejectTruncatedAndCorruptInput() throws IOException {
+        byte[] raw = compactChunk();
+        readCompactChunk(raw);
+        for (int length = 0; length < raw.length; length++) {
+            byte[] truncated = Arrays.copyOf(raw, length);
+            assertThrows(IOException.class, () -> readCompactChunk(truncated));
+        }
+        Random random = new Random(1);
+        for (int round = 0; round < FUZZ_ROUNDS; round++) {
+            byte[] bad = mutate(raw, random);
+            assertOnlyIOException(() -> readCompactChunk(bad), bad);
+        }
+    }
+
+    private static void decodeDeflatedChunk(
+            byte[] compressed, byte[] colors, short[] heights, int[] blocks, int[] floors)
+            throws IOException {
+        byte[] raw = SurfaceData.inflate(compressed, SurfaceData.CANONICAL_BYTES * 2);
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(raw))) {
+            SurfaceData.readCompactChunk(in, colors, 0, heights, 0);
+            SurfaceData.readBlockLayer(in, blocks, 0);
+            SurfaceData.readBlockLayer(in, floors, 0);
+        }
+    }
+
+    @Test
+    void deflatedChunksRejectCorruptInput() throws IOException {
+        byte[] raw = compactChunk();
+        byte[] encoded = SurfaceData.deflate(raw, raw.length);
+        byte[] colors = new byte[SurfaceData.COLUMNS];
+        short[] heights = new short[SurfaceData.COLUMNS];
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        int[] floors = new int[SurfaceData.COLUMNS];
+        decodeDeflatedChunk(encoded, colors, heights, blocks, floors);
+        assertArrayEquals(mixedBlocks(), blocks);
+        assertArrayEquals(waterFloors(), floors);
+        Random random = new Random(2);
+        for (int round = 0; round < FUZZ_ROUNDS; round++) {
+            byte[] badRaw = mutate(raw, random);
+            byte[] reencoded = SurfaceData.deflate(badRaw, badRaw.length);
+            assertOnlyIOException(
+                    () -> decodeDeflatedChunk(reencoded, colors, heights, blocks, floors), badRaw);
+            byte[] badCompressed = mutate(encoded, random);
+            assertOnlyIOException(
+                    () -> decodeDeflatedChunk(badCompressed, colors, heights, blocks, floors),
+                    badCompressed);
+        }
+    }
+
+    @Test
+    void voxelChunksRejectNegativeSizesAndCorruptInput() throws IOException {
+        int[] states = new int[VoxelChunkData.SECTION_BLOCKS];
+        for (int i = 0; i < states.length; i++) states[i] = i % 7;
+        short[] biomes = new short[VoxelChunkData.BIOME_CELLS];
+        Arrays.fill(biomes, (short) 3);
+        VoxelChunkData.Section[] sections = new VoxelChunkData.Section[4];
+        sections[1] = VoxelChunkData.packSection(-3, states, biomes);
+        sections[3] = VoxelChunkData.packSection(-1, new int[VoxelChunkData.SECTION_BLOCKS], null);
+        byte[] encoded = new VoxelChunkData(-4, 4, sections).encodeDeflated();
+        byte[] raw = SurfaceData.inflate(encoded, 4 * 1024 * 1024);
+        assertEquals(5, VoxelChunkData.decodeDeflated(encoded).stateAt(5, -3 * 16, 0));
+
+        // minSectionY, section count, one section at Y 0 whose palette size is -1.
+        byte[] negativePalette = HexFormat.of().parseHex("0000000100010000ffffffff0f");
+        assertThrows(
+                IOException.class,
+                () ->
+                        VoxelChunkData.decodeDeflated(
+                                SurfaceData.deflate(negativePalette, negativePalette.length)));
+
+        Random random = new Random(3);
+        for (int round = 0; round < FUZZ_ROUNDS; round++) {
+            byte[] badRaw = mutate(raw, random);
+            byte[] reencoded = SurfaceData.deflate(badRaw, badRaw.length);
+            assertOnlyIOException(() -> VoxelChunkData.decodeDeflated(reencoded), badRaw);
+            byte[] badCompressed = mutate(encoded, random);
+            assertOnlyIOException(
+                    () -> VoxelChunkData.decodeDeflated(badCompressed), badCompressed);
+        }
+    }
+
+    private Path writeSampleTile() throws IOException {
+        MapTile tile = new MapTile(-1, 2);
+        tile.putChunk(
+                MapTile.localIndex(-1, 64),
+                hillyColors(),
+                0,
+                hillyHeights(),
+                0,
+                mixedBlocks(),
+                waterFloors(),
+                0,
+                7L,
+                true);
+        tile.putChunk(
+                MapTile.localIndex(-2, 65),
+                hillyColors(),
+                0,
+                hillyHeights(),
+                0,
+                null,
+                null,
+                0,
+                0L,
+                true);
+        Path file = tempDir.resolve("t.-1.2.umap");
+        MapTile.writeFile(file, tile.snapshot());
+        return file;
+    }
+
+    private static void assertSameTile(MapTile expected, MapTile actual) {
+        for (int i = 0; i < MapTile.CHUNKS_PER_TILE; i++) {
+            assertEquals(expected.status(i), actual.status(i));
+            assertEquals(expected.hash(i), actual.hash(i));
+            assertEquals(expected.stamp(i), actual.stamp(i));
+        }
+    }
+
+    @Test
+    void tileFilesRejectTruncationAndAnyFlippedBit() throws IOException {
+        Path file = writeSampleTile();
+        byte[] bytes = Files.readAllBytes(file);
+        MapTile original = MapTile.readFile(file, -1, 2);
+        Path bad = tempDir.resolve("bad.umap");
+        for (int length = 0; length < bytes.length; length++) {
+            Files.write(bad, Arrays.copyOf(bytes, length));
+            assertThrows(IOException.class, () -> MapTile.readFile(bad, -1, 2), "length " + length);
+        }
+        // The gzip checksum catches flips anywhere in the data; header-only flips change nothing.
+        for (int bit = 0; bit < bytes.length * 8; bit++) {
+            byte[] flipped = bytes.clone();
+            flipped[bit >>> 3] ^= (byte) (1 << (bit & 7));
+            Files.write(bad, flipped);
+            try {
+                assertSameTile(original, MapTile.readFile(bad, -1, 2));
+            } catch (IOException expected) {
+                // Rejected cleanly.
+            }
+        }
+    }
+
+    @Test
+    void tileFilesWithCorruptContentOnlyThrowIOException() throws IOException {
+        Path file = writeSampleTile();
+        byte[] raw;
+        try (GZIPInputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+            raw = in.readAllBytes();
+        }
+        Path bad = tempDir.resolve("bad.umap");
+        Random random = new Random(4);
+        for (int round = 0; round < FUZZ_ROUNDS; round++) {
+            byte[] badRaw = mutate(raw, random);
+            Files.write(bad, gzip(badRaw));
+            assertOnlyIOException(() -> MapTile.readFile(bad, -1, 2), badRaw);
+        }
+        // A tile saved by a newer version is refused rather than misread.
+        byte[] newer = raw.clone();
+        newer[7] = 99;
+        Files.write(bad, gzip(newer));
+        assertThrows(IOException.class, () -> MapTile.readFile(bad, -1, 2));
+        Files.write(bad, gzip(Arrays.copyOf(raw, raw.length + 1)));
+        assertThrows(IOException.class, () -> MapTile.readFile(bad, -1, 2));
+    }
+
+    private static byte[] gzip(byte[] raw) throws IOException {
+        ByteArrayOutputStream gz = new ByteArrayOutputStream();
+        try (GZIPOutputStream out = new GZIPOutputStream(gz)) {
+            out.write(raw);
+        }
+        return gz.toByteArray();
+    }
+
+    @Test
+    void lodFilesRejectTruncationAndFlippedChecksums() throws IOException {
+        int[] argb = new int[MapTile.TILE_PIXELS * MapTile.TILE_PIXELS];
+        Arrays.fill(argb, 0xFF336699);
+        Path file = tempDir.resolve("t.-3.-4.ulod");
+        MapTile.writeLodFile(file, 2, -3, -4, argb);
+        assertArrayEquals(argb, MapTile.readLodFile(file, 2, -3, -4));
+        byte[] bytes = Files.readAllBytes(file);
+        Path bad = tempDir.resolve("bad.ulod");
+        Files.write(bad, Arrays.copyOf(bytes, bytes.length - 4));
+        assertThrows(IOException.class, () -> MapTile.readLodFile(bad, 2, -3, -4));
+        byte[] flipped = bytes.clone();
+        flipped[bytes.length - 6] ^= 1; // inside the CRC32 trailer
+        Files.write(bad, flipped);
+        assertThrows(IOException.class, () -> MapTile.readLodFile(bad, 2, -3, -4));
+    }
+
+    @Test
+    void blockAndBiomeNamesRoundTripThroughTileFiles() throws IOException {
+        int stairs = Block.getId(Blocks.OAK_STAIRS.defaultBlockState());
+        int water = Block.getId(Blocks.WATER.defaultBlockState());
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        for (int i = 0; i < blocks.length; i++) {
+            blocks[i] = SurfaceData.packBlock(i % 2 == 0 ? stairs : water, i % 4 < 2 ? 7 : -1);
+        }
+        MapTile tile = new MapTile(0, 0);
+        int idx = MapTile.localIndex(3, 4);
+        tile.putChunk(idx, hillyColors(), 0, hillyHeights(), 0, blocks, waterFloors(), 0, 1L, true);
+        Path file = tempDir.resolve("t.0.0.umap");
+        MapTile.writeFile(file, tile.snapshot(), biomes("minecraft:plains", 7));
+
+        // The loading world numbers its biomes differently; names map them back.
+        MapTile loaded = MapTile.readFile(file, 0, 0, biomes("minecraft:plains", 21));
+        int off = loaded.chunkDataOffset(idx);
+        for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            int word = loaded.blocksArray()[off + i];
+            assertEquals(i % 2 == 0 ? stairs : water, SurfaceData.blockState(word));
+            assertEquals(i % 4 < 2 ? 21 : -1, SurfaceData.blockBiome(word));
+        }
+        int[] floors = waterFloors();
+        for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            assertEquals(floors[i], loaded.floorsArray()[off + i], "Water floor " + i);
+        }
+    }
+
+    static SurfaceNames.Biomes biomes(String name, int id) {
+        return new SurfaceNames.Biomes() {
+            @Override
+            public int id(String biome) {
+                return biome.equals(name) ? id : -1;
+            }
+
+            @Override
+            public String name(int biome) {
+                return biome == id ? name : null;
+            }
+        };
+    }
+}

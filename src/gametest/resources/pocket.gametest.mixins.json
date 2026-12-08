@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "io.github.oqydhygf.pocket.client.gametest.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "MapClientServiceAccessor",
+    "MapStorageReadsMixin",
+    "MapSurfaceResponsesMixin",
+    "MapVanillaServerMixin",
+    "OperatorsMixin",
+    "SuppressExplosionEffectsMixin"
+  ],
+  "injectors": {"defaultRequire": 1}
+}

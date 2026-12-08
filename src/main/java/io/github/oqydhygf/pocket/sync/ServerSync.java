@@ -1,0 +1,464 @@
+package io.github.oqydhygf.pocket.sync;
+
+import io.github.oqydhygf.pocket.Operators;
+import io.github.oqydhygf.pocket.Pocket;
+import io.github.oqydhygf.pocket.visualization.ExplosionKind;
+import io.github.oqydhygf.pocket.visualization.ExposureSamples;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.ServerExplosion;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
+import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
+
+/** Server half of the optional sync. All state is touched on the server thread only. */
+public final class ServerSync {
+    /** Matches the client's retained exposure budget; vanilla only sends explosions within 64. */
+    private static final int MAX_EXPOSURE_POINTS = 32_768;
+
+    private static final int MAX_EXPOSED_ENTITIES = 256;
+
+    /**
+     * Rays per server tick across every explosion, so TNT chains cannot multiply the cost. It
+     * matches the client's capture budget per tick, which bounds what a client can display.
+     */
+    private static final int MAX_EXPOSURE_POINTS_PER_TICK = 8_192;
+
+    private static final double EXPLOSION_PACKET_DISTANCE_SQUARED = 4096;
+    // Keyed by connection: unlike the player object, it survives respawns and dimension changes.
+    private static final Map<ServerGamePacketListenerImpl, EntityWatch> watchers = new HashMap<>();
+    private static final Map<ServerGamePacketListenerImpl, BlockWatch<SyncPayloads.Pistons>>
+            pistonWatchers = new HashMap<>();
+    private static final Map<ServerGamePacketListenerImpl, BlockWatch<SyncPayloads.Shulkers>>
+            shulkerWatchers = new HashMap<>();
+    private static boolean windCharged;
+    private static int exposureBudget = MAX_EXPOSURE_POINTS_PER_TICK;
+    private static boolean explosionFailureReported;
+
+    private ServerSync() {}
+
+    /**
+     * A client's entity watch, prepared once when it arrives: repeats are dropped (each would cost
+     * a lookup and a copy every tick) and inspected entities are taken out of the tracked ones.
+     */
+    record EntityWatch(boolean exposure, int[] inspected, int[] trackedOnly) {
+        static EntityWatch of(SyncPayloads.Watch watch) {
+            int[] inspected = Arrays.stream(watch.inspected()).distinct().toArray();
+            IntOpenHashSet seen = new IntOpenHashSet(inspected);
+            return new EntityWatch(
+                    watch.exposure(),
+                    inspected,
+                    Arrays.stream(watch.tracked()).filter(seen::add).toArray());
+        }
+
+        boolean wantsEntities() {
+            return inspected.length + trackedOnly.length > 0;
+        }
+    }
+
+    /**
+     * A client's piston or shulker watch, grouped by chunk so each chunk is checked once, and the
+     * report it was last sent, so an unchanged one is not sent again.
+     */
+    static final class BlockWatch<T> {
+        final Identifier dimension;
+        final Long2ObjectMap<List<BlockPos>> byChunk;
+        @Nullable T lastSent;
+
+        BlockWatch(Identifier dimension, List<BlockPos> positions) {
+            this.dimension = dimension;
+            this.byChunk = byChunk(positions);
+        }
+    }
+
+    /** Distinct positions grouped by chunk, in their original order. */
+    static Long2ObjectMap<List<BlockPos>> byChunk(List<BlockPos> positions) {
+        Long2ObjectMap<List<BlockPos>> chunks = new Long2ObjectLinkedOpenHashMap<>();
+        for (BlockPos pos : new LinkedHashSet<>(positions))
+            chunks.computeIfAbsent(ChunkPos.pack(pos), ignored -> new ArrayList<>()).add(pos);
+        return chunks;
+    }
+
+    public static void register() {
+        SyncPayloads.register();
+        ServerPlayNetworking.registerGlobalReceiver(
+                SyncPayloads.Watch.TYPE,
+                (watch, context) -> {
+                    EntityWatch entities = EntityWatch.of(watch);
+                    if (entities.exposure() || entities.wantsEntities())
+                        watchers.put(context.player().connection, entities);
+                    else watchers.remove(context.player().connection);
+                });
+        // A new watch always gets a report, even one equal to the last.
+        ServerPlayNetworking.registerGlobalReceiver(
+                SyncPayloads.WatchPistons.TYPE,
+                (watch, context) -> {
+                    if (watch.positions().isEmpty())
+                        pistonWatchers.remove(context.player().connection);
+                    else
+                        pistonWatchers.put(
+                                context.player().connection,
+                                new BlockWatch<>(watch.dimension(), watch.positions()));
+                });
+        ServerPlayNetworking.registerGlobalReceiver(
+                SyncPayloads.WatchShulkers.TYPE,
+                (watch, context) -> {
+                    if (watch.positions().isEmpty())
+                        shulkerWatchers.remove(context.player().connection);
+                    else
+                        shulkerWatchers.put(
+                                context.player().connection,
+                                new BlockWatch<>(watch.dimension(), watch.positions()));
+                });
+        ServerPlayConnectionEvents.DISCONNECT.register(
+                (handler, server) -> {
+                    watchers.remove(handler);
+                    pistonWatchers.remove(handler);
+                    shulkerWatchers.remove(handler);
+                });
+        ServerLifecycleEvents.SERVER_STOPPED.register(
+                server -> {
+                    watchers.clear();
+                    pistonWatchers.clear();
+                    shulkerWatchers.clear();
+                });
+        ServerTickEvents.START_SERVER_TICK.register(
+                server -> exposureBudget = MAX_EXPOSURE_POINTS_PER_TICK);
+        ServerTickEvents.END_SERVER_TICK.register(ServerSync::sendEntities);
+        ServerTickEvents.END_SERVER_TICK.register(ServerSync::sendPistons);
+        ServerTickEvents.END_SERVER_TICK.register(ServerSync::sendShulkers);
+    }
+
+    /**
+     * The watched positions in chunks this player can see. A request must neither load a chunk nor
+     * reveal blocks the client cannot see.
+     */
+    private static void forVisible(
+            ServerPlayer player,
+            ServerLevel level,
+            BlockWatch<?> watch,
+            Consumer<BlockPos> action) {
+        for (var chunk : watch.byChunk.long2ObjectEntrySet()) {
+            int x = ChunkPos.getX(chunk.getLongKey()), z = ChunkPos.getZ(chunk.getLongKey());
+            if (level.getChunkSource().getChunkNow(x, z) == null
+                    || !PlayerLookup.tracking(level, new ChunkPos(x, z)).contains(player)) continue;
+            chunk.getValue().forEach(action);
+        }
+    }
+
+    /** Sends a report unless the client already has an equal one for this watch. */
+    private static <T extends CustomPacketPayload> void sendChanged(
+            ServerPlayer player, BlockWatch<T> watch, T report) {
+        if (report.equals(watch.lastSent)) return;
+        watch.lastSent = report;
+        ServerPlayNetworking.send(player, report);
+    }
+
+    private static <P extends CustomPacketPayload, S> void sendBlockWatches(
+            Map<ServerGamePacketListenerImpl, BlockWatch<P>> blockWatchers,
+            CustomPacketPayload.Type<P> type,
+            BiFunction<ServerLevel, BlockPos, S> snapshot,
+            BiFunction<Identifier, List<S>, P> packet) {
+        blockWatchers.forEach(
+                (connection, watch) -> {
+                    ServerPlayer player = connection.player;
+                    ServerLevel level = player.level();
+                    if (!level.dimension().identifier().equals(watch.dimension)
+                            || !ServerPlayNetworking.canSend(player, type)) return;
+                    var snapshots = new ArrayList<S>();
+                    forVisible(
+                            player,
+                            level,
+                            watch,
+                            pos -> {
+                                S entry = snapshot.apply(level, pos);
+                                if (entry != null) snapshots.add(entry);
+                            });
+                    sendChanged(
+                            player, watch, packet.apply(watch.dimension, List.copyOf(snapshots)));
+                });
+    }
+
+    private static void sendShulkers(MinecraftServer server) {
+        sendBlockWatches(
+                shulkerWatchers,
+                SyncPayloads.Shulkers.TYPE,
+                (level, pos) -> {
+                    if (!(level.getBlockEntity(pos) instanceof ShulkerBoxBlockEntity shulker))
+                        return null;
+                    var state = level.getBlockState(pos);
+                    return new SyncPayloads.Shulker(pos, state, shulker.getBoundingBox(state));
+                },
+                SyncPayloads.Shulkers::new);
+    }
+
+    private static void sendPistons(MinecraftServer server) {
+        // The client keeps the last report, so a frozen piston needs no repeats.
+        sendBlockWatches(
+                pistonWatchers,
+                SyncPayloads.Pistons.TYPE,
+                (level, pos) -> {
+                    if (!(level.getBlockEntity(pos) instanceof PistonMovingBlockEntity piston))
+                        return null;
+                    var data = piston.getUpdateTag(level.registryAccess());
+                    // Vanilla saves progressO for animation. A collision query uses progress.
+                    data.putFloat("progress", piston.getProgress(1));
+                    return new SyncPayloads.Piston(pos, data);
+                },
+                SyncPayloads.Pistons::new);
+    }
+
+    private static void sendEntities(MinecraftServer server) {
+        watchers.forEach(
+                (connection, watch) -> {
+                    ServerPlayer player = connection.player;
+                    if (!watch.wantsEntities()
+                            || !ServerPlayNetworking.canSend(player, SyncPayloads.Entities.TYPE))
+                        return;
+                    ServerLevel level = player.level();
+                    // Owners reveal who lit TNT, threw an item or fired a projectile, which vanilla
+                    // never sends. Operators can already read them with vanilla's entity data
+                    // query, and hosts own the world; everyone else keeps the owners their client
+                    // already knows.
+                    boolean owners = Operators.isOperator(player);
+                    var snapshots = new ArrayList<EntitySnapshot>();
+                    for (int id : watch.inspected())
+                        add(snapshots, player, level, id, true, owners);
+                    for (int id : watch.trackedOnly())
+                        add(snapshots, player, level, id, false, owners);
+                    ServerPlayNetworking.send(
+                            player,
+                            new SyncPayloads.Entities(level.getGameTime(), List.copyOf(snapshots)));
+                });
+    }
+
+    private static void add(
+            List<EntitySnapshot> snapshots,
+            ServerPlayer player,
+            ServerLevel level,
+            int id,
+            boolean detailed,
+            boolean owners) {
+        Entity entity = level.getEntity(id);
+        // Report only what this client is already allowed to see.
+        if (entity != null && visibleTo(entity, player))
+            snapshots.add(EntitySnapshot.of(entity, detailed, owners));
+    }
+
+    private static boolean visibleTo(Entity entity, ServerPlayer player) {
+        return entity == player || PlayerLookup.tracking(entity).contains(player);
+    }
+
+    /** Set around vanilla's wind-charged death burst, the only source it cannot tell apart. */
+    public static void windCharged(boolean active) {
+        windCharged = active;
+    }
+
+    /** Explosion data captured before blocks break, then sent before each vanilla packet. */
+    public static final class Capture {
+        private final SyncPayloads.Explosion payload;
+        private final List<Collection<ServerPlayer>> viewers;
+
+        private Capture(SyncPayloads.Explosion payload, List<Collection<ServerPlayer>> viewers) {
+            this.payload = payload;
+            this.viewers = viewers;
+        }
+
+        /** Never throws: it runs inside vanilla's explosion, which must finish regardless. */
+        public void sendTo(ServerPlayer player) {
+            try {
+                send(player);
+            } catch (RuntimeException exception) {
+                reportExplosionFailure(exception);
+            }
+        }
+
+        private void send(ServerPlayer player) {
+            if (!ServerPlayNetworking.canSend(player, SyncPayloads.Explosion.TYPE)) return;
+            EntityWatch watch = watchers.get(player.connection);
+            var exposure = new ArrayList<SyncPayloads.Exposed>();
+            if (watch != null && watch.exposure())
+                for (int i = 0; i < payload.exposure().size(); i++) {
+                    SyncPayloads.Exposed exposed = payload.exposure().get(i);
+                    if (exposed.id() == player.getId() || viewers.get(i).contains(player))
+                        exposure.add(exposed);
+                }
+            ServerPlayNetworking.send(
+                    player,
+                    new SyncPayloads.Explosion(
+                            payload.center(),
+                            payload.radius(),
+                            payload.kind(),
+                            payload.source(),
+                            List.copyOf(exposure)));
+        }
+    }
+
+    /**
+     * Returns null when no nearby player has this mod; vanilla clients cost nothing extra. Never
+     * throws: it runs inside vanilla's explosion, which must happen even if sampling fails (a
+     * modded entity's hooks, say); the explosion then just goes without Pocket's data.
+     */
+    public static @Nullable Capture capture(ServerLevel level, ServerExplosion explosion) {
+        try {
+            return sample(level, explosion);
+        } catch (RuntimeException exception) {
+            reportExplosionFailure(exception);
+            return null;
+        }
+    }
+
+    /** Logs the first failure only, so a TNT-heavy build cannot flood the log. */
+    private static void reportExplosionFailure(RuntimeException exception) {
+        if (explosionFailureReported) return;
+        explosionFailureReported = true;
+        Pocket.LOGGER.warn(
+                "Could not send explosion data to Pocket clients; explosions are unaffected",
+                exception);
+    }
+
+    private static @Nullable Capture sample(ServerLevel level, ServerExplosion explosion) {
+        boolean charged = windCharged;
+        windCharged = false;
+        Vec3 center = explosion.center();
+        boolean any = false;
+        var exposureViewers = new ArrayList<ServerPlayer>();
+        for (ServerPlayer player : level.players()) {
+            if (player.distanceToSqr(center) >= EXPLOSION_PACKET_DISTANCE_SQUARED
+                    || !ServerPlayNetworking.canSend(player, SyncPayloads.Explosion.TYPE)) continue;
+            any = true;
+            EntityWatch watch = watchers.get(player.connection);
+            if (watch != null && watch.exposure()) exposureViewers.add(player);
+        }
+        if (!any) return null;
+        Entity source = explosion.getDirectSourceEntity();
+        ExplosionKind kind =
+                charged
+                        ? ExplosionKind.WIND_CHARGED
+                        : source == null ? ExplosionKind.OTHER : ExplosionKind.of(source.getType());
+        var exposed = new ArrayList<SyncPayloads.Exposed>();
+        var viewers = new ArrayList<Collection<ServerPlayer>>();
+        if (!exposureViewers.isEmpty())
+            sampleExposure(level, explosion, source, exposureViewers, exposed, viewers);
+        return new Capture(
+                new SyncPayloads.Explosion(
+                        center,
+                        explosion.radius(),
+                        kind,
+                        sourceBox(source, kind, center),
+                        List.copyOf(exposed)),
+                List.copyOf(viewers));
+    }
+
+    /**
+     * The source's hitbox, anchored so its origin sits on the explosion point. A wind charge that
+     * hits a block explodes 0.25 out from the face while the entity itself stops on the face; the
+     * hint shows it at the explosion, as the client-side estimate does. Other vanilla sources
+     * already explode at their origin, so their boxes are unchanged.
+     */
+    private static @Nullable AABB sourceBox(
+            @Nullable Entity source, ExplosionKind kind, Vec3 center) {
+        if (source == null) return null;
+        AABB box = source.getBoundingBox();
+        if (!ExplosionKind.anchored(source, kind)) return box;
+        Vec3 origin = source.position().add(0, ExplosionKind.originOffset(source, kind), 0);
+        return box.move(center.subtract(origin));
+    }
+
+    /**
+     * Mirrors ServerExplosion.hurtEntities' selection and getSeenPercent's rays, only for entities
+     * a watching player can see, within the shared per-tick budget.
+     */
+    private static void sampleExposure(
+            ServerLevel level,
+            ServerExplosion explosion,
+            @Nullable Entity source,
+            List<ServerPlayer> watching,
+            List<SyncPayloads.Exposed> exposed,
+            List<Collection<ServerPlayer>> viewers) {
+        float radius = explosion.radius();
+        if (radius < 1.0E-5F || exposureBudget <= 0) return;
+        Vec3 center = explosion.center();
+        float doubleRadius = radius * 2.0F;
+        var area =
+                new AABB(
+                        Mth.floor(center.x - doubleRadius - 1.0),
+                        Mth.floor(center.y - doubleRadius - 1.0),
+                        Mth.floor(center.z - doubleRadius - 1.0),
+                        Mth.floor(center.x + doubleRadius + 1.0),
+                        Mth.floor(center.y + doubleRadius + 1.0),
+                        Mth.floor(center.z + doubleRadius + 1.0));
+        List<Entity> candidates =
+                level.getEntities(source, area).stream()
+                        .filter(entity -> !entity.ignoreExplosion(explosion))
+                        .filter(
+                                entity ->
+                                        Math.sqrt(entity.distanceToSqr(center)) / doubleRadius
+                                                <= 1.0)
+                        .sorted(Comparator.comparingDouble(entity -> entity.distanceToSqr(center)))
+                        .limit(MAX_EXPOSED_ENTITIES)
+                        .toList();
+        int budget = Math.min(MAX_EXPOSURE_POINTS, exposureBudget);
+        for (Entity entity : candidates) {
+            Collection<ServerPlayer> tracking = PlayerLookup.tracking(entity);
+            if (watching.stream()
+                    .noneMatch(player -> player == entity || tracking.contains(player))) continue;
+            AABB box = entity.getBoundingBox();
+            List<Vec3> points = ExposureSamples.points(box, budget);
+            if (points.isEmpty()) continue;
+            budget -= points.size();
+            exposureBudget -= points.size();
+            var bits = new BitSet(points.size());
+            for (int i = 0; i < points.size(); i++)
+                if (level.clip(
+                                        new ClipContext(
+                                                points.get(i),
+                                                center,
+                                                ClipContext.Block.COLLIDER,
+                                                ClipContext.Fluid.NONE,
+                                                entity))
+                                .getType()
+                        == HitResult.Type.MISS) bits.set(i);
+            exposed.add(
+                    new SyncPayloads.Exposed(
+                            entity.getId(),
+                            entity.getType(),
+                            entity.position(),
+                            box,
+                            points.size(),
+                            bits));
+            viewers.add(tracking);
+        }
+    }
+}

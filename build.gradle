@@ -1,0 +1,135 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'com.diffplug.spotless' version '8.10.3'
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"pocket" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+	// Required for client events, rendering hooks, commands, and game tests.
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	testImplementation platform('org.junit:junit-bom:5.11.4')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Unit tests can exercise client math and geometry without launching Minecraft.
+sourceSets.test.compileClasspath += sourceSets.client.output
+sourceSets.test.runtimeClasspath += sourceSets.client.output
+
+tasks.withType(Test).configureEach {
+	useJUnitPlatform()
+}
+
+// The Python checks declare what they read and leave a marker, so they rerun only on changes.
+def pythonCheckMarker = { String name -> layout.buildDirectory.file("python-checks/${name}.ok") }
+tasks.register('testTranslations', Exec) {
+	group = 'verification'
+	description = 'Runs translation extraction regressions.'
+	commandLine 'python3', '-B', '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_update_translations.py'
+	inputs.files('scripts/update_translations.py', 'scripts/test_update_translations.py')
+	def marker = pythonCheckMarker('testTranslations')
+	outputs.file(marker)
+	doLast { marker.get().asFile.text = 'ok\n' }
+}
+tasks.register('checkTranslations', Exec) {
+	group = 'verification'
+	description = 'Checks the declared English translation catalog.'
+	dependsOn tasks.named('testTranslations')
+	commandLine 'python3', '-B', 'scripts/update_translations.py', '--check'
+	// The script reads every main and client source file and the catalog itself.
+	inputs.files('scripts/update_translations.py', 'src/main/resources/assets/pocket/lang/en_us.json')
+	inputs.files(fileTree('src/main/java') { include '**/*.java' }, fileTree('src/client/java') { include '**/*.java' })
+	def marker = pythonCheckMarker('checkTranslations')
+	outputs.file(marker)
+	doLast { marker.get().asFile.text = 'ok\n' }
+}
+tasks.named('check') { dependsOn tasks.named('checkTranslations') }
+
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = 'pocket-gametest'
+		enableGameTests = false
+		enableClientGameTests = true
+	}
+}
+
+sourceSets.gametest.compileClasspath += sourceSets.client.output
+sourceSets.gametest.runtimeClasspath += sourceSets.client.output
+
+// The game tests validate the category names themselves.
+tasks.named('runClientGameTest') {
+	group = 'verification'
+	description = 'Runs client game tests; select categories with -PgameTests=settings,scan (default: all).'
+	jvmArgs "-Dpocket.gametest.categories=${providers.gradleProperty('gameTests').getOrElse('all').replace(' ', '')}"
+}
+
+tasks.register('testAll') {
+	group = 'verification'
+	description = 'Runs the unit tests and the client game tests (requires a graphical environment).'
+	dependsOn tasks.named('test'), tasks.named('runClientGameTest')
+}
+
+tasks.withType(ProcessResources).configureEach {
+	def properties = [
+		version: project.version,
+		loader_version: project.loader_version,
+		fabric_api_version: project.fabric_api_version,
+	]
+	inputs.properties properties
+
+	filesMatching("fabric.mod.json") {
+		expand properties
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.compilerArgs += ['-Xlint:deprecation', '-Xlint:unchecked']
+}
+
+// Shipped classes keep source files and line numbers for crash reports but drop local-variable
+// tables, about 10% of the jar. Pass -PdebugInfo=full to keep locals for an attached debugger.
+if (providers.gradleProperty('debugInfo').getOrElse('') != 'full') {
+	tasks.named('compileJava') { options.debugOptions.debugLevel = 'source,lines' }
+	tasks.named('compileClientJava') { options.debugOptions.debugLevel = 'source,lines' }
+}
+
+java {
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	def projectName = project.name
+	inputs.property "projectName", projectName
+
+	from("LICENSE") {
+		rename { "${it}_$projectName"}
+	}
+}
+
+spotless {
+	java {
+		target 'src/**/*.java'
+		googleJavaFormat('1.30.0').aosp()
+		removeUnusedImports()
+	}
+}
