@@ -107,6 +107,11 @@ public final class MapScreen extends Screen {
     private static final int CANVAS_BG = 0xFF101215;
 
     private static final int CLICK_SLOP = 4;
+
+    // A right press in 3D pans only once it is clearly a drag: held this long or moved this far
+    // past the click slop. Quicker, shorter ones are clicks, even with the mouse moving.
+    private static final long RIGHT_DRAG_NANOS = 200_000_000L;
+    private static final int RIGHT_DRAG_SLOP = 24;
     private static final int LEGEND_WIDTH = 168;
     private static final int LEGEND_PAD = 6;
 
@@ -217,6 +222,7 @@ public final class MapScreen extends Screen {
     private int pressButton = -1;
     private double pressX;
     private double pressY;
+    private long pressNanos;
     private boolean pressDragged;
     // Where the last press that stayed a click (not a drag) was, for double clicks.
     private double lastClickX = Double.NaN;
@@ -1104,9 +1110,14 @@ public final class MapScreen extends Screen {
         if (contextMenu != null) {
             // The second press of the double click that opened the menu leaves it open.
             if (afterMenuClick) return true;
-            // While the menu is open every click goes to it; a click outside just closes it.
+            // While the menu is open every click goes to it; a click outside just closes it,
+            // except a right click on the map, which opens the menu there instead.
+            boolean reopen =
+                    event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT
+                            && !contextMenu.contains(event.x(), event.y())
+                            && event.y() >= mapTop();
             if (contextMenu.click(event.x(), event.y(), event.button())) contextMenu = null;
-            return true;
+            if (!reopen) return true;
         }
         if (super.mouseClicked(event, doubleClick)) return true;
         if (event.y() < mapTop()) return false;
@@ -1127,8 +1138,9 @@ public final class MapScreen extends Screen {
         pressButton = button;
         pressX = event.x();
         pressY = event.y();
+        pressNanos = System.nanoTime();
         pressDragged = false;
-        lastDragNanos = System.nanoTime();
+        lastDragNanos = pressNanos;
         // In 3D, left-drag orbits and right-drag pans; Ctrl or Alt with left-drag (or the middle
         // button) also pans, for trackpads.
         boolean panHeld = event.hasControlDown() || event.hasAltDown();
@@ -1155,9 +1167,10 @@ public final class MapScreen extends Screen {
             }
             if (click
                     && pressButton == GLFW.GLFW_MOUSE_BUTTON_RIGHT
-                    && event.y() >= mapTop()
+                    && pressY >= mapTop()
                     && contextMenu == null) {
-                openContextMenu(event.x(), event.y());
+                // Where the button went down: the mouse may have moved on since.
+                openContextMenu(pressX, pressY);
             }
             if (click) {
                 lastClickX = pressX;
@@ -1184,10 +1197,7 @@ public final class MapScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (event.button() != pressButton) return super.mouseDragged(event, dx, dy);
-        if (!pressDragged
-                && Math.abs(event.x() - pressX) + Math.abs(event.y() - pressY) > CLICK_SLOP) {
-            pressDragged = true;
-        }
+        if (!pressDragged) pressDragged = becameDrag(event.x(), event.y());
         if (drag == Drag.NONE) return true;
         // A right press only moves the view once it is clearly a drag, not a click (which opens
         // the menu).
@@ -1221,6 +1231,21 @@ public final class MapScreen extends Screen {
         panVelX = panVelX * 0.5 + worldDx * 0.5;
         panVelZ = panVelZ * 0.5 + worldDz * 0.5;
         return true;
+    }
+
+    /**
+     * Whether the press held now, with the mouse at (x, y), has become a drag rather than a click.
+     * A right press opens the actions menu, so it stays a click when it moves nothing (the flat
+     * map), and in 3D until it is held or moved well past a click: a right click made while moving
+     * the mouse still opens the menu.
+     */
+    private boolean becameDrag(double x, double y) {
+        double moved = Math.abs(x - pressX) + Math.abs(y - pressY);
+        if (moved <= CLICK_SLOP) return false;
+        if (pressButton != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return true;
+        if (drag == Drag.NONE) return false;
+        return System.nanoTime() - pressNanos >= RIGHT_DRAG_NANOS
+                || moved > CLICK_SLOP + RIGHT_DRAG_SLOP;
     }
 
     /**
