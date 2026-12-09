@@ -660,6 +660,38 @@ public final class SurfaceData {
         }
     }
 
+    /**
+     * Records the block light of a column of a loaded chunk again, where only its light changed:
+     * its surface stays as recorded, and only the light over it is read.
+     *
+     * @return whether the recorded light changed
+     */
+    public static boolean updateLoadedLight(
+            LevelChunk chunk,
+            int lx,
+            int lz,
+            byte[] packedColors,
+            int colorOff,
+            short[] heights,
+            int hOff,
+            int[] floors,
+            int blockOff) {
+        int idx = (lz << 4) | lx;
+        short h = heights[hOff + idx];
+        // Columns with nothing drawn record no light (see updateLoadedColumn).
+        if (h == NO_HEIGHT || ((packedColors[colorOff + idx] & 0xFF) >> 2) == 0) return false;
+        LoadedLookup lookup = SCRATCH.get().loaded.bind(chunk, null);
+        try {
+            int floor = floors[blockOff + idx];
+            int lit = withLight(floor, columnLight(lookup, lx, h, lz));
+            if (lit == floor) return false;
+            floors[blockOff + idx] = lit;
+            return true;
+        } finally {
+            lookup.release();
+        }
+    }
+
     private static long packPicked(int colorId, int y) {
         return ((long) (colorId & 0x3F) << 32) | (y & 0xFFFFL);
     }

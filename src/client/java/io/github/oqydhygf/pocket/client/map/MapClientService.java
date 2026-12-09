@@ -11,6 +11,7 @@ import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.map.SurfaceNames;
 import it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
@@ -73,6 +74,8 @@ public final class MapClientService {
     // The current world's store while it opens in the background, until synchronize() takes it.
     private CompletableFuture<MapTileStore> storeOpening;
     private final Long2ObjectOpenHashMap<long[]> dirtyColumns = new Long2ObjectOpenHashMap<>();
+    // Chunks whose block light changed: only the light over their columns is read again.
+    private final LongOpenHashSet dirtyLight = new LongOpenHashSet();
 
     // Reusable scratch arrays for client-thread chunk sampling & network decoding.
     private final byte[] scratchColors = new byte[SurfaceData.COLUMNS];
@@ -928,14 +931,13 @@ public final class MapClientService {
     }
 
     /**
-     * The block light in a section of chunk {@code (chunkX, chunkZ)} changed: its columns record
-     * their light again. The 3D view draws no light, so it keeps its data.
+     * The block light in a section of chunk {@code (chunkX, chunkZ)} changed: its columns read the
+     * light over their surface again, which only changes the map where that light did (not for a
+     * torch deep underground). The 3D view draws no light, so it keeps its data.
      */
     public void lightChanged(ClientLevel source, int chunkX, int chunkZ) {
         if (source != level || store == null) return;
-        long[] mask =
-                dirtyColumns.computeIfAbsent(ChunkPos.pack(chunkX, chunkZ), key -> new long[4]);
-        Arrays.fill(mask, -1L);
+        dirtyLight.add(ChunkPos.pack(chunkX, chunkZ));
     }
 
     public void flush() {
@@ -962,6 +964,7 @@ public final class MapClientService {
         // Block edits not yet written into their tiles are saved with the store below.
         processDirtyColumns(Long.MAX_VALUE);
         dirtyColumns.clear();
+        dirtyLight.clear();
         clearInFlightNetwork();
         sync.reset();
         checkedAtMillis.clear();
@@ -1092,6 +1095,7 @@ public final class MapClientService {
         if (nextLevel != level || !Objects.equals(nextDim, currentDimension)) {
             processDirtyColumns(Long.MAX_VALUE);
             dirtyColumns.clear();
+            dirtyLight.clear();
             level = nextLevel;
             currentDimension = nextDim;
             store.registerDimension(nextDim);
@@ -1149,7 +1153,10 @@ public final class MapClientService {
     }
 
     private void processDirtyColumns(long deadlineNanos) {
-        if (dirtyColumns.isEmpty() || level == null || store == null || currentDimension == null) {
+        if ((dirtyColumns.isEmpty() && dirtyLight.isEmpty())
+                || level == null
+                || store == null
+                || currentDimension == null) {
             return;
         }
         Iterator<Long2ObjectOpenHashMap.Entry<long[]>> it =
@@ -1160,8 +1167,65 @@ public final class MapClientService {
             long[] mask = entry.getValue();
             it.remove();
             applyDirtyChunk(chunkKey, mask);
-            if (deadlineNanos != Long.MAX_VALUE && System.nanoTime() - deadlineNanos >= 0) break;
+            if (deadlineNanos != Long.MAX_VALUE && System.nanoTime() - deadlineNanos >= 0) return;
         }
+        LongIterator lit = dirtyLight.iterator();
+        while (lit.hasNext()) {
+            long chunkKey = lit.nextLong();
+            lit.remove();
+            applyLightChunk(chunkKey);
+            if (deadlineNanos != Long.MAX_VALUE && System.nanoTime() - deadlineNanos >= 0) return;
+        }
+    }
+
+    private void applyLightChunk(long chunkKey) {
+        int cx = ChunkPos.getX(chunkKey);
+        int cz = ChunkPos.getZ(chunkKey);
+        LevelChunk chunk = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
+        if (chunk == null) return;
+        if (!applyLight(chunk, currentDimension)) {
+            recordChunk(chunk);
+        } else if (level.dimensionType().hasCeiling()) {
+            String caves = MapTileStore.cavesKey(currentDimension);
+            if (!applyLight(chunk, caves)) recordSurface(chunk, caves, true);
+        }
+    }
+
+    /**
+     * Reads the light over each column of {@code chunk} in the map under {@code key} again.
+     *
+     * @return {@code false} if the chunk is not saved there yet (record it whole instead)
+     */
+    private boolean applyLight(LevelChunk chunk, String key) {
+        ChunkPos pos = chunk.getPos();
+        int localIdx = MapTile.localIndex(pos.x(), pos.z());
+        MapTile tile =
+                store.getLoadedTile(key, MapTile.tileCoord(pos.x()), MapTile.tileCoord(pos.z()));
+        if (tile == null || tile.status(localIdx) != SurfaceData.STATUS_PRESENT) return false;
+        int off = tile.chunkDataOffset(localIdx);
+        if (off < 0) return false;
+        int beforeBytes = tile.estimatedBytes();
+        boolean anyChanged = false;
+        for (int lz = 0; lz < SurfaceData.CHUNK_SIDE; lz++) {
+            for (int lx = 0; lx < SurfaceData.CHUNK_SIDE; lx++) {
+                anyChanged |=
+                        SurfaceData.updateLoadedLight(
+                                chunk,
+                                lx,
+                                lz,
+                                tile.colorsArray(),
+                                off,
+                                tile.heightsArray(),
+                                off,
+                                tile.floorsArray(),
+                                off);
+            }
+        }
+        if (anyChanged) {
+            tile.commitInPlaceChange(localIdx);
+            store.markResidentDirty(key, tile, beforeBytes);
+        }
+        return true;
     }
 
     private void applyDirtyChunk(long chunkKey, long[] mask) {
