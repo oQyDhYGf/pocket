@@ -19,13 +19,16 @@ import org.jspecify.annotations.Nullable;
  * the color of the ground they grow on. Built blocks fill their column with their own color,
  * however little of it they cover (fences, walls, iron bars), except glass-like ones (glass, panes,
  * ice), which show what lies under them through their color as much as their texture is
- * see-through. Water shows the ground and plants (kelp, seagrass) under it, fading into the water's
- * color as it deepens. Columns without a known block keep the classic map color. Thread-safe: tile
- * and LOD threads call it concurrently.
+ * see-through, with only part of its relief. Water shows the ground and plants (kelp, seagrass)
+ * under it, fading into the water's color as it deepens. Columns without a known block keep the
+ * classic map color. Thread-safe: tile and LOD threads call it concurrently.
  */
 public final class TexturedColorizer implements SurfaceData.Colorizer {
     /** Bumped whenever columns are drawn differently from the same blocks. */
-    private static final int DRAWING_VERSION = 6;
+    private static final int DRAWING_VERSION = 7;
+
+    /** How much of the relief of the ground under glass shows through it (0 to 1). */
+    private static final float RELIEF_THROUGH_GLASS = 0.5f;
 
     private static final int WATER = Block.getId(Blocks.WATER.defaultBlockState());
 
@@ -84,7 +87,10 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         /** Biome tint of the floor plant's tinted faces. */
         public final int[] floorTopTint = new int[SurfaceData.COLUMNS];
 
-        /** Relief shading of the floor as an opaque gray multiplier. */
+        /**
+         * Relief shading of the floor as an opaque gray multiplier, softened under glass ({@link
+         * #throughGlass}).
+         */
         public final int[] floorShade = new int[SurfaceData.COLUMNS];
 
         /** Out of water: the column's own surface block as it is in the world, else 0. */
@@ -326,6 +332,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 if (ground == 0) ground = BlockAppearance.fallbackGround();
             } else if (!water && look.isGlass(state)) {
                 out.glassCover[i] = look.glassAlpha(state);
+                out.floorShade[i] = gray(throughGlass(floorShade[i], shade[i]));
             }
             out.ground[i] = ground;
             out.groundTint[i] = tintAt(s, ground, i, cx, cz, mixedBiomes);
@@ -496,6 +503,15 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         int g = Math.round(((a >>> 8) & 0xFF) * u + ((b >>> 8) & 0xFF) * t);
         int bl = Math.round((a & 0xFF) * u + (b & 0xFF) * t);
         return 0xFF000000 | r << 16 | g << 8 | bl;
+    }
+
+    /**
+     * The brightness (0 to 255) of ground of relief shade {@code ground} seen through glass shaded
+     * {@code glass} (level, see {@link SurfaceData#levelGlass}): glass blurs what lies under it, so
+     * only part of its relief shows, and a glass roof reads as one pane over the ground.
+     */
+    public static int throughGlass(int ground, int glass) {
+        return Math.round(glass + (ground - glass) * RELIEF_THROUGH_GLASS);
     }
 
     private static int gray(int level) {

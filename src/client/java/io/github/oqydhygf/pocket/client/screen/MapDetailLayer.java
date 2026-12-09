@@ -23,8 +23,9 @@ import net.minecraft.world.level.material.MapColor;
  * game's per-position model variants, flowers draw as petal spots on the ground, cross-shaped
  * plants as a tint, and partial blocks (torches, fences...) as their top faces. Anything that is
  * not a full opaque cube is drawn over the block recorded under it, which shows through its gaps
- * and see-through pixels (glass, panes, leaves). Each column is lit by its block light, from day to
- * night, like the map image under it ({@link MapLighting}).
+ * and see-through pixels (glass, panes, leaves); glass lies over it as a level pane, blurring its
+ * relief. Each column is lit by its block light, from day to night, like the map image under it
+ * ({@link MapLighting}).
  */
 final class MapDetailLayer {
     /** Real block textures fade in over the map image from this zoom (2^3 = 8 px/block)... */
@@ -53,6 +54,7 @@ final class MapDetailLayer {
     private final int[] corners = new int[SurfaceData.COLUMNS * 4];
     private final int[] floorCorners = new int[SurfaceData.COLUMNS * 4];
     private final int[] flatCorners = new int[4];
+    private final int[] glassCorners = new int[4];
 
     /** What a detail batch was built for; any change means building it again. */
     private record View(
@@ -289,21 +291,34 @@ final class MapDetailLayer {
                         // A see-through block over the block under it (glass, a pane, leaves...):
                         // that block first, showing through the gaps and see-through pixels. Under
                         // a top of opaque pixels throughout (slabs, stairs) nothing shows.
-                        boolean hidden = look.coverage(surface) >= 1.0f && !look.isGlass(surface);
+                        boolean glass = look.isGlass(surface);
+                        boolean hidden = look.coverage(surface) >= 1.0f && !glass;
+                        int[] under = floorCorners;
+                        int underOff = corner;
+                        if (glass) {
+                            // Glass blurs the relief of what lies under it.
+                            for (int k = 0; k < 4; k++) {
+                                glassCorners[k] =
+                                        TexturedColorizer.throughGlass(
+                                                floorCorners[corner + k], colShade & 0xFF);
+                            }
+                            under = glassCorners;
+                            underOff = 0;
+                        }
                         if (!hidden) {
                             cell.faces(
                                     look.topFaces(cols.floor[i], bx, bz),
                                     cols.floorTint[i],
-                                    floorCorners,
-                                    corner);
+                                    under,
+                                    underOff);
                         }
                         if (!hidden && floorPlant != 0) {
                             cell.decoration(
                                     floorPlant,
                                     cols.floorTopTint[i],
                                     cols.floorShade[i],
-                                    floorCorners,
-                                    corner);
+                                    under,
+                                    underOff);
                         }
                         cell.faces(
                                 look.topFaces(surface, bx, bz),
