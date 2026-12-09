@@ -82,6 +82,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testPermissionSettings(context, game);
                 test3DZoomLimitStreamingAndGpuPersistence(context, game);
                 testTexturesWaypointsAndHeatmap(context, game);
+                testSeeThroughGallery(context, game);
                 test3DFaithfulScene(context, game);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
@@ -1084,6 +1085,197 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     MapScreen.open(client, null);
                     ((MapScreen) client.gui.screen()).setViewImmediate(8, 8, 2.5);
                 });
+        server.runCommand("tp @a 8 10 8 0 0");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(4);
+    }
+
+    /**
+     * A gallery of blocks the 2D map sees through or around, photographed zoomed out and up close:
+     * flowers and tall plants on bare grass (which must shade as flat ground), a greenhouse,
+     * stained glass, built blocks, tree canopies, ice and slime, and a kelp sea.
+     */
+    private static void testSeeThroughGallery(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("forceload add -64 6 -20 46");
+        server.runCommand("tp @a -42 45 26 0 90");
+        server.runCommand("fill -64 19 6 -20 19 46 minecraft:stone");
+        server.runCommand("fill -64 20 6 -20 20 46 minecraft:grass_block");
+
+        // Meadow (x -63..-54, z 8..17): flowers, tall flowers and petals on bare grass.
+        String[] flowers = {"poppy", "dandelion", "cornflower", "allium", "azure_bluet"};
+        for (int i = 0; i < 10; i++) {
+            server.runCommand(
+                    "setblock "
+                            + (-63 + (i * 3) % 10)
+                            + " 21 "
+                            + (8 + (i * 7) % 4)
+                            + " minecraft:"
+                            + flowers[i % flowers.length]);
+        }
+        String[] tall = {"rose_bush", "sunflower", "lilac", "peony", "tall_grass"};
+        for (int i = 0; i < tall.length; i++) {
+            int x = -63 + i * 2;
+            server.runCommand("setblock " + x + " 22 13 minecraft:" + tall[i] + "[half=upper]");
+            server.runCommand("setblock " + x + " 21 13 minecraft:" + tall[i] + "[half=lower]");
+            server.runCommand("setblock " + x + " 22 14 minecraft:" + tall[i] + "[half=upper]");
+            server.runCommand("setblock " + x + " 21 14 minecraft:" + tall[i] + "[half=lower]");
+        }
+        for (int amount = 1; amount <= 4; amount++) {
+            int x = -63 + (amount - 1) * 2;
+            server.runCommand(
+                    "fill "
+                            + x
+                            + " 21 16 "
+                            + (x + 1)
+                            + " 21 17 minecraft:pink_petals[flower_amount="
+                            + amount
+                            + "]");
+        }
+        server.runCommand("fill -55 21 16 -54 21 17 minecraft:wildflowers[flower_amount=4]");
+        server.runCommand("fill -55 21 13 -54 21 14 minecraft:leaf_litter[segment_amount=4]");
+        server.runCommand("setblock -56 21 10 minecraft:sugar_cane");
+        server.runCommand("setblock -56 22 10 minecraft:sugar_cane");
+        server.runCommand("setblock -56 23 10 minecraft:sugar_cane");
+
+        // Greenhouse (x -51..-43, z 8..17): pane walls and a glass roof over flowers.
+        server.runCommand("fill -51 21 8 -43 23 17 minecraft:glass_pane");
+        server.runCommand("fill -50 21 9 -44 23 16 minecraft:air");
+        server.runCommand("fill -51 24 8 -43 24 17 minecraft:glass");
+        server.runCommand("fill -50 21 9 -44 21 16 minecraft:short_grass");
+        server.runCommand("fill -49 21 11 -45 21 14 minecraft:poppy");
+        server.runCommand("fill -48 21 12 -46 21 13 minecraft:dandelion");
+
+        // Stained glass (x -40..-32, z 8..17): a checkered roof and colored pane windows.
+        String[] dyes = {"red", "orange", "yellow", "lime", "light_blue", "blue", "purple"};
+        for (int i = 0; i < dyes.length; i++) {
+            server.runCommand(
+                    "fill "
+                            + (-40 + i)
+                            + " 22 8 "
+                            + (-40 + i)
+                            + " 22 12 minecraft:"
+                            + dyes[i]
+                            + "_stained_glass");
+            server.runCommand(
+                    "fill "
+                            + (-40 + i)
+                            + " 21 15 "
+                            + (-40 + i)
+                            + " 21 16 minecraft:"
+                            + dyes[i]
+                            + "_stained_glass_pane");
+        }
+        server.runCommand("fill -40 20 8 -34 20 12 minecraft:sand");
+
+        // Built blocks (x -29..-21, z 8..17): a fence pen, a wall, iron bars, chains, lights,
+        // rails.
+        server.runCommand("fill -29 21 8 -24 21 12 minecraft:oak_fence");
+        server.runCommand("fill -28 21 9 -25 21 11 minecraft:air");
+        server.runCommand("fill -22 21 8 -22 21 12 minecraft:cobblestone_wall");
+        server.runCommand("fill -29 21 14 -24 21 14 minecraft:iron_bars");
+        server.runCommand("fill -29 21 16 -27 21 16 minecraft:iron_chain");
+        server.runCommand("setblock -25 21 16 minecraft:lantern");
+        server.runCommand("setblock -24 21 16 minecraft:torch");
+        server.runCommand("fill -29 21 17 -22 21 17 minecraft:rail");
+        server.runCommand("fill -27 21 10 -26 21 10 minecraft:white_carpet");
+
+        // Trees (x -63..-52, z 22..33): canopies over the ground, with a gap to see under them.
+        server.runCommand("fill -63 21 22 -63 24 22 minecraft:oak_log");
+        server.runCommand("fill -63 25 22 -59 25 26 minecraft:oak_leaves[persistent=true]");
+        server.runCommand("fill -63 25 28 -59 25 32 minecraft:birch_leaves[persistent=true]");
+        server.runCommand("fill -57 25 22 -53 25 26 minecraft:cherry_leaves[persistent=true]");
+        server.runCommand("fill -57 21 22 -53 21 26 minecraft:pink_petals[flower_amount=4]");
+        server.runCommand("fill -57 25 28 -53 26 32 minecraft:spruce_leaves[persistent=true]");
+
+        // Ice and slime (x -48..-41, z 22..33): see-through blocks over sand.
+        server.runCommand("fill -48 20 22 -41 20 33 minecraft:sand");
+        server.runCommand("fill -48 21 22 -47 21 25 minecraft:ice");
+        server.runCommand("fill -45 21 22 -44 21 25 minecraft:slime_block");
+        server.runCommand("fill -42 21 22 -41 21 25 minecraft:honey_block");
+        server.runCommand("fill -48 21 28 -47 21 31 minecraft:packed_ice");
+        server.runCommand("fill -45 21 28 -44 21 31 minecraft:tinted_glass");
+        server.runCommand("fill -42 21 28 -41 21 31 minecraft:glass");
+
+        // A kelp sea (x -37..-22, z 22..37): kelp of every height, seagrass and sea pickles.
+        server.runCommand("fill -37 12 22 -22 20 37 minecraft:stone");
+        server.runCommand("fill -36 13 23 -23 13 36 minecraft:sand");
+        server.runCommand("fill -36 14 23 -23 20 36 minecraft:water");
+        for (int i = 0; i < 48; i++) {
+            int x = -35 + i % 8;
+            int z = 24 + i / 8;
+            int top = 14 + Math.floorMod(x * 7 + z * 3, 7);
+            if (top > 14) {
+                server.runCommand(
+                        "fill "
+                                + x
+                                + " 14 "
+                                + z
+                                + " "
+                                + x
+                                + " "
+                                + (top - 1)
+                                + " "
+                                + z
+                                + " minecraft:kelp_plant");
+            }
+            server.runCommand("setblock " + x + " " + top + " " + z + " minecraft:kelp");
+        }
+        server.runCommand("fill -29 14 30 -24 14 35 minecraft:seagrass replace minecraft:water");
+        server.runCommand("setblock -27 14 25 minecraft:tall_seagrass[half=lower]");
+        server.runCommand("setblock -27 15 25 minecraft:tall_seagrass[half=upper]");
+        server.runCommand("setblock -25 14 25 minecraft:sea_pickle[pickles=4]");
+        server.runCommand("setblock -24 14 26 minecraft:brain_coral_fan");
+        game.getConnection().waitForClientboundPackets();
+        game.getConnection().waitForChunksRender();
+        context.waitTicks(20);
+
+        context.runOnClient(
+                client -> {
+                    if (!(client.gui.screen() instanceof MapScreen)) MapScreen.open(client, null);
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
+                    // Flowers on bare grass shade as the grass around them, not as raised ground.
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", -1, 0);
+                    check(tile != null, "The gallery's tile must be loaded");
+                    int off = tile.chunkDataOffset(MapTile.localIndex(-63 >> 4, 13 >> 4));
+                    int bush = ((13 & 15) << 4) | (-63 & 15);
+                    int floor = tile.floorsArray()[off + bush];
+                    check(
+                            SurfaceData.floorDepth(floor) == 2
+                                    && SurfaceData.floorState(floor)
+                                            == Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()),
+                            "A rose bush's floor must be the grass two blocks under its top");
+                    screen.setViewImmediate(-42, 23, 1.6);
+                });
+        context.waitTicks(6);
+        context.takeScreenshot("gallery-overview");
+        double[][] views = {
+            {-58.5, 13, 4.3},
+            {-47, 13, 4.3},
+            {-36, 13, 4.3},
+            {-25.5, 13, 4.3},
+            {-57.5, 27, 4.0},
+            {-44.5, 27, 4.3},
+            {-29.5, 30, 4.0}
+        };
+        String[] names = {"meadow", "greenhouse", "stained-glass", "built", "trees", "ice", "kelp"};
+        for (int i = 0; i < views.length; i++) {
+            double[] v = views[i];
+            context.runOnClient(
+                    client -> ((MapScreen) client.gui.screen()).setViewImmediate(v[0], v[1], v[2]));
+            context.waitTicks(6);
+            context.takeScreenshot("gallery-" + names[i] + "-closeup");
+            context.runOnClient(
+                    client -> ((MapScreen) client.gui.screen()).setViewImmediate(v[0], v[1], 2.6));
+            context.waitTicks(6);
+            context.takeScreenshot("gallery-" + names[i]);
+        }
+        server.runCommand("forceload remove -64 6 -20 46");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(8, 8, 2.5));
         server.runCommand("tp @a 8 10 8 0 0");
         game.getConnection().waitForClientboundPackets();
         context.waitTicks(4);
