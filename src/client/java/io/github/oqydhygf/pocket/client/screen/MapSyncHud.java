@@ -21,13 +21,19 @@ public final class MapSyncHud {
 
     private MapSyncHud() {}
 
-    /** What the sync is doing, in a few words, with its progress. */
-    static String status(MapSync sync, long nowNanos) {
+    /** What the sync is doing, in a few words, with its progress; {@code fast} for a fast one. */
+    static String status(MapSync sync, boolean fast, long nowNanos) {
         if (sync.phase() == MapSync.Phase.LISTING) {
             return UiText.text("Syncing map: listing saved regions");
         }
         int percent = (int) Math.floor(sync.progress() * 100.0);
         long left = sync.secondsLeft(nowNanos);
+        if (fast) {
+            return left < 0
+                    ? UiText.format("Syncing map fast: %s%%", percent)
+                    : UiText.format(
+                            "Syncing map fast: %s%%, about %s left", percent, duration(left));
+        }
         return left < 0
                 ? UiText.format("Syncing map: %s%%", percent)
                 : UiText.format("Syncing map: %s%%, about %s left", percent, duration(left));
@@ -49,7 +55,7 @@ public final class MapSyncHud {
                 || client.gui.hud.isHidden()
                 || !map.sync().running()) return;
         MapSync sync = map.sync();
-        String text = status(sync, System.nanoTime());
+        String text = status(sync, map.syncingFast(), System.nanoTime());
         int textWidth = client.font.width(text);
         int x = graphics.guiWidth() - textWidth - 10;
         BlockScanner scans = PocketClient.scans();

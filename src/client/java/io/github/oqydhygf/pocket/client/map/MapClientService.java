@@ -213,6 +213,21 @@ public final class MapClientService {
         public void finished(MapSync finished) {
             syncFinished.accept(finished);
         }
+
+        @Override
+        public boolean fast() {
+            return fastSyncAllowed() && settings.mapFastSync.get();
+        }
+    }
+
+    /** Whether the server lets this player sync the map fast ({@link MapSync.Host#fast}). */
+    public boolean fastSyncAllowed() {
+        return serverModActive() && serverCaps.denyFastSync() == MapPayloads.DENY_NONE;
+    }
+
+    /** Whether a running sync goes fast: it is turned on, and the server allows it. */
+    public boolean syncingFast() {
+        return sync.running() && fastSyncAllowed() && settings.mapFastSync.get();
     }
 
     public MapTileStore store() {

@@ -138,6 +138,7 @@ public final class PocketSettings {
     public final Setting<Double> mapRefreshIntervalMinutes;
     public final Setting<Boolean> mapFillUnseen;
     public final Setting<Boolean> mapRefreshSaved;
+    public final Setting<Boolean> mapFastSync;
     public final Setting<String> map2dStyle;
     public final Setting<String> mapTime;
     public final Setting<Boolean> map3dTextures;
@@ -1109,6 +1110,14 @@ public final class PocketSettings {
                         .withUnit("min")
                         .inSection("Server sync", -10)
                         .requires(mapRefreshSaved);
+        mapFastSync =
+                toggle(
+                                "map.fastSync",
+                                "Map",
+                                "Fast map sync",
+                                "Sync the whole map as fast as the server can read it, past its usual rate limit. Needs the server's permission (operators by default), and keeps it busy while syncing.",
+                                false)
+                        .inSection("Server sync", -10);
         map2dStyle =
                 store.register(
                                 Setting.choice(

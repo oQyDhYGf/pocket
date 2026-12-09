@@ -270,19 +270,26 @@ public final class MapServerService {
         /** Called once for each chunk result as it completes. */
         void count(R result) {}
 
+        /** Whether its chunks cost the player no tokens (a fast sync's). */
+        boolean free() {
+            return false;
+        }
+
         /** Builds and queues the reply; runs on a worker thread. */
         abstract void assemble();
     }
 
     /**
      * Surface chunks, each unseen ({@code hash == 0}) or known by its hash and stamp; {@code sync}
-     * for a map sync's, which has its own cancel watermark.
+     * for a map sync's, which has its own cancel watermark, and {@code fast} for a fast sync's,
+     * which costs no tokens.
      */
     private static final class SurfaceBatch extends Batch<SurfaceResult> {
         final long[] hashes;
         final long[] stamps;
         final boolean underRoof;
         final boolean sync;
+        final boolean fast;
 
         SurfaceBatch(
                 PlayerState owner,
@@ -292,12 +299,19 @@ public final class MapServerService {
                 long[] hashes,
                 long[] stamps,
                 boolean underRoof,
-                boolean sync) {
+                boolean sync,
+                boolean fast) {
             super(owner, dimension, requestId, chunks, new SurfaceResult[chunks.length]);
             this.hashes = hashes;
             this.stamps = stamps;
             this.underRoof = underRoof;
             this.sync = sync;
+            this.fast = fast;
+        }
+
+        @Override
+        boolean free() {
+            return fast;
         }
 
         @Override
@@ -321,7 +335,7 @@ public final class MapServerService {
 
         @Override
         void count(SurfaceResult result) {
-            owner.surfaceTokens.settleCheck(result.compactRaw != null);
+            if (!fast) owner.surfaceTokens.settleCheck(result.compactRaw != null);
         }
 
         @Override
@@ -454,11 +468,13 @@ public final class MapServerService {
 
         ServerPlayNetworking.registerGlobalReceiver(
                 MapPayloads.SurfaceRequest.TYPE,
-                (payload, context) -> handleSurfaceRequest(context.player(), payload, false));
+                (payload, context) ->
+                        handleSurfaceRequest(context.player(), payload, false, false));
         ServerPlayNetworking.registerGlobalReceiver(
                 MapPayloads.SyncSurfaceRequest.TYPE,
                 (payload, context) ->
-                        handleSurfaceRequest(context.player(), payload.request(), true));
+                        handleSurfaceRequest(
+                                context.player(), payload.request(), true, payload.fast()));
         ServerPlayNetworking.registerGlobalReceiver(
                 MapPayloads.SyncRegionsRequest.TYPE,
                 (payload, context) -> handleSyncRegionsRequest(context.player(), payload));
@@ -599,6 +615,23 @@ public final class MapServerService {
                 && (!cfg.mapSyncOperatorsOnly || Operators.isOperator(player));
     }
 
+    /**
+     * A fast sync, past the player's rate limit, keeps the server's disk and map threads busy, so
+     * it needs its own permission on top of syncing.
+     */
+    private static boolean canFastSync(ServerPlayer player) {
+        MapServerConfig cfg = config;
+        return canSync(player)
+                && cfg.allowFastMapSync
+                && (!cfg.fastMapSyncOperatorsOnly || Operators.isOperator(player));
+    }
+
+    private static byte fastSyncDenial(ServerPlayer player) {
+        if (canFastSync(player)) return MapPayloads.DENY_NONE;
+        if (!canSync(player)) return syncDenial(player);
+        return config.allowFastMapSync ? MapPayloads.DENY_OPS_ONLY : MapPayloads.DENY_DISABLED;
+    }
+
     private static byte syncDenial(ServerPlayer player) {
         if (canSync(player)) return MapPayloads.DENY_NONE;
         MapServerConfig cfg = config;
@@ -627,6 +660,7 @@ public final class MapServerService {
     private static int capsSignature(ServerPlayer player) {
         MapServerConfig cfg = config;
         int hash = (canFill(player) ? 1 : 0) | (can3D(player) ? 2 : 0) | (cfg.allow3DView ? 4 : 0);
+        hash = hash * 31 + fastSyncDenial(player);
         hash = hash * 31 + cfg.max3DAreaChunks;
         hash = hash * 31 + player.level().getServer().levelKeys().size();
         return hash & 0x7FFF_FFFF;
@@ -651,7 +685,12 @@ public final class MapServerService {
         ServerPlayNetworking.send(
                 player,
                 new MapPayloads.Capabilities(
-                        canFill(player), allow3D, deny3D, cfg.max3DAreaChunks, dims));
+                        canFill(player),
+                        allow3D,
+                        deny3D,
+                        cfg.max3DAreaChunks,
+                        dims,
+                        fastSyncDenial(player)));
         playerState(player).capsSignature = capsSignature(player);
         return true;
     }
@@ -695,7 +734,7 @@ public final class MapServerService {
     }
 
     private static void handleSurfaceRequest(
-            ServerPlayer player, MapPayloads.SurfaceRequest payload, boolean sync) {
+            ServerPlayer player, MapPayloads.SurfaceRequest payload, boolean sync, boolean fast) {
         if (!canFill(player)
                 || !ServerPlayNetworking.canSend(player, MapPayloads.SurfaceResponse.TYPE)) return;
         if (sync && !canSync(player)) {
@@ -726,7 +765,8 @@ public final class MapServerService {
                         hashes,
                         stamps,
                         payload.underRoof(),
-                        sync));
+                        sync,
+                        sync && fast && canFastSync(player)));
     }
 
     private static void handleSyncRegionsRequest(
@@ -757,7 +797,7 @@ public final class MapServerService {
         // A client awaits one answer at a time; a newer request replaces one not started yet.
         state.pendingHeaders =
                 new MapPayloads.SyncHeadersRequest(
-                        payload.dimension(), payload.requestId(), deduped);
+                        payload.dimension(), payload.requestId(), deduped, payload.fast());
     }
 
     /**
@@ -841,11 +881,15 @@ public final class MapServerService {
         MapPayloads.SyncHeadersRequest headers = ps.pendingHeaders;
         if (headers != null && !ps.headersRunning.get()) {
             // Never more than the bucket holds, or a low configured rate would stall it forever.
+            // A fast sync's reads are free, even while the player owes tokens.
+            boolean free = headers.fast() && canFastSync(player);
             double cost =
-                    Math.min(
-                            SYNC_HEADER_COST * Math.max(1, headers.regions().length),
-                            config.mapFillChunksPerSecond * MapTokenBucket.BURST_SECONDS);
-            if (!ps.surfaceTokens.has(cost)) return;
+                    free
+                            ? 0.0
+                            : Math.min(
+                                    SYNC_HEADER_COST * Math.max(1, headers.regions().length),
+                                    config.mapFillChunksPerSecond * MapTokenBucket.BURST_SECONDS);
+            if (!free && !ps.surfaceTokens.has(cost)) return;
             ps.pendingHeaders = null;
             ServerLevel level = findLevel(server, headers.dimension());
             if (level == null || headers.regions().length == 0) {
@@ -1431,8 +1475,11 @@ public final class MapServerService {
                 batch.cancel();
                 continue;
             }
-            if (!tokens.has(cost) || (!allowWhenSaturated && workersSaturated())) return null;
-            tokens.take(cost);
+            boolean free = batch.free();
+            if ((!free && !tokens.has(cost)) || (!allowWhenSaturated && workersSaturated())) {
+                return null;
+            }
+            if (!free) tokens.take(cost);
             batch.cursor++;
             if (batch.cursor >= batch.chunks.length) queue.pollFirst();
             return batch;

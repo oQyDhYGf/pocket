@@ -134,6 +134,51 @@ final class MapSyncTest {
     }
 
     @Test
+    void aFastSyncKeepsMoreRequestsWaitingAndAsksForSpeed() throws Exception {
+        for (boolean fast : new boolean[] {false, true}) {
+            try (MapTileStore store =
+                    new MapTileStore(tempDir, "world-" + fast, 4L * 1024 * 1024, w -> {})) {
+                FakeHost host = new FakeHost(store);
+                host.fast = fast;
+                MapSync sync = new MapSync(host);
+                long now = 0;
+                assertTrue(sync.start(OVERWORLD, OVERWORLD_ID, false, now));
+                var listing = host.last(MapPayloads.SyncRegionsRequest.class);
+                sync.onRegions(
+                        new MapPayloads.SyncRegions(
+                                OVERWORLD_ID,
+                                listing.requestId(),
+                                MapPayloads.DENY_NONE,
+                                new long[] {ChunkPos.pack(0, 0)},
+                                new int[1]));
+                sync.tick(now);
+                var headers = host.last(MapPayloads.SyncHeadersRequest.class);
+                assertEquals(fast, headers.fast());
+                // A whole region saved and unseen: far more batches than are ever in flight.
+                long[] region = new long[MapRegions.CHUNKS];
+                java.util.Arrays.fill(region, stamp(1));
+                sync.onHeaders(
+                        new MapPayloads.SyncHeaders(
+                                OVERWORLD_ID,
+                                headers.requestId(),
+                                new long[] {ChunkPos.pack(0, 0)},
+                                new long[][] {region}),
+                        now);
+                pump(store, sync, now, () -> host.count(MapPayloads.SyncSurfaceRequest.class) > 0);
+                assertEquals(
+                        fast ? MapSync.FAST_IN_FLIGHT : MapSync.MAX_IN_FLIGHT,
+                        host.count(MapPayloads.SyncSurfaceRequest.class));
+                assertTrue(
+                        host.sent.stream()
+                                .filter(MapPayloads.SyncSurfaceRequest.class::isInstance)
+                                .allMatch(
+                                        p -> ((MapPayloads.SyncSurfaceRequest) p).fast() == fast));
+                sync.cancel();
+            }
+        }
+    }
+
+    @Test
     void upToDateRegionsCostNoSurfaceRequests() throws Exception {
         try (MapTileStore store = new MapTileStore(tempDir, "world", 4L * 1024 * 1024, w -> {})) {
             byte[] colors = new byte[SurfaceData.COLUMNS];
@@ -429,6 +474,7 @@ final class MapSyncTest {
         final List<CustomPacketPayload> sent = new ArrayList<>();
         int nextId = 100;
         int finished;
+        boolean fast;
 
         FakeHost(MapTileStore store) {
             this.store = store;
@@ -457,6 +503,11 @@ final class MapSyncTest {
         @Override
         public void finished(MapSync sync) {
             finished++;
+        }
+
+        @Override
+        public boolean fast() {
+            return fast;
         }
 
         int count(Class<?> type) {

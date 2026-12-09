@@ -517,7 +517,7 @@ public final class MapScreen extends Screen {
                                     MapToolButton.SYNC,
                                     UiText.component("Sync map"),
                                     UiText.component(
-                                            "Download every chunk the server has saved in this dimension that your map is missing or has outdated. Keeps running when the map is closed. Press again to stop; the next sync picks up where it left off."),
+                                            "Download every chunk the server has saved in this dimension that your map is missing or has outdated. Keeps running when the map is closed. Press again to stop; the next sync picks up where it left off. Turn on Fast map sync in the settings to go as fast as the server allows."),
                                     button -> toggleSync()));
             syncTool.setSelected(this::syncRunning);
         }
@@ -2415,7 +2415,7 @@ public final class MapScreen extends Screen {
                 && map.voxelStream().pendingVisibleCount() > 0) {
             status = UiText.text("Loading 3D chunks");
         } else if (map.sync().running()) {
-            status = MapSyncHud.status(map.sync(), System.nanoTime());
+            status = MapSyncHud.status(map.sync(), map.syncingFast(), System.nanoTime());
             progress = map.sync().progress();
         } else if (!mode3D && map.filling()) {
             // The 2D map's own requests only run in 2D.

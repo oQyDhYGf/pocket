@@ -117,10 +117,11 @@ final class MapPayloadsTest {
         MapPayloads.SyncHeadersRequest.CODEC.encode(
                 buf,
                 new MapPayloads.SyncHeadersRequest(
-                        Identifier.parse("minecraft:overworld"), 3, regions));
+                        Identifier.parse("minecraft:overworld"), 3, regions, true));
         MapPayloads.SyncHeadersRequest decoded = MapPayloads.SyncHeadersRequest.CODEC.decode(buf);
         assertEquals(MapPayloads.MAX_SYNC_HEADER_REGIONS, decoded.regions().length);
         assertEquals(ChunkPos.pack(15, -15), decoded.regions()[15]);
+        assertTrue(decoded.fast());
     }
 
     @Test
@@ -135,9 +136,10 @@ final class MapPayloadsTest {
                         false);
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         MapPayloads.SyncSurfaceRequest.CODEC.encode(
-                buf, new MapPayloads.SyncSurfaceRequest(request));
-        MapPayloads.SurfaceRequest decoded =
-                MapPayloads.SyncSurfaceRequest.CODEC.decode(buf).request();
+                buf, new MapPayloads.SyncSurfaceRequest(request, true));
+        MapPayloads.SyncSurfaceRequest sync = MapPayloads.SyncSurfaceRequest.CODEC.decode(buf);
+        assertTrue(sync.fast(), "Whether it asks to go fast");
+        MapPayloads.SurfaceRequest decoded = sync.request();
         assertEquals(5, decoded.requestId());
         assertArrayEquals(request.chunks(), decoded.chunks());
         assertArrayEquals(request.hashes(), decoded.hashes());
@@ -146,5 +148,23 @@ final class MapPayloadsTest {
                 MapPayloads.SurfaceRequest.TYPE.id(),
                 MapPayloads.SyncSurfaceRequest.TYPE.id(),
                 "The server tells sync requests apart by their channel");
+    }
+
+    @Test
+    void capabilitiesSayWhetherSyncMayGoFast() {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayloads.Capabilities.CODEC.encode(
+                buf,
+                new MapPayloads.Capabilities(
+                        true,
+                        false,
+                        MapPayloads.DENY_DISABLED,
+                        64,
+                        java.util.List.of(Identifier.parse("minecraft:overworld")),
+                        MapPayloads.DENY_OPS_ONLY));
+        MapPayloads.Capabilities decoded = MapPayloads.Capabilities.CODEC.decode(buf);
+        assertEquals(MapPayloads.DENY_OPS_ONLY, decoded.denyFastSync());
+        assertEquals(64, decoded.max3DAreaChunks());
+        assertEquals(1, decoded.dimensions().size());
     }
 }

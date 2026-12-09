@@ -52,13 +52,16 @@ public final class MapPayloads {
 
     /**
      * Sent on join (and on config/permission changes) so the client knows what the server allows.
+     * {@code denyFastSync} is why the player may not sync fast ({@link SyncSurfaceRequest#fast}),
+     * or {@link #DENY_NONE}.
      */
     public record Capabilities(
             boolean canFill,
             boolean can3D,
             byte deny3DReason,
             int max3DAreaChunks,
-            List<Identifier> dimensions)
+            List<Identifier> dimensions,
+            byte denyFastSync)
             implements CustomPacketPayload {
         public static final Type<Capabilities> TYPE = new Type<>(channel("caps"));
         static final StreamCodec<FriendlyByteBuf, Capabilities> CODEC =
@@ -73,6 +76,7 @@ public final class MapPayloads {
                             for (int i = 0; i < dimCount; i++) {
                                 Identifier.STREAM_CODEC.encode(buf, p.dimensions.get(i));
                             }
+                            buf.writeByte(p.denyFastSync);
                         },
                         buf -> {
                             boolean canFill = buf.readBoolean();
@@ -84,8 +88,9 @@ public final class MapPayloads {
                             for (int i = 0; i < dimCount; i++) {
                                 dims.add(Identifier.STREAM_CODEC.decode(buf));
                             }
+                            byte denyFast = buf.readByte();
                             return new Capabilities(
-                                    canFill, can3D, deny3D, max3D, List.copyOf(dims));
+                                    canFill, can3D, deny3D, max3D, List.copyOf(dims), denyFast);
                         });
 
         @Override
@@ -396,8 +401,12 @@ public final class MapPayloads {
         }
     }
 
-    /** Asks for the chunk stamps in the headers of some of a dimension's regions. */
-    public record SyncHeadersRequest(Identifier dimension, int requestId, long[] regions)
+    /**
+     * Asks for the chunk stamps in the headers of some of a dimension's regions; {@code fast} as
+     * for a {@link SyncSurfaceRequest}.
+     */
+    public record SyncHeadersRequest(
+            Identifier dimension, int requestId, long[] regions, boolean fast)
             implements CustomPacketPayload {
         public static final Type<SyncHeadersRequest> TYPE = new Type<>(channel("sync_headers_req"));
         static final StreamCodec<FriendlyByteBuf, SyncHeadersRequest> CODEC =
@@ -408,12 +417,14 @@ public final class MapPayloads {
                             int n = Math.min(p.regions.length, MAX_SYNC_HEADER_REGIONS);
                             buf.writeVarInt(n);
                             writeDeltas(buf, p.regions, n);
+                            buf.writeBoolean(p.fast);
                         },
                         buf -> {
                             Identifier dim = Identifier.STREAM_CODEC.decode(buf);
                             int reqId = buf.readVarInt();
                             int n = Math.clamp(buf.readVarInt(), 0, MAX_SYNC_HEADER_REGIONS);
-                            return new SyncHeadersRequest(dim, reqId, readDeltas(buf, n));
+                            long[] regions = readDeltas(buf, n);
+                            return new SyncHeadersRequest(dim, reqId, regions, buf.readBoolean());
                         });
 
         @Override
@@ -504,12 +515,22 @@ public final class MapPayloads {
 
     /**
      * A {@link SurfaceRequest} made by a map sync: answered with a {@link SurfaceResponse} after
-     * the player's map view requests, and only while the player may sync.
+     * the player's map view requests, and only while the player may sync. A {@code fast} one asks
+     * to be served as fast as the server can read its chunks, past the player's rate limit, which
+     * the server grants only to players it allows ({@link Capabilities#denyFastSync}).
      */
-    public record SyncSurfaceRequest(SurfaceRequest request) implements CustomPacketPayload {
+    public record SyncSurfaceRequest(SurfaceRequest request, boolean fast)
+            implements CustomPacketPayload {
         public static final Type<SyncSurfaceRequest> TYPE = new Type<>(channel("sync_surface_req"));
         static final StreamCodec<FriendlyByteBuf, SyncSurfaceRequest> CODEC =
-                SurfaceRequest.CODEC.map(SyncSurfaceRequest::new, SyncSurfaceRequest::request);
+                StreamCodec.of(
+                        (buf, p) -> {
+                            SurfaceRequest.CODEC.encode(buf, p.request);
+                            buf.writeBoolean(p.fast);
+                        },
+                        buf ->
+                                new SyncSurfaceRequest(
+                                        SurfaceRequest.CODEC.decode(buf), buf.readBoolean()));
 
         @Override
         public Type<SyncSurfaceRequest> type() {

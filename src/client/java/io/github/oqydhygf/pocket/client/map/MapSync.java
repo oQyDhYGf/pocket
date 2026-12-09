@@ -67,6 +67,12 @@ public final class MapSync {
 
         /** The sync ended by itself: done, or failed. */
         void finished(MapSync sync);
+
+        /**
+         * Whether to sync fast: as fast as the server can read the chunks, past the player's rate
+         * limit. The server serves it so only when it allows it, so this asks for it only then.
+         */
+        boolean fast();
     }
 
     /** A surface request the sync awaits. */
@@ -90,6 +96,10 @@ public final class MapSync {
     static final int UNSEEN_BATCH = 32;
     static final int CHECK_BATCH = MapPayloads.MAX_SURFACE_CHUNKS;
     static final int MAX_IN_FLIGHT = 2;
+
+    /** Requests a fast sync keeps waiting, so the server always has the next ones. */
+    static final int FAST_IN_FLIGHT = 6;
+
     static final int MAX_ATTEMPTS = 4;
 
     /**
@@ -103,7 +113,7 @@ public final class MapSync {
     static final long MAX_WAIT_NANOS = 600_000_000_000L;
 
     /** Timed-out requests whose answers are still saved if they arrive. */
-    private static final int MAX_LATE = 2 * MAX_IN_FLIGHT * MAX_ATTEMPTS;
+    private static final int MAX_LATE = 2 * FAST_IN_FLIGHT * MAX_ATTEMPTS;
 
     static final long RETRY_DELAY_NANOS = 3_000_000_000L;
     private static final int MAX_HEADER_ATTEMPTS = 3;
@@ -468,7 +478,7 @@ public final class MapSync {
         headersRegions = batch;
         headersId = host.nextRequestId();
         headersSentNanos = nowNanos;
-        host.send(new MapPayloads.SyncHeadersRequest(dimension, headersId, batch));
+        host.send(new MapPayloads.SyncHeadersRequest(dimension, headersId, batch, host.fast()));
     }
 
     private int queuedChunks() {
@@ -529,7 +539,8 @@ public final class MapSync {
     }
 
     private void sendBatches(long nowNanos) {
-        while (inFlight.size() < MAX_IN_FLIGHT) {
+        boolean fast = host.fast();
+        while (inFlight.size() < (fast ? FAST_IN_FLIGHT : MAX_IN_FLIGHT)) {
             Region region = null;
             for (Region candidate : working) {
                 if (!candidate.unseen.isEmpty() || !candidate.checks.isEmpty()) {
@@ -559,7 +570,8 @@ public final class MapSync {
             host.send(
                     new MapPayloads.SyncSurfaceRequest(
                             new MapPayloads.SurfaceRequest(
-                                    dimension, requestId, chunks, hashes, stamps, underRoof)));
+                                    dimension, requestId, chunks, hashes, stamps, underRoof),
+                            fast));
         }
     }
 

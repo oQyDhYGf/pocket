@@ -766,7 +766,59 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     check(sync.unchangedChunks() > 0, "Up-to-date chunks must be counted");
                 });
 
-        // 3. A server that turns sync off stops a sync instead of leaving it waiting.
+        // 3. A fast sync is not held back by the player's rate limit: at one chunk a second, the
+        // forgotten region syncs again within seconds.
+        MapServerConfig before = MapServerService.config().copy();
+        try {
+            MapServerConfig slow = before.copy();
+            slow.mapFillChunksPerSecond = 1;
+            game.getServer().runOnServer(server -> MapServerService.applyConfig(server, slow));
+            context.runOnClient(
+                    client -> {
+                        MapClientService map = PocketClient.map();
+                        PocketClient.settings().mapFastSync.edit("true");
+                        map.flush();
+                        try {
+                            Files.deleteIfExists(map.store().tilePath(overworld, 2, 2));
+                        } catch (Exception exception) {
+                            throw new AssertionError(exception);
+                        }
+                        map.worldClosed();
+                    });
+            context.waitFor(client -> PocketClient.map().ready(), 200);
+            game.getServer()
+                    .runOnServer(
+                            server -> {
+                                for (var p : server.getPlayerList().getPlayers()) {
+                                    MapServerService.sendCapabilities(p);
+                                }
+                            });
+            context.waitFor(
+                    client ->
+                            PocketClient.map().syncAvailable()
+                                    && PocketClient.map().fastSyncAllowed(),
+                    100);
+            context.runOnClient(
+                    client -> {
+                        check(PocketClient.map().startSync(overworld), "A fast sync must start");
+                        check(PocketClient.map().syncingFast(), "The sync must go fast");
+                    });
+            // Ten seconds, where one chunk a second would take minutes.
+            context.waitFor(client -> !PocketClient.map().sync().running(), 200);
+            context.runOnClient(
+                    client -> {
+                        MapSync sync = PocketClient.map().sync();
+                        check(sync.phase() == MapSync.Phase.DONE, "The fast sync must finish");
+                        check(
+                                sync.newChunks() >= 1,
+                                "The fast sync must bring back forgotten chunks");
+                    });
+        } finally {
+            context.runOnClient(client -> PocketClient.settings().mapFastSync.edit("false"));
+            game.getServer().runOnServer(server -> MapServerService.applyConfig(server, before));
+        }
+
+        // 4. A server that turns sync off stops a sync instead of leaving it waiting.
         MapServerConfig original = MapServerService.config().copy();
         try {
             MapServerConfig noSync = original.copy();
@@ -786,7 +838,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         } finally {
             game.getServer().runOnServer(server -> MapServerService.applyConfig(server, original));
         }
-        // 4. The map shows its sync tool next to the others, and stays open for the next tests.
+        // 5. The map shows its sync tool next to the others, and stays open for the next tests.
         context.runOnClient(client -> client.player.connection.sendCommand("pocket map"));
         context.waitForScreen(MapScreen.class);
         context.waitTicks(5);

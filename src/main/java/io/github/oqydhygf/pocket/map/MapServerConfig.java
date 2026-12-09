@@ -35,10 +35,13 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@code allowMapSync}: lets a player who may fill the map download every saved chunk of a
  *       dimension at once, and so learn where the world was explored and, from the save times,
  *       roughly where players were recently.
+ *   <li>{@code allowFastMapSync}: lets a player who may sync do it as fast as the server can read
+ *       the chunks, past {@code mapFillChunksPerSecond}, which keeps the server's disk and map
+ *       threads busy while it runs.
  *   <li>{@code allow3DView}: streams underground blocks as simplified voxels and works like x-ray.
  * </ul>
  *
- * All three are limited to operators by default; the host of a singleplayer or LAN world counts as
+ * All four are limited to operators by default; the host of a singleplayer or LAN world counts as
  * one.
  *
  * <p>A file that cannot be parsed, or holds a value of the wrong type, never falls back to the
@@ -114,6 +117,17 @@ public final class MapServerConfig implements Cloneable {
                             cfg -> cfg.mapSyncOperatorsOnly,
                             (cfg, on) -> cfg.mapSyncOperatorsOnly = on),
                     new Toggle(
+                            "allowFastMapSync",
+                            "Let players who may sync the map do it as fast as the server can read"
+                                    + " the chunks, past mapFillChunksPerSecond.",
+                            cfg -> cfg.allowFastMapSync,
+                            (cfg, on) -> cfg.allowFastMapSync = on),
+                    new Toggle(
+                            "fastMapSyncOperatorsOnly",
+                            "Only operators may sync the map fast.",
+                            cfg -> cfg.fastMapSyncOperatorsOnly,
+                            (cfg, on) -> cfg.fastMapSyncOperatorsOnly = on),
+                    new Toggle(
                             "allow3DView",
                             "Stream blocks for the 3D view, underground included (works like"
                                     + " x-ray).",
@@ -150,6 +164,8 @@ public final class MapServerConfig implements Cloneable {
     public boolean mapFillOperatorsOnly = true;
     public boolean allowMapSync = true;
     public boolean mapSyncOperatorsOnly = true;
+    public boolean allowFastMapSync = true;
+    public boolean fastMapSyncOperatorsOnly = true;
     public boolean allow3DView = true;
     public boolean view3DOperatorsOnly = true;
 
@@ -192,6 +208,7 @@ public final class MapServerConfig implements Cloneable {
         MapServerConfig cfg = new MapServerConfig();
         cfg.allowMapFill = false;
         cfg.allowMapSync = false;
+        cfg.allowFastMapSync = false;
         cfg.allow3DView = false;
         return cfg;
     }
