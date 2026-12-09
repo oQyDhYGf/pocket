@@ -3,6 +3,9 @@ package io.github.oqydhygf.pocket.map;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,6 +15,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Block;
@@ -347,6 +352,47 @@ final class MapTileStoreRecoveryTest {
                             .resolve(MapTileStore.dimensionFolderName(DIM))
                             .resolve("lod-palette.txt");
             assertEquals("1234", Files.readString(marker).trim());
+        }
+    }
+
+    @Test
+    void tilesSavedByPocket100AreReadWithNoLightAndNoServerStamp() throws Exception {
+        int sand = Block.getId(Blocks.SAND.defaultBlockState());
+        int[] floors = new int[SurfaceData.COLUMNS];
+        Arrays.fill(floors, SurfaceData.packFloor(5, sand));
+        Path file;
+        try (MapTileStore store = open("legacy")) {
+            store.putChunk(DIM, 3, 4, GRASS, 0, H64, 0, null, floors, 0, 42L);
+            store.flush();
+            file = store.tilePath(DIM, 0, 0);
+        }
+        setVersion(file, 1);
+        try (MapTileStore store = open("legacy")) {
+            MapTile tile = awaitTile(store, 0, 0);
+            assertNotNull(tile);
+            int idx = MapTile.localIndex(3, 4);
+            assertEquals(SurfaceData.STATUS_PRESENT, tile.status(idx));
+            // Checked by hash on a server, as it was sampled the old way.
+            assertEquals(0L, tile.stamp(idx));
+            assertEquals(GRASS[7], tile.colorAt(idx, 7, 0));
+            int floor = tile.floorsArray()[tile.chunkDataOffset(idx)];
+            assertEquals(5, SurfaceData.floorDepth(floor));
+            assertEquals(sand, SurfaceData.floorState(floor));
+            assertEquals(0, SurfaceData.floorLight(floor));
+        }
+        assertEquals(List.of(), backups(file));
+        assertEquals(List.of(), warnings);
+    }
+
+    /** Rewrites the version in a saved tile's or LOD image's header. */
+    private static void setVersion(Path file, int version) throws IOException {
+        byte[] raw;
+        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+            raw = in.readAllBytes();
+        }
+        ByteBuffer.wrap(raw).putInt(4, version);
+        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
+            out.write(raw);
         }
     }
 

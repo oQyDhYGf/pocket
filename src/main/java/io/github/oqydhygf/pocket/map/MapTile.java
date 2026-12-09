@@ -34,8 +34,11 @@ public final class MapTile {
     public static final int TILE_PIXELS = TILE_CHUNKS * SurfaceData.CHUNK_SIDE; // 512
 
     private static final int FILE_MAGIC = 0x554D4150; // "UMAP"
-    // Tiles sampled the old way are dropped and fetched again.
     private static final int FILE_VERSION = SurfaceData.FORMAT;
+    // Pocket 1.0.0's tiles: laid out like today's, with no light beside the floor depths, and
+    // sampled the old way. They are read with no light and no server stamp, so a server checks
+    // their chunks by hash and sends those that sample differently now.
+    private static final int FILE_VERSION_1 = 1;
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
     // Zoomed-out images are redrawn when their data is sampled or drawn differently.
     private static final int LOD_VERSION = (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
@@ -632,9 +635,10 @@ public final class MapTile {
         try (DataInputStream in = gzipIn(path)) {
             int magic = in.readInt();
             int ver = in.readInt();
-            if (magic != FILE_MAGIC || ver != FILE_VERSION) {
+            if (magic != FILE_MAGIC || (ver != FILE_VERSION && ver != FILE_VERSION_1)) {
                 throw new IOException("Unsupported map tile header");
             }
+            boolean legacy = ver == FILE_VERSION_1;
             int tx = in.readInt();
             int tz = in.readInt();
             if (tx != expectedTileX || tz != expectedTileZ) {
@@ -672,6 +676,7 @@ public final class MapTile {
                     throw new IOException("Invalid or duplicate chunk index: " + localIdx);
                 }
                 long stamp = in.readLong();
+                if (legacy) stamp = 0L;
                 int off = i * SurfaceData.COLUMNS;
                 SurfaceData.readCompactChunk(in, tile.colors, off, tile.heights, off);
                 SurfaceData.readBlockLayer(in, tile.blocks, off);
