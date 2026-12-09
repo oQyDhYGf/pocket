@@ -92,8 +92,8 @@ public final class SurfaceData {
     public static final int FORMAT = 4;
 
     /**
-     * Bumped whenever the same surface data draws differently ({@link #relief}, the classic colors),
-     * so saved zoomed-out images are redrawn.
+     * Bumped whenever the same surface data draws differently ({@link #relief}, the classic
+     * colors), so saved zoomed-out images are redrawn.
      */
     public static final int DRAWING = 1;
 
@@ -1372,10 +1372,10 @@ public final class SurfaceData {
     }
 
     /**
-     * Whether a block state is glass-like (glass, stained and tinted glass, glass panes, ice, slime,
-     * honey, copper grates), so the map's relief shades it as what lies under it and the textured
-     * map shows its floor through it. Decided by block class alone, so it is the same on both sides
-     * of a connection and needs no loaded world.
+     * Whether a block state is glass-like (glass, stained and tinted glass, glass panes, ice,
+     * slime, honey, copper grates), so the map's relief shades it as what lies under it and the
+     * textured map shows its floor through it. Decided by block class alone, so it is the same on
+     * both sides of a connection and needs no loaded world.
      */
     public static boolean isGlassy(int stateId) {
         return (stateFlags(stateId) & GLASSY) != 0;
