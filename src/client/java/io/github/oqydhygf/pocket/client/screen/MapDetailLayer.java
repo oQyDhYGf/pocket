@@ -315,6 +315,37 @@ final class MapDetailLayer {
                                 cols.floorTint[i],
                                 floorCorners,
                                 i * 4);
+                        int plant = cols.floorTop[i];
+                        if (plant != 0 && look.coverage(plant) == 0.0f) {
+                            // Kelp, seagrass: a tint over the seabed, like plants on land.
+                            int color =
+                                    TexturedColorizer.multiply(
+                                            look.accentColor(plant),
+                                            TexturedColorizer.multiply(
+                                                    cols.floorTopTint[i], cols.floorShade[i]));
+                            int pa = Math.round(alpha * look.decorationWeight(plant));
+                            batch.rect(
+                                    (float) ox,
+                                    (float) oy,
+                                    (float) (ox + ppb),
+                                    (float) (oy + ppb),
+                                    plain[0],
+                                    plain[1],
+                                    plain[2],
+                                    plain[3],
+                                    (pa << 24) | (color & 0xFFFFFF));
+                        } else if (plant != 0) {
+                            addFaces(
+                                    batch,
+                                    look.topFaces(plant, bx, bz),
+                                    ox,
+                                    oy,
+                                    ppb,
+                                    alpha,
+                                    cols.floorTopTint[i],
+                                    floorCorners,
+                                    i * 4);
+                        }
                         int water =
                                 TexturedColorizer.multiply(
                                         look.topColor(ground),

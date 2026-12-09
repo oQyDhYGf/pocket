@@ -172,6 +172,28 @@ final class SurfaceSeeThroughTest {
     }
 
     @Test
+    void waterPlantsAreTheFloorButBubbleColumnsAreNot() {
+        Map<Integer, BlockState> kelp = column(55, Blocks.SAND, 61, Blocks.KELP, 62, Blocks.WATER);
+        for (int y = 56; y <= 60; y++) kelp.put(y, Blocks.KELP_PLANT.defaultBlockState());
+        Column c = sample(kelp);
+        assertEquals(MapColor.WATER.id, c.color());
+        assertEquals(1, SurfaceData.floorDepth(c.floor()));
+        assertEquals(id(Blocks.KELP), SurfaceData.floorState(c.floor()));
+
+        Map<Integer, BlockState> seagrass = column(55, Blocks.SAND, 56, Blocks.SEAGRASS);
+        for (int y = 57; y <= 62; y++) seagrass.put(y, Blocks.WATER.defaultBlockState());
+        c = sample(seagrass);
+        assertEquals(6, SurfaceData.floorDepth(c.floor()));
+        assertEquals(id(Blocks.SEAGRASS), SurfaceData.floorState(c.floor()));
+
+        Map<Integer, BlockState> bubbles = column(55, Blocks.SOUL_SAND, 62, Blocks.WATER);
+        for (int y = 56; y <= 61; y++) bubbles.put(y, Blocks.BUBBLE_COLUMN.defaultBlockState());
+        c = sample(bubbles);
+        assertEquals(7, SurfaceData.floorDepth(c.floor()));
+        assertEquals(id(Blocks.SOUL_SAND), SurfaceData.floorState(c.floor()));
+    }
+
+    @Test
     void floorHeightsCountFromTheSurfaceBlock() {
         // A torch stands on its ground (shaded at 64), and its floor lies one block under it.
         short[] heights = new short[SurfaceData.COLUMNS];

@@ -837,6 +837,15 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         server.runCommand("fill 25 21 17 29 21 17 minecraft:iron_bars");
         server.runCommand("fill 25 21 18 29 21 19 minecraft:pink_petals[flower_amount=4]");
         server.runCommand("fill 25 21 20 29 21 20 minecraft:blue_stained_glass");
+        // A kelp pool south of the scene: kelp reaching the surface, shorter kelp and seagrass.
+        server.runCommand("fill 16 15 25 23 20 31 minecraft:stone");
+        server.runCommand("fill 17 16 26 22 16 30 minecraft:sand");
+        server.runCommand("fill 17 17 26 22 20 30 minecraft:water");
+        server.runCommand("fill 18 17 27 18 19 29 minecraft:kelp_plant");
+        server.runCommand("fill 18 20 27 18 20 29 minecraft:kelp");
+        server.runCommand("setblock 20 17 27 minecraft:kelp_plant");
+        server.runCommand("setblock 20 18 27 minecraft:kelp");
+        server.runCommand("fill 20 17 29 21 17 30 minecraft:seagrass");
         game.getConnection().waitForClientboundPackets();
         context.waitTicks(10);
         context.runOnClient(
@@ -885,6 +894,24 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 client -> ((MapScreen) client.gui.screen()).setViewImmediate(27, 17, 4.5));
         context.waitTicks(4);
         context.takeScreenshot("map-2d-see-through-closeup");
+        context.runOnClient(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map().store().getLoadedTile("minecraft:overworld", 0, 0);
+                    // The kelp at (18, 28) reaches the surface over more kelp: chunk (1, 1).
+                    int kelpOff = tile.chunkDataOffset(MapTile.localIndex(1, 1));
+                    int kelpFloor = tile.floorsArray()[kelpOff + ((28 & 15) << 4) + (18 & 15)];
+                    check(
+                            SurfaceData.isWaterPlant(SurfaceData.floorState(kelpFloor)),
+                            "Kelp under the surface must be recorded as the water's floor");
+                    ((MapScreen) client.gui.screen()).setViewImmediate(19.5, 28, 4.5);
+                });
+        context.waitTicks(4);
+        context.takeScreenshot("map-2d-kelp-closeup");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(19.5, 28, 2.5));
+        context.waitTicks(4);
+        context.takeScreenshot("map-2d-kelp");
 
         // Waypoints from the command: where you stand, and at a named position.
         context.runOnClient(
@@ -1406,7 +1433,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                             == Block.getId(Blocks.SAND.defaultBlockState()),
                             "The pond must record the sand 4 blocks under its surface, not "
                                     + SurfaceData.floorDepth(floor));
-                    // Kelp reaching the surface is drawn as water, not as a plant on grass.
+                    // Kelp reaching the surface is drawn as a plant just under the water: green,
+                    // tinted by the water (a plant on grass would have far less blue).
                     int kelp = MapTile.localIndex(70 >> 4, -10 >> 4);
                     int kelpOff = tile.chunkDataOffset(kelp);
                     short[] surface = new short[SurfaceData.WINDOW_CELLS];
@@ -1433,8 +1461,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     int g = (color >>> 8) & 0xFF;
                     int b = color & 0xFF;
                     check(
-                            b > r + 20 && b > g,
-                            "Kelp at the surface must look like water, not "
+                            g > r && b > r && g + 10 > b,
+                            "Kelp at the surface must look like kelp under water, not "
                                     + Integer.toHexString(color));
                     ((MapScreen) client.gui.screen()).setViewImmediate(72, -22, 2.5);
                 });

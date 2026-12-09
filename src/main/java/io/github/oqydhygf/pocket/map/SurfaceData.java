@@ -48,11 +48,11 @@ import org.jspecify.annotations.Nullable;
  * block (falling back to the roof block if the column is solid all the way down). Both client and
  * server use the exact same rules, keeping canonical hashes byte-identical.
  *
- * <p>Water columns also record their floor: the first block under the water that is not water, a
- * water plant or see-through, and how deep it lies ({@link #packFloor}), so the map can show the
- * ground through the water. So do columns topped by anything other than a full opaque cube ({@link
- * #seesThrough}: glass, panes, fences, leaves, plants...): their floor is the first colored block
- * under them, so the map can draw it through and around them.
+ * <p>Water columns also record their floor: the first block under the water that is not water or
+ * see-through (a water plant counts), and how deep it lies ({@link #packFloor}), so the map can
+ * show the ground and plants through the water. So do columns topped by anything other than a full
+ * opaque cube ({@link #seesThrough}: glass, panes, fences, leaves, plants...): their floor is the
+ * first colored block under them, so the map can draw it through and around them.
  *
  * <p>Canonical encoding (2,816 bytes, column order {@code (lz << 4) | lx}): 256 packed color bytes
  * ({@code (mapColorId << 2) | brightnessId}, 0 for {@code MapColor.NONE}), 256 signed big-endian
@@ -83,7 +83,7 @@ public final class SurfaceData {
      * Bumped whenever the same chunk samples to different surface data, so clients and servers (and
      * saved tiles) of different versions never compare hashes of differently sampled chunks.
      */
-    public static final int FORMAT = 2;
+    public static final int FORMAT = 3;
 
     /** How far under a column's surface (water or see-through block) its floor is looked for. */
     public static final int MAX_FLOOR_DEPTH = 64;
@@ -792,7 +792,8 @@ public final class SurfaceData {
 
     /**
      * Floor word of a water column whose surface is at {@code surfaceY}: the first block below it
-     * that is not water, a water plant or see-through.
+     * that is neither water (bubble columns included) nor without a map color. A water plant (kelp,
+     * seagrass) counts, so the map can show it under the water.
      */
     private static int sampleWaterFloor(
             BlockColorAt lookup, int minY, int lx, int surfaceY, int lz) {
@@ -804,9 +805,10 @@ public final class SurfaceData {
                 continue;
             }
             int color = lookup.colorId(lx, y, lz);
-            if (color != 0 && color != WATER_COLOR) {
-                return packFloor(surfaceY - y, lookup.stateId(lx, y, lz));
-            }
+            if (color == 0) continue;
+            if (color != WATER_COLOR) return packFloor(surfaceY - y, lookup.stateId(lx, y, lz));
+            int state = lookup.stateId(lx, y, lz);
+            if (isWaterPlant(state)) return packFloor(surfaceY - y, state);
         }
         return packFloor(MAX_FLOOR_DEPTH, 0);
     }
@@ -1287,7 +1289,7 @@ public final class SurfaceData {
     }
 
     // Per block state, built once from the registry (the same on both sides of a connection).
-    private static final byte CLEAR = 1, SEES_THROUGH = 2;
+    private static final byte CLEAR = 1, SEES_THROUGH = 2, WATER_PLANT = 4;
     private static volatile byte @Nullable [] stateFlags;
 
     /**
@@ -1306,6 +1308,14 @@ public final class SurfaceData {
         return (stateFlags(stateId) & SEES_THROUGH) != 0;
     }
 
+    /**
+     * Whether a block state is a plant living in water (kelp, seagrass...): it has the water's map
+     * color but draws a model of its own.
+     */
+    public static boolean isWaterPlant(int stateId) {
+        return (stateFlags(stateId) & WATER_PLANT) != 0;
+    }
+
     private static int stateFlags(int stateId) {
         if (stateId <= 0) return 0;
         byte[] flags = stateFlags;
@@ -1322,10 +1332,12 @@ public final class SurfaceData {
                 int f = 0;
                 boolean draws =
                         state.getRenderShape() != RenderShape.INVISIBLE || state.hasBlockEntity();
+                MapColor color = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+                if (draws && color == MapColor.NONE) f |= CLEAR;
                 if (draws
-                        && state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
-                                == MapColor.NONE) {
-                    f |= CLEAR;
+                        && color == MapColor.WATER
+                        && !(state.getBlock() instanceof LiquidBlock)) {
+                    f |= WATER_PLANT;
                 }
                 if (!state.isSolidRender() && !(state.getBlock() instanceof LiquidBlock)) {
                     f |= SEES_THROUGH;

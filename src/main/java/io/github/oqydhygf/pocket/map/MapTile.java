@@ -35,9 +35,9 @@ public final class MapTile {
 
     private static final int FILE_MAGIC = 0x554D4150; // "UMAP"
     // Bumped with SurfaceData.FORMAT too: tiles sampled the old way are dropped and fetched again.
-    private static final int FILE_VERSION = 2;
+    private static final int FILE_VERSION = 3;
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
-    private static final int LOD_VERSION = 2;
+    private static final int LOD_VERSION = 3;
     private static final AtomicLong NEXT_ID = new AtomicLong();
     private static final int BASE_OVERHEAD_BYTES = 20_480; // fixed metadata arrays
 
