@@ -20,6 +20,8 @@ import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -31,11 +33,13 @@ import org.jspecify.annotations.Nullable;
  * Single shared surface definition used by both client and server so both sides produce
  * byte-identical surface data and identical hashes for any chunk.
  *
- * <p>Heightmap choice (open-sky dimensions): queries {@code WORLD_SURFACE}, then {@code
- * MOTION_BLOCKING}, then {@code MOTION_BLOCKING_NO_LEAVES} (the three heightmaps synced to clients
- * and persisted in region files), stopping at the first block whose {@link MapColor} is non-{@code
- * NONE}. Only when all three heightmaps hit a {@code MapColor.NONE} block (such as a clear glass or
- * barrier roof) does it scan downward through non-empty sections to find the surface beneath.
+ * <p>Surface choice (open-sky dimensions): scans down from the highest of the {@code
+ * WORLD_SURFACE}, {@code MOTION_BLOCKING} and {@code MOTION_BLOCKING_NO_LEAVES} heightmaps (synced
+ * to clients and persisted in region files) to the first block that draws anything, skipping only
+ * invisible ones (barriers, light blocks, structure voids). That block is the column's surface. Its
+ * {@link MapColor} is the column's color, unless it has none ({@link #isClear}: clear glass, panes,
+ * torches...), in which case the color is that of the first colored block below it, so the classic
+ * map still shows what lies under it.
  *
  * <p>Ceiling dimensions (such as The Nether) are sampled the same way by default, so their map
  * shows the roof and anything built on it. Sampled "under the roof" instead (the map's cavern view,
@@ -46,16 +50,18 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Water columns also record their floor: the first block under the water that is not water, a
  * water plant or see-through, and how deep it lies ({@link #packFloor}), so the map can show the
- * ground through the water.
+ * ground through the water. So do columns topped by anything other than a full opaque cube ({@link
+ * #seesThrough}: glass, panes, fences, leaves, plants...): their floor is the first colored block
+ * under them, so the map can draw it through and around them.
  *
  * <p>Canonical encoding (2,816 bytes, column order {@code (lz << 4) | lx}): 256 packed color bytes
  * ({@code (mapColorId << 2) | brightnessId}, 0 for {@code MapColor.NONE}), 256 signed big-endian
  * 16-bit heights ({@link #NO_HEIGHT} for empty columns), 256 big-endian 32-bit block words ({@link
  * #packBlock}: the surface block state's global ID plus its biome, 0 when unknown), then 256
- * big-endian 32-bit water floor words (0 for columns that are not water). Shading is strictly
- * intra-chunk (comparing each column's height to {@code lz - 1}, with {@code lz == 0} using {@code
- * NORMAL}) so a chunk's canonical bytes never depend on neighboring chunks. The drawn map shades by
- * {@link #relief} instead, which also looks at neighboring chunks.
+ * big-endian 32-bit floor words (0 for columns without a floor). Shading is strictly intra-chunk
+ * (comparing each column's height to {@code lz - 1}, with {@code lz == 0} using {@code NORMAL}) so
+ * a chunk's canonical bytes never depend on neighboring chunks. The drawn map shades by {@link
+ * #relief} instead, which also looks at neighboring chunks.
  *
  * <p>Block state IDs are the same on both sides of a connection (chunk packets rely on them) and
  * biome IDs follow the synchronized biome registry, so the block words hash identically too. Map
@@ -73,8 +79,14 @@ public final class SurfaceData {
     public static final int STATE_MASK = (1 << STATE_BITS) - 1;
     private static final int BIOME_FIELD_MAX = (1 << (32 - STATE_BITS)) - 1;
 
-    /** How far under the water surface the floor is looked for. */
-    public static final int MAX_WATER_DEPTH = 64;
+    /**
+     * Bumped whenever the same chunk samples to different surface data, so clients and servers (and
+     * saved tiles) of different versions never compare hashes of differently sampled chunks.
+     */
+    public static final int FORMAT = 2;
+
+    /** How far under a column's surface (water or see-through block) its floor is looked for. */
+    public static final int MAX_FLOOR_DEPTH = 64;
 
     private static final int WATER_COLOR = MapColor.WATER.id;
 
@@ -98,11 +110,11 @@ public final class SurfaceData {
 
     // Water over its floor, per depth: how much of the water color covers the floor, and how dark
     // the water itself gets.
-    private static final float[] WATER_COVER = new float[MAX_WATER_DEPTH + 1];
-    private static final float[] WATER_SHADE = new float[MAX_WATER_DEPTH + 1];
+    private static final float[] WATER_COVER = new float[MAX_FLOOR_DEPTH + 1];
+    private static final float[] WATER_SHADE = new float[MAX_FLOOR_DEPTH + 1];
 
     static {
-        for (int depth = 0; depth <= MAX_WATER_DEPTH; depth++) {
+        for (int depth = 0; depth <= MAX_FLOOR_DEPTH; depth++) {
             WATER_COVER[depth] = (float) (0.3 + 0.6 * (1.0 - Math.exp(-depth / 6.0)));
             WATER_SHADE[depth] = (float) (1.0 - 0.45 * (1.0 - Math.exp(-depth / 16.0)));
         }
@@ -170,21 +182,21 @@ public final class SurfaceData {
     }
 
     /**
-     * Packs a water column's floor into one word: how many blocks under the water surface it lies
-     * (1 to {@value #MAX_WATER_DEPTH}) above its global block state ID (0 when no floor was found
-     * that close). 0 means the column is not water.
+     * Packs a column's floor into one word: how many blocks under the column's surface (water or a
+     * see-through block) it lies (1 to {@value #MAX_FLOOR_DEPTH}) above its global block state ID
+     * (0 when unknown, such as deep water's unseen floor). 0 means the column has no floor.
      */
     public static int packFloor(int depth, int stateId) {
-        int d = Math.clamp(depth, 1, MAX_WATER_DEPTH);
+        int d = Math.clamp(depth, 1, MAX_FLOOR_DEPTH);
         return (d << STATE_BITS) | (stateId > 0 && stateId <= STATE_MASK ? stateId : 0);
     }
 
-    /** Blocks between the water surface and its floor, or 0 when the column is not water. */
+    /** Blocks between a column's surface and its floor, or 0 when it has no floor. */
     public static int floorDepth(int floor) {
         return floor >>> STATE_BITS;
     }
 
-    /** Global block state ID of a water floor, or 0 when unknown. */
+    /** Global block state ID of a floor, or 0 when unknown. */
     public static int floorState(int floor) {
         return floor & STATE_MASK;
     }
@@ -194,9 +206,9 @@ public final class SurfaceData {
         /**
          * Writes 256 ARGB pixels ({@code (lz << 4) | lx} order) for one chunk whose north-west
          * column is at world {@code (originX, originZ)}. {@code packed} holds the map colors,
-         * {@code blocks} and {@code floors} the block and water floor words (or {@code null} when
-         * none were recorded), {@code shade} each column's {@link #relief} brightness and {@code
-         * floorShade} that of the ground under the water.
+         * {@code blocks} and {@code floors} the block and floor words (or {@code null} when none
+         * were recorded), {@code shade} each column's {@link #relief} brightness and {@code
+         * floorShade} that of the floor under water or a see-through surface.
          */
         void colorChunk(
                 byte[] packed,
@@ -235,8 +247,16 @@ public final class SurfaceData {
                         }
                         int color = baseArgb(p);
                         int floor = floors == null ? 0 : floors[blockOff + i];
-                        if (floor == 0 || (p & 0xFF) >> 2 != WATER_COLOR) {
+                        if (floor == 0) {
                             out[i] = multiply(color, shade[i]);
+                            continue;
+                        }
+                        if ((p & 0xFF) >> 2 != WATER_COLOR) {
+                            // A clear surface (glass, a torch...) shows the color of its floor, so
+                            // it shades like the floor too.
+                            boolean clear =
+                                    blocks != null && isClear(blockState(blocks[blockOff + i]));
+                            out[i] = multiply(color, clear ? floorShade[i] : shade[i]);
                             continue;
                         }
                         int ground = floorState(floor);
@@ -277,19 +297,19 @@ public final class SurfaceData {
      * unknown): the ground shows through shallow water, and the water darkens as it deepens.
      */
     public static int overWater(int floor, int water, int depth) {
-        int d = Math.clamp(depth, 0, MAX_WATER_DEPTH);
+        int d = Math.clamp(depth, 0, MAX_FLOOR_DEPTH);
         int deep = scale(water, WATER_SHADE[d]);
         return floor == 0 ? deep : mix(floor, deep, WATER_COVER[d]);
     }
 
     /** How much of the water's own color covers its floor at {@code depth}, 0 to 1. */
     public static float waterCover(int depth) {
-        return WATER_COVER[Math.clamp(depth, 0, MAX_WATER_DEPTH)];
+        return WATER_COVER[Math.clamp(depth, 0, MAX_FLOOR_DEPTH)];
     }
 
     /** How dark water is at {@code depth}, as a brightness multiplier. */
     public static float waterShade(int depth) {
-        return WATER_SHADE[Math.clamp(depth, 0, MAX_WATER_DEPTH)];
+        return WATER_SHADE[Math.clamp(depth, 0, MAX_FLOOR_DEPTH)];
     }
 
     /** Multiplies an opaque color by a brightness of {@code shade}/255. */
@@ -394,8 +414,8 @@ public final class SurfaceData {
 
     /**
      * Samples a loaded {@link LevelChunk} into 256-entry arrays, also recording each column's block
-     * word into {@code blocksOut} and water floor word into {@code floorsOut} when they are not
-     * {@code null}. {@code underRoof} samples a ceiling dimension's caverns instead of its top.
+     * word into {@code blocksOut} and floor word into {@code floorsOut} when they are not {@code
+     * null}. {@code underRoof} samples a ceiling dimension's caverns instead of its top.
      */
     public static void sampleLoadedChunk(
             LevelChunk chunk,
@@ -523,9 +543,7 @@ public final class SurfaceData {
             }
             if (floors != null) {
                 int floor =
-                        c != WATER_COLOR || newH == NO_HEIGHT
-                                ? 0
-                                : sampleFloor(lookup, minY, lx, newH, lz);
+                        c == 0 || newH == NO_HEIGHT ? 0 : floorWord(lookup, minY, lx, newH, lz, c);
                 if (floors[blockOff + idx] != floor) {
                     floors[blockOff + idx] = floor;
                     changed = true;
@@ -588,31 +606,21 @@ public final class SurfaceData {
             int yWs,
             int yMb,
             int yMbnl) {
-        if (yWs >= minY && yWs <= maxY) {
-            int c = lookup.colorId(lx, yWs, lz);
-            if (c != 0) return packPicked(c, yWs);
-        }
-        if (yMb >= minY && yMb <= maxY && yMb != yWs) {
-            int c = lookup.colorId(lx, yMb, lz);
-            if (c != 0) return packPicked(c, yMb);
-        }
-        if (yMbnl >= minY && yMbnl <= maxY && yMbnl != yWs && yMbnl != yMb) {
-            int c = lookup.colorId(lx, yMbnl, lz);
-            if (c != 0) return packPicked(c, yMbnl);
-        }
-        // Only scan downward if a MapColor.NONE block (e.g. clear glass or barrier) sat on top.
-        int scanStart = Math.min(maxY, yWs) - 1;
-        if (yWs >= minY && scanStart >= minY) {
-            for (int sy = (scanStart >> 4); sy >= minSectionY; sy--) {
-                if (lookup.isSectionEmpty(sy)) continue;
-                int topLy = sy == (scanStart >> 4) ? (scanStart & 15) : 15;
-                int botLy = sy == (minY >> 4) ? (minY & 15) : 0;
-                for (int ly = topLy; ly >= botLy; ly--) {
-                    int y = (sy << 4) | ly;
-                    if (y == yMb || y == yMbnl) continue;
-                    int sc = lookup.colorId(lx, y, lz);
-                    if (sc != 0) return packPicked(sc, y);
-                }
+        // WORLD_SURFACE is the highest of the three; the others only stand in when it is missing.
+        int start = Math.min(maxY, Math.max(yWs, Math.max(yMb, yMbnl)));
+        if (start < minY) return packPicked(0, NO_HEIGHT);
+        // The surface is the first block that draws anything; a clear one (glass, a torch...) takes
+        // the color of the first colored block under it.
+        int surface = NO_HEIGHT;
+        for (int sy = start >> 4; sy >= minSectionY; sy--) {
+            if (lookup.isSectionEmpty(sy)) continue;
+            int topLy = sy == (start >> 4) ? (start & 15) : 15;
+            int botLy = sy == (minY >> 4) ? (minY & 15) : 0;
+            for (int ly = topLy; ly >= botLy; ly--) {
+                int y = (sy << 4) | ly;
+                int c = lookup.colorId(lx, y, lz);
+                if (c != 0) return packPicked(c, surface == NO_HEIGHT ? y : surface);
+                if (surface == NO_HEIGHT && isClear(lookup.stateId(lx, y, lz))) surface = y;
             }
         }
         return packPicked(0, NO_HEIGHT);
@@ -657,7 +665,10 @@ public final class SurfaceData {
         /** Returns {@link MapColor#id} (0..63) at chunk-local {@code (lx, y, lz)}. */
         int colorId(int lx, int y, int lz);
 
-        /** Optional fast-path: returns {@code true} if the entire section has no colored blocks. */
+        /**
+         * Optional fast-path: returns {@code true} if the entire section has no colored or {@link
+         * #isClear clear} blocks.
+         */
         default boolean isSectionEmpty(int sectionY) {
             return false;
         }
@@ -753,19 +764,39 @@ public final class SurfaceData {
             }
             if (floorsOut != null) {
                 floorsOut[blockOff + idx] =
-                        empty || baseColors[idx] != WATER_COLOR
-                                ? 0
-                                : sampleFloor(lookup, minY, lx, y, lz);
+                        empty ? 0 : floorWord(lookup, minY, lx, y, lz, baseColors[idx]);
             }
         }
+    }
+
+    /**
+     * Floor word of a column whose surface, of map color {@code colorId}, is at {@code y}: under
+     * water, its floor ({@link #sampleWaterFloor}); under a surface that {@link #seesThrough}, the
+     * first colored block below it within {@link #MAX_FLOOR_DEPTH}; else (or when there is none) 0.
+     */
+    private static int floorWord(
+            BlockColorAt lookup, int minY, int lx, int y, int lz, int colorId) {
+        if (colorId == WATER_COLOR) return sampleWaterFloor(lookup, minY, lx, y, lz);
+        if (!seesThrough(lookup.stateId(lx, y, lz))) return 0;
+        int bottom = Math.max(minY, y - MAX_FLOOR_DEPTH);
+        for (int fy = y - 1; fy >= bottom; fy--) {
+            if (lookup.isSectionEmpty(fy >> 4)) {
+                fy &= ~15;
+                continue;
+            }
+            int color = lookup.colorId(lx, fy, lz);
+            if (color != 0) return packFloor(y - fy, lookup.stateId(lx, fy, lz));
+        }
+        return 0;
     }
 
     /**
      * Floor word of a water column whose surface is at {@code surfaceY}: the first block below it
      * that is not water, a water plant or see-through.
      */
-    private static int sampleFloor(BlockColorAt lookup, int minY, int lx, int surfaceY, int lz) {
-        int bottom = Math.max(minY, surfaceY - MAX_WATER_DEPTH);
+    private static int sampleWaterFloor(
+            BlockColorAt lookup, int minY, int lx, int surfaceY, int lz) {
+        int bottom = Math.max(minY, surfaceY - MAX_FLOOR_DEPTH);
         for (int y = surfaceY - 1; y >= bottom; y--) {
             if (lookup.isSectionEmpty(y >> 4)) {
                 // Skip to the top of the section below.
@@ -777,7 +808,7 @@ public final class SurfaceData {
                 return packFloor(surfaceY - y, lookup.stateId(lx, y, lz));
             }
         }
-        return packFloor(MAX_WATER_DEPTH, 0);
+        return packFloor(MAX_FLOOR_DEPTH, 0);
     }
 
     private static SimpleBitStorage bitStorage(int bits, long[] raw) {
@@ -819,8 +850,8 @@ public final class SurfaceData {
 
     /**
      * Writes the {@value #CANONICAL_BYTES}-byte canonical representation: 256 colors, 256
-     * big-endian short heights, 256 big-endian block words and 256 big-endian water floor words
-     * ({@code null} layers are zeros).
+     * big-endian short heights, 256 big-endian block words and 256 big-endian floor words ({@code
+     * null} layers are zeros).
      */
     public static void writeCanonical(
             byte[] packedColors,
@@ -1123,8 +1154,8 @@ public final class SurfaceData {
      * 1) from it into that chunk's relief windows: the whole chunk for {@code (0, 0)}, else the
      * row, column or corner bordering it. {@code surface} gets the height of the ground (under
      * plants, torches and other things that stand on it) and {@code floor} the height of the ground
-     * under water (the surface elsewhere). Cells nothing is copied into should hold {@link
-     * #NO_HEIGHT}.
+     * under water or a see-through surface (the surface elsewhere). Cells nothing is copied into
+     * should hold {@link #NO_HEIGHT}.
      */
     public static void copyIntoWindows(
             short[] heights,
@@ -1153,7 +1184,9 @@ public final class SurfaceData {
                 int ground = blocks != null && standsOnGround(blocks[blockOff + i]) ? h - 1 : h;
                 int depth = floors == null ? 0 : floorDepth(floors[blockOff + i]);
                 surface[row + lx] = (short) ground;
-                floor[row + lx] = (short) (ground - depth);
+                // A floor's depth counts from the surface block itself, not the ground it stands
+                // on.
+                floor[row + lx] = (short) (depth == 0 ? ground : h - depth);
             }
         }
     }
@@ -1251,6 +1284,58 @@ public final class SurfaceData {
         } catch (RuntimeException exception) {
             return false;
         }
+    }
+
+    // Per block state, built once from the registry (the same on both sides of a connection).
+    private static final byte CLEAR = 1, SEES_THROUGH = 2;
+    private static volatile byte @Nullable [] stateFlags;
+
+    /**
+     * Whether a block state draws something but has no map color (clear glass, panes, torches, iron
+     * bars...): the map still records it as a column's surface, colored by what lies under it.
+     */
+    public static boolean isClear(int stateId) {
+        return (stateFlags(stateId) & CLEAR) != 0;
+    }
+
+    /**
+     * Whether a block state is anything but a full opaque cube or a bare fluid (glass, panes,
+     * fences, leaves, plants, slabs...), so the map records the floor under it.
+     */
+    public static boolean seesThrough(int stateId) {
+        return (stateFlags(stateId) & SEES_THROUGH) != 0;
+    }
+
+    private static int stateFlags(int stateId) {
+        if (stateId <= 0) return 0;
+        byte[] flags = stateFlags;
+        if (flags == null) stateFlags = flags = buildStateFlags();
+        return stateId < flags.length ? flags[stateId] : 0;
+    }
+
+    private static byte[] buildStateFlags() {
+        byte[] flags = new byte[Block.BLOCK_STATE_REGISTRY.size()];
+        for (int id = 1; id < flags.length; id++) {
+            BlockState state = Block.BLOCK_STATE_REGISTRY.byId(id);
+            if (state == null || state.isAir()) continue;
+            try {
+                int f = 0;
+                boolean draws =
+                        state.getRenderShape() != RenderShape.INVISIBLE || state.hasBlockEntity();
+                if (draws
+                        && state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+                                == MapColor.NONE) {
+                    f |= CLEAR;
+                }
+                if (!state.isSolidRender() && !(state.getBlock() instanceof LiquidBlock)) {
+                    f |= SEES_THROUGH;
+                }
+                flags[id] = (byte) f;
+            } catch (RuntimeException exception) {
+                // A block whose code needs a level: sampled as a plain opaque block.
+            }
+        }
+        return flags;
     }
 
     private static int step(short neighbor, int h) {

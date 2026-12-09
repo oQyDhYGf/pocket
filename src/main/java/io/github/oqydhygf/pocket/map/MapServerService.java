@@ -1889,7 +1889,7 @@ public final class MapServerService {
             if (size == 0) return;
             byte[] colors = new byte[size];
             int[] states = new int[size];
-            boolean anyNonZero = false;
+            boolean anyVisible = false;
             for (int i = 0; i < size; i++) {
                 CompoundTag entry = paletteList.getCompound(i).orElse(null);
                 if (entry == null) continue;
@@ -1897,9 +1897,9 @@ public final class MapServerService {
                 int c = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).id;
                 colors[i] = (byte) c;
                 states[i] = Math.max(0, Block.getId(state));
-                if (c != 0) anyNonZero = true;
+                if (c != 0 || SurfaceData.isClear(states[i])) anyVisible = true;
             }
-            if (!anyNonZero) return;
+            if (!anyVisible) return;
             paletteColors[idx] = colors;
             paletteStates[idx] = states;
             if (size > 1) {

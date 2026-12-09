@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.data.AtlasIds;
+import net.minecraft.world.level.material.MapColor;
 
 /**
  * Close-up block texture layer for the 2D map. Zoomed in far enough, draws each column from above
@@ -300,7 +301,9 @@ final class MapDetailLayer {
                                 (a << 24) | (water & 0xFFFFFF));
                     } else if (ground != 0) {
                         // Water darkens evenly with its depth; everything else shades by corner.
-                        boolean water = SurfaceData.floorDepth(tile.floorsArray()[off + i]) > 0;
+                        boolean water =
+                                (packed[i] & 0xFF) >> 2 == MapColor.WATER.id
+                                        && SurfaceData.floorDepth(tile.floorsArray()[off + i]) > 0;
                         if (water) Arrays.fill(flatCorners, colShade & 0xFF);
                         addFaces(
                                 batch,

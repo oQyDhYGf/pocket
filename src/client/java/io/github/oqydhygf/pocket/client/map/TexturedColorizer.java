@@ -72,6 +72,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     private static final class Scratch {
         final int[] states = new int[SurfaceData.COLUMNS];
         final int[] biomes = new int[SurfaceData.COLUMNS];
+        final boolean[] clear = new boolean[SurfaceData.COLUMNS];
         final int[] candidates = new int[(GROUND_RADIUS * 2 + 1) * (GROUND_RADIUS * 2 + 1)];
         final int[] counts = new int[candidates.length];
         final Columns columns = new Columns();
@@ -160,15 +161,20 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         s.tints.clear();
         int[] states = s.states;
         int[] biomes = s.biomes;
+        boolean[] clear = s.clear;
         int firstBiome = Integer.MIN_VALUE;
         boolean mixedBiomes = false;
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             int word = packed[i] == 0 ? 0 : blocks[blockOff + i];
             states[i] = SurfaceData.blockState(word);
+            boolean water = (packed[i] & 0xFF) >> 2 == MapColor.WATER.id;
             // Kelp, seagrass and bubble columns reaching the surface are drawn as the water
             // around them, as the game's own maps do.
-            if ((packed[i] & 0xFF) >> 2 == MapColor.WATER.id && !look.isFluid(states[i])) {
-                states[i] = WATER;
+            if (water && !look.isFluid(states[i])) states[i] = WATER;
+            // A clear surface (glass, a torch...) is drawn as the floor it shows.
+            clear[i] = !water && SurfaceData.isClear(states[i]);
+            if (clear[i]) {
+                states[i] = floors == null ? 0 : SurfaceData.floorState(floors[blockOff + i]);
             }
             biomes[i] = word == 0 ? -1 : SurfaceData.blockBiome(word);
             if (biomes[i] >= 0) {
@@ -181,7 +187,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             byte p = packed[i];
             int state = states[i];
-            out.shade[i] = gray(shade[i]);
+            out.shade[i] = gray(clear[i] ? floorShade[i] : shade[i]);
             out.ground[i] = 0;
             out.top[i] = 0;
             out.groundTint[i] = 0xFFFFFFFF;
@@ -203,6 +209,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             }
             out.ground[i] = ground;
             out.groundTint[i] = tintAt(s, ground, i, cx, cz, mixedBiomes);
+            if ((p & 0xFF) >> 2 != MapColor.WATER.id) continue;
             int floorWord = floors == null ? 0 : floors[blockOff + i];
             int depth = SurfaceData.floorDepth(floorWord);
             if (depth == 0) continue;

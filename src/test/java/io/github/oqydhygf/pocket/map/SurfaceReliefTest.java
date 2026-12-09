@@ -194,7 +194,7 @@ final class SurfaceReliefTest {
         assertEquals(12, SurfaceData.floorDepth(word));
         assertEquals(4321, SurfaceData.floorState(word));
         assertEquals(
-                SurfaceData.MAX_WATER_DEPTH, SurfaceData.floorDepth(SurfaceData.packFloor(999, 1)));
+                SurfaceData.MAX_FLOOR_DEPTH, SurfaceData.floorDepth(SurfaceData.packFloor(999, 1)));
         assertEquals(1, SurfaceData.floorDepth(SurfaceData.packFloor(0, 1)));
     }
 

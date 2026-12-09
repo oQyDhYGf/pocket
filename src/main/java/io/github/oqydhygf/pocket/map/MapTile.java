@@ -34,9 +34,10 @@ public final class MapTile {
     public static final int TILE_PIXELS = TILE_CHUNKS * SurfaceData.CHUNK_SIDE; // 512
 
     private static final int FILE_MAGIC = 0x554D4150; // "UMAP"
-    private static final int FILE_VERSION = 1;
+    // Bumped with SurfaceData.FORMAT too: tiles sampled the old way are dropped and fetched again.
+    private static final int FILE_VERSION = 2;
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
-    private static final int LOD_VERSION = 1;
+    private static final int LOD_VERSION = 2;
     private static final AtomicLong NEXT_ID = new AtomicLong();
     private static final int BASE_OVERHEAD_BYTES = 20_480; // fixed metadata arrays
 
@@ -674,8 +675,8 @@ public final class MapTile {
                 SurfaceData.readBlockLayer(in, tile.floors, off);
                 for (int c = 0; c < SurfaceData.COLUMNS; c++) {
                     int depth = depths[c];
-                    if (depth < 0 || depth > SurfaceData.MAX_WATER_DEPTH) {
-                        throw new IOException("Invalid water depth: " + depth);
+                    if (depth < 0 || depth > SurfaceData.MAX_FLOOR_DEPTH) {
+                        throw new IOException("Invalid floor depth: " + depth);
                     }
                     int state = SurfaceData.blockState(paletteWord(palette, tile.floors[off + c]));
                     tile.floors[off + c] = depth == 0 ? 0 : SurfaceData.packFloor(depth, state);

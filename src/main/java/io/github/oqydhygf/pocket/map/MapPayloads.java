@@ -37,7 +37,8 @@ public final class MapPayloads {
     private MapPayloads() {}
 
     private static Identifier channel(String name) {
-        return Pocket.id("v" + SyncPayloads.PROTOCOL + "/map_" + name);
+        // Surface data sampled differently would never hash alike: such versions share no channels.
+        return Pocket.id("v" + SyncPayloads.PROTOCOL + "/map" + SurfaceData.FORMAT + "_" + name);
     }
 
     /**
