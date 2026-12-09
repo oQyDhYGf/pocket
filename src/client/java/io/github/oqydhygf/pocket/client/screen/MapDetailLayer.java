@@ -502,7 +502,10 @@ final class MapDetailLayer {
         }
     }
 
-    /** Faces with their corners pulled inside their block. */
+    /**
+     * Faces with their corners pulled inside their block. Their UVs follow the corners, so the
+     * texture is cropped at the block's edge rather than squeezed into it.
+     */
     private static BlockAppearance.TopFace[] inside(BlockAppearance.TopFace[] faces) {
         BlockAppearance.TopFace[] out = faces;
         for (int f = 0; f < faces.length; f++) {
@@ -513,10 +516,25 @@ final class MapDetailLayer {
             }
             if (!outside) continue;
             if (out == faces) out = faces.clone();
+            // A model's quad seen from above is a parallelogram whose UVs vary linearly across it:
+            // from corner 0 along its edges to corners 1 and 3.
+            float e1x = c[4] - c[0], e1z = c[5] - c[1];
+            float e3x = c[12] - c[0], e3z = c[13] - c[1];
+            float det = e1x * e3z - e1z * e3x;
             float[] clamped = c.clone();
             for (int v = 0; v < 4; v++) {
-                clamped[v * 4] = Math.clamp(c[v * 4], 0.0f, 1.0f);
-                clamped[v * 4 + 1] = Math.clamp(c[v * 4 + 1], 0.0f, 1.0f);
+                float x = Math.clamp(c[v * 4], 0.0f, 1.0f);
+                float z = Math.clamp(c[v * 4 + 1], 0.0f, 1.0f);
+                clamped[v * 4] = x;
+                clamped[v * 4 + 1] = z;
+                // Seen edge-on, it shows no texture to keep in place.
+                if (Math.abs(det) < 1e-6f) continue;
+                float dx = x - c[0], dz = z - c[1];
+                float a = (dx * e3z - dz * e3x) / det;
+                float b = (e1x * dz - e1z * dx) / det;
+                for (int t = 2; t < 4; t++) {
+                    clamped[v * 4 + t] = c[t] + a * (c[4 + t] - c[t]) + b * (c[12 + t] - c[t]);
+                }
             }
             BlockAppearance.TopFace face = faces[f];
             out[f] =
