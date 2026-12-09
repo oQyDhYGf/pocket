@@ -114,8 +114,11 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         // The recorded floor when it is ground, not a plant (to guess the ground under plants).
         final int[] grounds = new int[SurfaceData.COLUMNS];
         final int[] groundDepths = new int[SurfaceData.COLUMNS];
-        // The average depth of the ground last found by floorNear, 0 when none was.
-        int nearDepth;
+        // Solid, non-decoration top blocks (to guess the ground under decorations), else 0.
+        final int[] solidTops = new int[SurfaceData.COLUMNS];
+        // Fluid top blocks (a lily pad out on a lake floats on water), else 0.
+        final int[] fluids = new int[SurfaceData.COLUMNS];
+        // The distinct values of the ring last searched by nearestRing, and how often each occurs.
         final int[] candidates = new int[(GROUND_RADIUS * 2 + 1) * (GROUND_RADIUS * 2 + 1)];
         final int[] counts = new int[candidates.length];
         final Columns columns = new Columns();
@@ -250,6 +253,13 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             // around them, with plants just under it.
             s.surfacePlants[i] = water && look.onGround(states[i]) ? states[i] : 0;
             if (water && !look.isFluid(states[i])) states[i] = WATER;
+            int state = states[i];
+            boolean fluid = look.isFluid(state);
+            s.fluids[i] = fluid ? state : 0;
+            s.solidTops[i] =
+                    state == 0 || look.topColor(state) == 0 || look.onGround(state) || fluid
+                            ? 0
+                            : state;
             int floor = floors == null ? 0 : SurfaceData.floorState(floors[blockOff + i]);
             s.grounds[i] = look.topColor(floor) == 0 || standsOver(floor) ? 0 : floor;
             s.groundDepths[i] =
@@ -293,7 +303,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                     // A plant, a fence... under glass or a pane: drawn over the ground around it.
                     out.floorTop[i] = under;
                     out.floorTopTint[i] = tintAt(s, under, i, cx, cz, mixedBiomes);
-                    under = floorNear(s, i, BlockAppearance.fallbackGround());
+                    under = mostCommonNear(s, s.grounds, i);
+                    if (under == 0) under = BlockAppearance.fallbackGround();
                 }
                 if (look.topColor(under) != 0) {
                     out.floor[i] = under;
@@ -310,7 +321,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 // The block it stands on, else a guess: what it must grow on, or what is near.
                 ground = out.floorTop[i] == 0 ? out.floor[i] : 0;
                 if (ground == 0) ground = look.requiredGround(state);
-                if (ground == 0) ground = groundNear(s, packed, i);
+                if (ground == 0) ground = mostCommonNear(s, s.solidTops, i);
+                if (ground == 0) ground = mostCommonNear(s, s.fluids, i);
                 if (ground == 0) ground = BlockAppearance.fallbackGround();
             } else if (!water && look.isGlass(state)) {
                 out.glassCover[i] = look.glassAlpha(state);
@@ -332,8 +344,10 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 out.floorTop[i] = plant;
                 out.floorTopTint[i] = tintAt(s, plant, i, cx, cz, mixedBiomes);
                 if (s.grounds[i] == 0) {
-                    floor = floorNear(s, i, SAND);
-                    seabedDepth = s.nearDepth;
+                    // The seabed around it, as deep as it lies there on average.
+                    floor = mostCommonNear(s, s.grounds, i);
+                    seabedDepth = averageNear(s, s.groundDepths, i);
+                    if (floor == 0) floor = SAND;
                 }
                 seabedDepth = Math.max(seabedDepth, seen + 1);
             }
@@ -375,90 +389,59 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     }
 
     /**
-     * The most common solid, non-decoration top block in the nearest ring around a column, else the
-     * nearest fluid (a lily pad out on a lake floats on water), else 0.
+     * The most common non-zero value of {@code values} in the nearest ring of columns around {@code
+     * column} that holds any (within {@link #GROUND_RADIUS}, in this chunk), else 0.
      */
-    private int groundNear(Scratch s, byte[] packed, int column) {
-        int lx = column & 15;
-        int lz = column >>> 4;
-        int fluid = 0;
-        for (int r = 1; r <= GROUND_RADIUS; r++) {
-            int n = 0;
-            for (int z = lz - r; z <= lz + r; z++) {
-                if (z < 0 || z > 15) continue;
-                for (int x = lx - r; x <= lx + r; x++) {
-                    if (x < 0 || x > 15) continue;
-                    if (Math.max(Math.abs(x - lx), Math.abs(z - lz)) != r) continue;
-                    int j = (z << 4) | x;
-                    int state = s.states[j];
-                    if (fluid == 0 && look.isFluid(state)) fluid = state;
-                    if (packed[j] == 0
-                            || state == 0
-                            || look.topColor(state) == 0
-                            || look.onGround(state)
-                            || look.isFluid(state)) {
-                        continue;
-                    }
-                    int k = 0;
-                    while (k < n && s.candidates[k] != state) k++;
-                    if (k == n) {
-                        s.candidates[n] = state;
-                        s.counts[n] = 0;
-                        n++;
-                    }
-                    s.counts[k]++;
-                }
-            }
-            if (n > 0) {
-                int best = 0;
-                for (int k = 1; k < n; k++) {
-                    if (s.counts[k] > s.counts[best]) best = k;
-                }
-                return s.candidates[best];
-            }
+    private static int mostCommonNear(Scratch s, int[] values, int column) {
+        int n = nearestRing(s, values, column);
+        if (n == 0) return 0;
+        int best = 0;
+        for (int k = 1; k < n; k++) {
+            if (s.counts[k] > s.counts[best]) best = k;
         }
-        return fluid;
+        return s.candidates[best];
+    }
+
+    /** Like {@link #mostCommonNear}, but the rounded average of the ring's non-zero values. */
+    private static int averageNear(Scratch s, int[] values, int column) {
+        int n = nearestRing(s, values, column);
+        long sum = 0;
+        int count = 0;
+        for (int k = 0; k < n; k++) {
+            sum += (long) s.candidates[k] * s.counts[k];
+            count += s.counts[k];
+        }
+        return count == 0 ? 0 : Math.round((float) sum / count);
     }
 
     /**
-     * The most common ground recorded under the nearest columns around one (the seabed around kelp,
-     * the floor around a flower under glass), else {@code fallback}; its average depth goes in
-     * {@code s.nearDepth} (0 when none was found).
+     * Gathers the distinct non-zero values of {@code values} in the nearest ring of columns around
+     * {@code column} that holds any into {@code s.candidates}, each counted in {@code s.counts},
+     * and returns how many there are (0 when none lie within {@link #GROUND_RADIUS}).
      */
-    private static int floorNear(Scratch s, int column, int fallback) {
+    private static int nearestRing(Scratch s, int[] values, int column) {
         int lx = column & 15;
         int lz = column >>> 4;
-        s.nearDepth = 0;
         for (int r = 1; r <= GROUND_RADIUS; r++) {
             int n = 0;
-            int depths = 0, found = 0;
             for (int z = Math.max(0, lz - r); z <= Math.min(15, lz + r); z++) {
                 for (int x = Math.max(0, lx - r); x <= Math.min(15, lx + r); x++) {
                     if (Math.max(Math.abs(x - lx), Math.abs(z - lz)) != r) continue;
-                    int seabed = s.grounds[(z << 4) | x];
-                    if (seabed == 0) continue;
-                    depths += s.groundDepths[(z << 4) | x];
-                    found++;
+                    int value = values[(z << 4) | x];
+                    if (value == 0) continue;
                     int k = 0;
-                    while (k < n && s.candidates[k] != seabed) k++;
+                    while (k < n && s.candidates[k] != value) k++;
                     if (k == n) {
-                        s.candidates[n] = seabed;
+                        s.candidates[n] = value;
                         s.counts[n] = 0;
                         n++;
                     }
                     s.counts[k]++;
                 }
             }
-            if (n > 0) {
-                int best = 0;
-                for (int k = 1; k < n; k++) {
-                    if (s.counts[k] > s.counts[best]) best = k;
-                }
-                s.nearDepth = Math.round((float) depths / found);
-                return s.candidates[best];
-            }
+            if (n > 0) return n;
         }
-        return fallback;
+        return 0;
     }
 
     private int tintAt(Scratch s, int state, int column, int cx, int cz, boolean mixedBiomes) {
