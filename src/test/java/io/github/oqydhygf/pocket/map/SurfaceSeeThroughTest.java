@@ -285,6 +285,10 @@ final class SurfaceSeeThroughTest {
         assertEquals(20, floor[inside]);
         assertTrue(SurfaceData.isGlassy(id(Blocks.ICE)));
         assertFalse(SurfaceData.isGlassy(id(Blocks.PACKED_ICE)));
+        assertTrue(SurfaceData.isGlassy(id(Blocks.GLASS)));
+        assertTrue(SurfaceData.isGlassy(id(Blocks.GLASS_PANE)));
+        assertTrue(SurfaceData.isGlassy(id(Blocks.STAINED_GLASS_PANE.pick(DyeColor.RED))));
+        assertFalse(SurfaceData.isGlassy(id(Blocks.IRON_BARS)));
     }
 
     @Test

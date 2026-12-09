@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReferenceArray;
-import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.color.block.BlockTintSource;
@@ -115,8 +114,8 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     private final float[] faceArea;
     // 2D: decorations, drawn over the ground under them (see GROUND_COVERAGE).
     private final boolean[] onGround;
-    // 2D: states whose top is drawn in the game's translucent layer (stained glass, ice...).
-    private final boolean[] translucent;
+    // 2D: glass-like states, whose floor shows through them (see isGlass).
+    private final boolean[] glass;
     // 2D glass: average color (opaque ARGB) and opacity (0 to 1) of the block's main texture.
     private final int[] glassColor;
     private final float[] glassAlpha;
@@ -163,7 +162,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         this.coverage = new float[stateCount];
         this.faceArea = new float[stateCount];
         this.onGround = new boolean[stateCount];
-        this.translucent = new boolean[stateCount];
+        this.glass = new boolean[stateCount];
         this.glassColor = new int[stateCount];
         this.glassAlpha = new float[stateCount];
         this.accent = new int[stateCount];
@@ -241,7 +240,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             coverage[id] = fluid != null ? 1.0f : coverage(faces, opacities);
             faceArea[id] = fluid != null ? 1.0f : area(faces);
             onGround[id] = fluid == null && coverage[id] < GROUND_COVERAGE && hasNoHitbox(state);
-            translucent[id] = fluid == null && translucentTop;
+            glass[id] = fluid == null && (translucentTop || SurfaceData.isGlassy(id));
             if (fluid == null && particle != null) {
                 // Glass (and panes, which use their glass block's texture) draws as that texture.
                 glassColor[id] = averages.computeIfAbsent(particle, BlockAppearance::averageColor);
@@ -261,7 +260,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             hash = hash * 31 + tintIndex;
             hash = hash * 31 + accent[id];
             hash = hash * 31 + Float.floatToIntBits(coverage[id]);
-            hash = hash * 31 + (onGround[id] ? 1 : 0) + (translucent[id] ? 2 : 0);
+            hash = hash * 31 + (onGround[id] ? 1 : 0) + (glass[id] ? 2 : 0);
             hash = hash * 31 + Float.floatToIntBits(faceArea[id]);
             hash = hash * 31 + glassColor[id];
             hash = hash * 31 + Float.floatToIntBits(glassAlpha[id]);
@@ -377,19 +376,12 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     }
 
     /**
-     * Whether a state is glass-like: drawn in the game's translucent layer (stained glass, ice,
-     * slime...) or tagged as glass or glass panes, so the 2D map shows its floor through it. Reads
-     * block tags, so it only knows tagged glass while a world is loaded.
+     * Whether a state is glass-like, so the 2D map shows its floor through it: {@link
+     * SurfaceData#isGlassy} (the rule the relief shading uses too), or anything else the game draws
+     * in its translucent layer (modded stained glass...).
      */
     public boolean isGlass(int stateId) {
-        if (stateId <= 0 || stateId >= stateCount || topColor[stateId] == 0 || fluid[stateId]) {
-            return false;
-        }
-        if (translucent[stateId]) return true;
-        BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
-        return state != null
-                && (state.is(ConventionalBlockTags.GLASS_BLOCKS)
-                        || state.is(ConventionalBlockTags.GLASS_PANES));
+        return stateId > 0 && stateId < stateCount && topColor[stateId] != 0 && glass[stateId];
     }
 
     /** Average color of a glass-like state's texture (its glass block's, for panes). */

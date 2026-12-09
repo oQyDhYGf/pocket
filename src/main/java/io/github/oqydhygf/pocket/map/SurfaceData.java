@@ -21,9 +21,11 @@ import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HalfTransparentBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.StainedGlassPaneBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -1365,8 +1367,10 @@ public final class SurfaceData {
     }
 
     /**
-     * Whether a block state is glass-like (glass, stained and tinted glass, ice, slime, honey), so
-     * the map's relief shades it as what lies under it.
+     * Whether a block state is glass-like (glass, stained and tinted glass, glass panes, ice, slime,
+     * honey, copper grates), so the map's relief shades it as what lies under it and the textured
+     * map shows its floor through it. Decided by block class alone, so it is the same on both sides
+     * of a connection and needs no loaded world.
      */
     public static boolean isGlassy(int stateId) {
         return (stateFlags(stateId) & GLASSY) != 0;
@@ -1401,7 +1405,12 @@ public final class SurfaceData {
                     f |= NO_HITBOX;
                     if (state.getFluidState().isEmpty()) f |= STANDS;
                 }
-                if (state.getBlock() instanceof HalfTransparentBlock) f |= GLASSY;
+                Block block = state.getBlock();
+                if (block instanceof HalfTransparentBlock
+                        || block instanceof StainedGlassPaneBlock
+                        || block == Blocks.GLASS_PANE) {
+                    f |= GLASSY;
+                }
                 if (isSlight(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO))) {
                     f |= SLIGHT;
                 }
