@@ -41,7 +41,7 @@ public final class MapTile {
     private static final int FILE_VERSION_1 = 1;
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
     // Zoomed-out images are redrawn when their data is sampled or drawn differently.
-    private static final int LOD_VERSION = (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
+    static final int LOD_VERSION = (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
     private static final AtomicLong NEXT_ID = new AtomicLong();
     private static final int BASE_OVERHEAD_BYTES = 20_480; // fixed metadata arrays
 
@@ -761,10 +761,10 @@ public final class MapTile {
                 });
     }
 
-    /** Thrown when a LOD tile was drawn with a different palette than the current one. */
+    /** Thrown when a LOD tile was drawn with another palette, or by another version. */
     public static final class StaleLodException extends IOException {
         StaleLodException() {
-            super("LOD tile was drawn with another palette");
+            super("LOD tile was drawn with another palette or version");
         }
     }
 
@@ -778,7 +778,7 @@ public final class MapTile {
     /**
      * Reads a compressed 512×512 ARGB {@code .ulod} tile from disk.
      *
-     * @throws StaleLodException if it was drawn with another palette
+     * @throws StaleLodException if it was drawn with another palette or by another version
      */
     public static int[] readLodFile(
             Path path, int expectedLevel, int expectedTx, int expectedTz, int colorSignature)
@@ -790,13 +790,15 @@ public final class MapTile {
             int tx = in.readInt();
             int tz = in.readInt();
             if (magic != LOD_MAGIC
-                    || ver != LOD_VERSION
                     || level != expectedLevel
                     || tx != expectedTx
                     || tz != expectedTz) {
                 throw new IOException("Invalid LOD tile header");
             }
-            if (in.readInt() != colorSignature) throw new StaleLodException();
+            // Drawn by another version: redrawn like one drawn with another palette.
+            if (ver != LOD_VERSION || in.readInt() != colorSignature) {
+                throw new StaleLodException();
+            }
             int[] argb = new int[TILE_PIXELS * TILE_PIXELS];
             byte[] rowBuf = new byte[TILE_PIXELS * 4];
             for (int y = 0; y < TILE_PIXELS; y++) {

@@ -351,7 +351,7 @@ final class MapTileStoreRecoveryTest {
                     store.worldDirectory()
                             .resolve(MapTileStore.dimensionFolderName(DIM))
                             .resolve("lod-palette.txt");
-            assertEquals("1234", Files.readString(marker).trim());
+            assertEquals(MapTileStore.lodMarker(0x1234), Files.readString(marker).trim());
         }
     }
 
@@ -381,6 +381,33 @@ final class MapTileStoreRecoveryTest {
             assertEquals(0, SurfaceData.floorLight(floor));
         }
         assertEquals(List.of(), backups(file));
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    void lodsDrawnByPocket100AreRedrawnOnOpen() throws Exception {
+        Path lod1;
+        Path marker;
+        try (MapTileStore store = open("legacy-lod")) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            store.flush();
+            lod1 = store.lodPath(DIM, 1, 0, 0);
+            marker =
+                    store.worldDirectory()
+                            .resolve(MapTileStore.dimensionFolderName(DIM))
+                            .resolve("lod-palette.txt");
+        }
+        // As 1.0.0 left them: version 1 images, and a marker naming the palette alone.
+        setVersion(lod1, 1);
+        Files.writeString(marker, Integer.toHexString(SurfaceData.MAP_COLORS.signature()));
+        assertThrows(MapTile.StaleLodException.class, () -> MapTile.readLodFile(lod1, 1, 0, 0));
+        try (MapTileStore store = open("legacy-lod")) {
+            store.flush();
+        }
+        assertEquals(unlit(MapColor.GRASS), MapTile.readLodFile(lod1, 1, 0, 0)[0]);
+        assertEquals(
+                MapTileStore.lodMarker(SurfaceData.MAP_COLORS.signature()),
+                Files.readString(marker).trim());
         assertEquals(List.of(), warnings);
     }
 

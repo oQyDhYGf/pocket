@@ -212,7 +212,8 @@ public final class MapTileStore implements AutoCloseable {
                                 .factory());
         loadDimensionIndex();
         pendingWriteFutures.add(writer.submit(this::deleteStaleTempFiles));
-        // LODs drawn with another palette (or none recorded yet) are rebuilt in the background.
+        // LODs drawn with another palette or by another version (or none recorded yet) are
+        // rebuilt in the background.
         for (String dimension : dimensions) {
             if (!lodPaletteMatches(dimension)) startFullLodRebuild(dimension);
         }
@@ -242,11 +243,16 @@ public final class MapTileStore implements AutoCloseable {
         for (String dimension : List.copyOf(dimensions)) startFullLodRebuild(dimension);
     }
 
+    /** What a dimension's marker holds once its LODs are drawn with this palette and version. */
+    static String lodMarker(int signature) {
+        return Integer.toHexString(signature) + " v" + Integer.toHexString(MapTile.LOD_VERSION);
+    }
+
     private boolean lodPaletteMatches(String dimension) {
         Path marker = worldDir.resolve(dimensionFolderName(dimension)).resolve(LOD_SIGNATURE_FILE);
         try {
             return Files.isRegularFile(marker)
-                    && Integer.toHexString(lodSignature)
+                    && lodMarker(lodSignature)
                             .equals(Files.readString(marker, StandardCharsets.UTF_8).trim());
         } catch (IOException exception) {
             return false;
@@ -352,7 +358,7 @@ public final class MapTileStore implements AutoCloseable {
             Files.createDirectories(folder);
             Files.writeString(
                     folder.resolve(LOD_SIGNATURE_FILE),
-                    Integer.toHexString(signature),
+                    lodMarker(signature),
                     StandardCharsets.UTF_8);
         } catch (IOException | RuntimeException exception) {
             warning.accept("Could not rebuild map LODs: " + exception.getMessage());
