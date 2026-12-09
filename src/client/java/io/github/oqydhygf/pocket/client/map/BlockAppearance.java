@@ -7,6 +7,7 @@ import io.github.oqydhygf.pocket.map.SurfaceData;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,8 +75,10 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     public static final int VARIANTS = 16;
 
     /**
-     * Blocks whose top faces cover less of the block than this (flowers, torches, fences...) are
-     * drawn over the ground around them instead of on their own.
+     * Blocks whose top faces cover less of the block than this (flowers, torches, fences...), or
+     * whose faces' opaque pixels do when they have no hitbox (a bed of petals), are drawn over the
+     * ground around them instead of on their own. Leaves keep their hitbox rule: their holes are
+     * not ground showing through.
      */
     private static final float GROUND_COVERAGE = 0.7f;
 
@@ -105,8 +108,11 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     private final int[] topColor;
     private final @Nullable TextureAtlasSprite[] topSprite;
     private final byte[] topTintIndex;
-    // 2D: how much of the block's top area its up faces cover (fluids and full blocks: 1).
+    // 2D: how much of the block's top area the opaque pixels of its up faces cover (fluids and
+    // full opaque blocks: 1).
     private final float[] coverage;
+    // 2D: states drawn over the ground around them (see GROUND_COVERAGE).
+    private final boolean[] onGround;
     // 2D decorations: the color drawn over the ground (flower petals, or the texture average).
     private final int[] accent;
     private final boolean[] petals;
@@ -147,6 +153,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         this.topSprite = new TextureAtlasSprite[stateCount];
         this.topTintIndex = new byte[stateCount];
         this.coverage = new float[stateCount];
+        this.onGround = new boolean[stateCount];
         this.accent = new int[stateCount];
         this.petals = new boolean[stateCount];
         this.fluid = new boolean[stateCount];
@@ -162,6 +169,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         build3D();
         Map<TextureAtlasSprite, Integer> averages = new IdentityHashMap<>();
         Map<TextureAtlasSprite, Integer> petalColors = new IdentityHashMap<>();
+        Map<OpacityKey, Float> opacities = new HashMap<>();
         RandomSource random = RandomSource.create();
         List<BlockStateModelPart> parts = new ArrayList<>();
         int hash = 0x54455832; // "TEX2"
@@ -207,10 +215,13 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             }
             topTintIndex[id] = (byte) Math.max(-1, Math.min(127, tintIndex));
             topColor[id] = averages.computeIfAbsent(sprite, BlockAppearance::averageColor);
-            coverage[id] =
-                    fluid != null
-                            ? 1.0f
-                            : coverage(buildTopFaces(state, MODEL_SEED, random, parts));
+            TopFace[] faces =
+                    fluid != null ? NO_FACES : buildTopFaces(state, MODEL_SEED, random, parts);
+            coverage[id] = fluid != null ? 1.0f : coverage(faces, opacities);
+            onGround[id] =
+                    fluid == null
+                            && (area(faces) < GROUND_COVERAGE
+                                    || (coverage[id] < GROUND_COVERAGE && hasNoHitbox(state)));
             accent[id] = topColor[id];
             if (coverage[id] == 0.0f && tintIndex < 0) {
                 // A cross-shaped plant: flowers show their petal color, other plants their
@@ -225,6 +236,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             hash = hash * 31 + tintIndex;
             hash = hash * 31 + accent[id];
             hash = hash * 31 + Float.floatToIntBits(coverage[id]);
+            hash = hash * 31 + (onGround[id] ? 1 : 0);
         }
         TextureAtlasSprite snow = spriteOrNull(minecraft, "block/snow");
         this.plainUv =
@@ -328,14 +340,19 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     }
 
     /**
-     * Whether a state only partly covers its block from above (plants, torches, fences, doors...),
+     * Whether a state only partly hides its block from above (plants, petals, torches, fences...),
      * so the 2D map draws the ground around it underneath.
      */
     public boolean onGround(int stateId) {
-        return stateId > 0
-                && stateId < stateCount
-                && topColor[stateId] != 0
-                && coverage[stateId] < GROUND_COVERAGE;
+        return stateId > 0 && stateId < stateCount && topColor[stateId] != 0 && onGround[stateId];
+    }
+
+    private static boolean hasNoHitbox(BlockState state) {
+        try {
+            return state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+        } catch (RuntimeException exception) {
+            return false;
+        }
     }
 
     /** Whether a state is drawn as a fluid surface. */
@@ -383,9 +400,10 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
 
     /**
      * An up-facing face seen from straight above: four corners as (x, z, u, v), x and z in block
-     * units, wound for the GUI's front faces.
+     * units, wound for the GUI's front faces, and the sprite its UVs point into.
      */
-    public record TopFace(float[] corners, int tintIndex, float height) {}
+    public record TopFace(
+            float[] corners, int tintIndex, float height, @Nullable TextureAtlasSprite sprite) {}
 
     private static final TopFace[] NO_FACES = new TopFace[0];
 
@@ -533,7 +551,11 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             corners[v * 4 + 3] = UVPair.unpackV(uv);
             height = Math.max(height, p.y());
         }
-        return new TopFace(wind(corners), quad.materialInfo().tintIndex(), height);
+        return new TopFace(
+                wind(corners),
+                quad.materialInfo().tintIndex(),
+                height,
+                quad.materialInfo().sprite());
     }
 
     private static TopFace square(
@@ -549,7 +571,8 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         return new TopFace(
                 new float[] {x0, z0, u0, v0, x0, z1, u0, v1, x1, z1, u1, v1, x1, z0, u1, v0},
                 tintIndex,
-                height);
+                height,
+                sprite);
     }
 
     private static double signedArea2(float[] c) {
@@ -573,10 +596,70 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     }
 
     /** Area of the block's top covered by the faces, 0 to 1. */
-    private static float coverage(TopFace[] faces) {
+    private static float area(TopFace[] faces) {
         double sum = 0;
         for (TopFace face : faces) sum += Math.abs(signedArea2(face.corners())) * 0.5;
         return (float) Math.min(1.0, sum);
+    }
+
+    /**
+     * Area of the block's top covered by the faces' opaque pixels, 0 to 1: a bed of petals covers
+     * the whole block with faces, but only the petals in their texture hide the ground. Reads the
+     * sprites, so only while building (render thread).
+     */
+    private static float coverage(TopFace[] faces, Map<OpacityKey, Float> opacities) {
+        double sum = 0;
+        for (TopFace face : faces) {
+            sum += Math.abs(signedArea2(face.corners())) * 0.5 * opacity(face, opacities);
+        }
+        return (float) Math.min(1.0, sum);
+    }
+
+    /** A sprite's pixel rectangle {@code [x0, x1) × [y0, y1)}. */
+    private record OpacityKey(TextureAtlasSprite sprite, int x0, int y0, int x1, int y1) {}
+
+    /** Share of the pixels a face's UVs cover in its sprite that are not fully transparent. */
+    private static float opacity(TopFace face, Map<OpacityKey, Float> opacities) {
+        TextureAtlasSprite sprite = face.sprite();
+        if (sprite == null) return 1.0f;
+        float du = sprite.getU1() - sprite.getU0();
+        float dv = sprite.getV1() - sprite.getV0();
+        if (du <= 0 || dv <= 0) return 1.0f;
+        float[] c = face.corners();
+        float minU = Float.MAX_VALUE, maxU = -Float.MAX_VALUE;
+        float minV = Float.MAX_VALUE, maxV = -Float.MAX_VALUE;
+        for (int v = 0; v < 4; v++) {
+            minU = Math.min(minU, c[v * 4 + 2]);
+            maxU = Math.max(maxU, c[v * 4 + 2]);
+            minV = Math.min(minV, c[v * 4 + 3]);
+            maxV = Math.max(maxV, c[v * 4 + 3]);
+        }
+        int w = sprite.contents().width();
+        int h = sprite.contents().height();
+        int x0 = Math.clamp((int) Math.floor((minU - sprite.getU0()) / du * w + 1e-3), 0, w - 1);
+        int x1 = Math.clamp((int) Math.ceil((maxU - sprite.getU0()) / du * w - 1e-3), x0 + 1, w);
+        int y0 = Math.clamp((int) Math.floor((minV - sprite.getV0()) / dv * h + 1e-3), 0, h - 1);
+        int y1 = Math.clamp((int) Math.ceil((maxV - sprite.getV0()) / dv * h - 1e-3), y0 + 1, h);
+        return opacities.computeIfAbsent(
+                new OpacityKey(sprite, x0, y0, x1, y1), BlockAppearance::opaqueShare);
+    }
+
+    private static float opaqueShare(OpacityKey key) {
+        try {
+            NativeImage image =
+                    ((SpriteContentsAccessor) (Object) key.sprite().contents())
+                            .pocket$originalImage();
+            int opaque = 0, count = 0;
+            for (int y = key.y0(); y < Math.min(key.y1(), image.getHeight()); y++) {
+                for (int x = key.x0(); x < Math.min(key.x1(), image.getWidth()); x++) {
+                    count++;
+                    if (image.getPixel(x, y) >>> 24 != 0) opaque++;
+                }
+            }
+            return count == 0 ? 1.0f : (float) opaque / count;
+        } catch (RuntimeException exception) {
+            return 1.0f;
+        }
     }
 
     private static @Nullable TextureAtlasSprite spriteOrNull(Minecraft minecraft, String path) {
