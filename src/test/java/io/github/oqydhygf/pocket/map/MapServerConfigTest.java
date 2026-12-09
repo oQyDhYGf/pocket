@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -149,6 +150,48 @@ final class MapServerConfigTest {
         assertEquals(1, fixed.max3DAreaChunks);
         assertNull(watcher.poll(), "applied file is not re-read");
         assertEquals(1, warnings.size());
+    }
+
+    @Test
+    void everySettingIsListedOnceAndSaved() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        new MapServerConfig().save(file, msg -> fail(msg));
+        Set<String> saved =
+                com.google.gson.JsonParser.parseString(Files.readString(file))
+                        .getAsJsonObject()
+                        .keySet();
+        List<String> keys = MapServerConfig.OPTIONS.stream().map(o -> o.key()).toList();
+        assertEquals(Set.copyOf(keys).size(), keys.size(), "no key is listed twice");
+        assertEquals(saved, Set.copyOf(keys), "the file holds exactly the listed settings");
+        for (String key : keys) assertNotNull(MapServerConfig.option(key), key);
+        assertNull(MapServerConfig.option("alow3DView"));
+    }
+
+    @Test
+    void settingsChangedInGameAreSavedAndNotReadBack() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, msg -> fail(msg));
+        MapServerConfig cfg = watcher.loadInitial();
+        ((MapServerConfig.Amount) MapServerConfig.option("max3DAreaChunks")).set().accept(cfg, 64);
+        ((MapServerConfig.Toggle) MapServerConfig.option("allow3DView")).set().accept(cfg, false);
+        assertNull(watcher.save(cfg));
+        assertNull(watcher.poll(), "its own save is no edit to apply again");
+        MapServerConfig reloaded = MapServerConfig.load(file, msg -> fail(msg));
+        assertEquals(64, reloaded.max3DAreaChunks);
+        assertFalse(reloaded.allow3DView);
+    }
+
+    @Test
+    void brokenFileIsNotOverwrittenInGame() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        String broken = "{\"allowMapFill\": tru";
+        Files.writeString(file, broken);
+        List<String> warnings = new ArrayList<>();
+        MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, warnings::add);
+        MapServerConfig cfg = watcher.loadInitial();
+        cfg.allowMapFill = true;
+        assertNotNull(watcher.save(cfg), "the edits in the broken file are kept");
+        assertEquals(broken, Files.readString(file));
     }
 
     @Test

@@ -32,6 +32,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongPredicate;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -69,6 +70,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.storage.IOWorker;
 import net.minecraft.world.level.chunk.storage.SimpleRegionStorage;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Server half of the world map: answers 2D surface and 3D voxel requests without ever loading,
@@ -428,6 +430,7 @@ public final class MapServerService {
 
     public static void register() {
         MapPayloads.register();
+        MapServerCommand.register();
         ServerLifecycleEvents.SERVER_STARTING.register(MapServerService::onServerStarting);
         ServerLifecycleEvents.SERVER_STOPPED.register(MapServerService::onServerStopped);
         ServerPlayConnectionEvents.DISCONNECT.register(
@@ -499,6 +502,22 @@ public final class MapServerService {
 
     public static MapServerConfig config() {
         return config;
+    }
+
+    /**
+     * Changes the config in game ({@link MapServerCommand}): saves it to the file, then applies it.
+     *
+     * @return why it was not changed, or null once it is
+     */
+    static @Nullable String changeConfig(MinecraftServer server, Consumer<MapServerConfig> edit) {
+        MapServerConfig.Watcher watcher = configWatcher;
+        if (watcher == null) return "the world map service is not running";
+        MapServerConfig next = config.copy();
+        edit.accept(next);
+        String problem = watcher.save(next);
+        if (problem != null) return problem;
+        applyConfig(server, next);
+        return null;
     }
 
     /** Applies an updated config at runtime and notifies connected players (also used by tests). */

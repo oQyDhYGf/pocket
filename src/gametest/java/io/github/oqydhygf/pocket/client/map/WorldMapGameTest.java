@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.client.map;
 
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
 
+import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
 import io.github.oqydhygf.pocket.client.gametest.TestProbe;
@@ -827,6 +828,20 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     },
                     100);
 
+            // 4. /pocketserver changes a setting in game: it applies at once and is saved.
+            game.getServer().runCommand("pocketserver max3DAreaChunks 64");
+            context.waitFor(
+                    client -> {
+                        var caps = PocketClient.map().serverCapabilities();
+                        return caps != null && caps.max3DAreaChunks() == 64;
+                    },
+                    100);
+            check(
+                    MapServerConfig.load(Pocket.configDir().resolve("server.json"), message -> {})
+                                    .max3DAreaChunks
+                            == 64,
+                    "/pocketserver must save what it changes");
+            game.getServer().runCommand("pocketserver max3DAreaChunks " + original.max3DAreaChunks);
         } finally {
             game.getServer()
                     .runOnServer(

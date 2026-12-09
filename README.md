@@ -56,6 +56,7 @@ Keybinds can be changed under **Controls → Pocket**.
 | Block scans | `/pocket scan <blocks\|preset> [x1 y1 z1 x2 y2 z2]` |
 | Add waypoint | `/pocket waypoint add [x y z] [name]` |
 | Nether portal preview | `/pocket portal [clear]` |
+| Server map settings | `/pocketserver [key] [value]` (admins, on a server with Pocket) |
 | Encyclopedias | `/pocket blocks`, `/pocket entities` |
 
 ## Optional Server Install
@@ -76,6 +77,8 @@ On first start, the server creates `config/pocket/server.json`, and edits apply 
 | `max3DAreaChunks` | `256` | Largest area, in chunks, the 3D view may show at once (1–1024). |
 | `mapFillChunksPerSecond` | `64` | Per-player rate for map chunks, shared with map sync (which only gets what the map view leaves); checking an unchanged chunk costs ⅛, reading a region's header for a sync costs 1 (1–2048). |
 | `view3DChunksPerSecond` | `16` | Per-player rate for 3D chunks (1–512). |
+
+Admins (and the host of a singleplayer or LAN world) can also change them in game or from the server console with `/pocketserver`: on its own it lists every setting, `/pocketserver <key>` explains one, and `/pocketserver <key> <value>` changes it, saved to the file and applied at once. While the file cannot be read, the command leaves it alone so the edits in it are not lost.
 
 ## Development
 

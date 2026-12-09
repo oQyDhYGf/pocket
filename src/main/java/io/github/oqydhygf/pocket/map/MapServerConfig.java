@@ -17,7 +17,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.ObjIntConsumer;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Server-side configuration for world map features, saved in {@code config/pocket/server.json}.
@@ -39,20 +44,107 @@ import java.util.function.Consumer;
  * <p>A file that cannot be parsed, or holds a value of the wrong type, never falls back to the
  * defaults: at startup every map feature is disabled, and on a live reload the current settings are
  * kept, until the file is fixed.
+ *
+ * <p>Every setting is listed in {@link #OPTIONS}, which the file and the {@code /pocketserver}
+ * command both read and change it through.
  */
 public final class MapServerConfig implements Cloneable {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Set<String> KEYS =
-            Set.of(
-                    "allowMapFill",
-                    "mapFillOperatorsOnly",
-                    "allowMapSync",
-                    "mapSyncOperatorsOnly",
-                    "allow3DView",
-                    "view3DOperatorsOnly",
-                    "max3DAreaChunks",
-                    "mapFillChunksPerSecond",
-                    "view3DChunksPerSecond");
+
+    /** A setting of the file: its key and what it does. */
+    public sealed interface Option permits Toggle, Amount {
+        String key();
+
+        String meaning();
+
+        /** Its value in {@code cfg}, as the file writes it. */
+        String value(MapServerConfig cfg);
+    }
+
+    /** A setting that is on or off. */
+    public record Toggle(
+            String key,
+            String meaning,
+            Predicate<MapServerConfig> get,
+            BiConsumer<MapServerConfig, Boolean> set)
+            implements Option {
+        @Override
+        public String value(MapServerConfig cfg) {
+            return Boolean.toString(get.test(cfg));
+        }
+    }
+
+    /** A whole number, kept between {@code min} and {@code max}. */
+    public record Amount(
+            String key,
+            String meaning,
+            int min,
+            int max,
+            ToIntFunction<MapServerConfig> get,
+            ObjIntConsumer<MapServerConfig> set)
+            implements Option {
+        @Override
+        public String value(MapServerConfig cfg) {
+            return Integer.toString(get.applyAsInt(cfg));
+        }
+    }
+
+    /** Every setting, in the order the file lists them. */
+    public static final List<Option> OPTIONS =
+            List.of(
+                    new Toggle(
+                            "allowMapFill",
+                            "Send map chunks a player has not explored, and updates of explored"
+                                    + " ones. Reveals unexplored terrain.",
+                            cfg -> cfg.allowMapFill,
+                            (cfg, on) -> cfg.allowMapFill = on),
+                    new Toggle(
+                            "mapFillOperatorsOnly",
+                            "Only operators may fill the map.",
+                            cfg -> cfg.mapFillOperatorsOnly,
+                            (cfg, on) -> cfg.mapFillOperatorsOnly = on),
+                    new Toggle(
+                            "allowMapSync",
+                            "Let players who may fill the map sync a whole dimension at once.",
+                            cfg -> cfg.allowMapSync,
+                            (cfg, on) -> cfg.allowMapSync = on),
+                    new Toggle(
+                            "mapSyncOperatorsOnly",
+                            "Only operators may sync the map.",
+                            cfg -> cfg.mapSyncOperatorsOnly,
+                            (cfg, on) -> cfg.mapSyncOperatorsOnly = on),
+                    new Toggle(
+                            "allow3DView",
+                            "Stream blocks for the 3D view, underground included (works like"
+                                    + " x-ray).",
+                            cfg -> cfg.allow3DView,
+                            (cfg, on) -> cfg.allow3DView = on),
+                    new Toggle(
+                            "view3DOperatorsOnly",
+                            "Only operators may use the 3D view.",
+                            cfg -> cfg.view3DOperatorsOnly,
+                            (cfg, on) -> cfg.view3DOperatorsOnly = on),
+                    new Amount(
+                            "max3DAreaChunks",
+                            "Largest area, in chunks, the 3D view may show at once.",
+                            1,
+                            1024,
+                            cfg -> cfg.max3DAreaChunks,
+                            (cfg, n) -> cfg.max3DAreaChunks = n),
+                    new Amount(
+                            "mapFillChunksPerSecond",
+                            "Map chunks per second each player may get, shared with map sync.",
+                            1,
+                            2048,
+                            cfg -> cfg.mapFillChunksPerSecond,
+                            (cfg, n) -> cfg.mapFillChunksPerSecond = n),
+                    new Amount(
+                            "view3DChunksPerSecond",
+                            "3D chunks per second each player may get.",
+                            1,
+                            512,
+                            cfg -> cfg.view3DChunksPerSecond,
+                            (cfg, n) -> cfg.view3DChunksPerSecond = n));
 
     public boolean allowMapFill = true;
     public boolean mapFillOperatorsOnly = true;
@@ -79,9 +171,20 @@ public final class MapServerConfig implements Cloneable {
     }
 
     public void clamp() {
-        max3DAreaChunks = Math.clamp(max3DAreaChunks, 1, 1024);
-        mapFillChunksPerSecond = Math.clamp(mapFillChunksPerSecond, 1, 2048);
-        view3DChunksPerSecond = Math.clamp(view3DChunksPerSecond, 1, 512);
+        for (Option option : OPTIONS) {
+            if (option instanceof Amount amount) {
+                amount.set.accept(
+                        this, Math.clamp(amount.get.applyAsInt(this), amount.min, amount.max));
+            }
+        }
+    }
+
+    /** The setting with this key, or null when there is none. */
+    public static @Nullable Option option(String key) {
+        for (Option option : OPTIONS) {
+            if (option.key().equals(key)) return option;
+        }
+        return null;
     }
 
     /** Defaults with every map feature switched off, used when the config file is broken. */
@@ -109,20 +212,18 @@ public final class MapServerConfig implements Cloneable {
             if (!root.isJsonObject()) throw new IllegalArgumentException("expected a JSON object");
             JsonObject obj = root.getAsJsonObject();
             MapServerConfig cfg = new MapServerConfig();
-            cfg.allowMapFill = bool(obj, "allowMapFill", cfg.allowMapFill);
-            cfg.mapFillOperatorsOnly = bool(obj, "mapFillOperatorsOnly", cfg.mapFillOperatorsOnly);
-            cfg.allowMapSync = bool(obj, "allowMapSync", cfg.allowMapSync);
-            cfg.mapSyncOperatorsOnly = bool(obj, "mapSyncOperatorsOnly", cfg.mapSyncOperatorsOnly);
-            cfg.allow3DView = bool(obj, "allow3DView", cfg.allow3DView);
-            cfg.view3DOperatorsOnly = bool(obj, "view3DOperatorsOnly", cfg.view3DOperatorsOnly);
-            cfg.max3DAreaChunks = integer(obj, "max3DAreaChunks", cfg.max3DAreaChunks);
-            cfg.mapFillChunksPerSecond =
-                    integer(obj, "mapFillChunksPerSecond", cfg.mapFillChunksPerSecond);
-            cfg.view3DChunksPerSecond =
-                    integer(obj, "view3DChunksPerSecond", cfg.view3DChunksPerSecond);
+            for (Option option : OPTIONS) {
+                switch (option) {
+                    case Toggle toggle ->
+                            toggle.set.accept(cfg, bool(obj, toggle.key, toggle.get.test(cfg)));
+                    case Amount amount ->
+                            amount.set.accept(
+                                    cfg, integer(obj, amount.key, amount.get.applyAsInt(cfg)));
+                }
+            }
             cfg.clamp();
             Set<String> unknown = new TreeSet<>(obj.keySet());
-            unknown.removeAll(KEYS);
+            for (Option option : OPTIONS) unknown.remove(option.key());
             if (!unknown.isEmpty()) {
                 warning.accept(
                         "Ignoring unknown keys in server map config " + path + ": " + unknown);
@@ -136,15 +237,18 @@ public final class MapServerConfig implements Cloneable {
     }
 
     public void save(Path path, Consumer<String> warning) {
-        clamp();
         try {
-            byte[] text =
-                    (GSON.toJson(this) + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
-            AtomicFiles.write(path, out -> out.write(text));
+            write(path);
         } catch (IOException exception) {
             warning.accept(
                     "Could not save server map config " + path + ": " + exception.getMessage());
         }
+    }
+
+    private void write(Path path) throws IOException {
+        clamp();
+        byte[] text = (GSON.toJson(this) + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
+        AtomicFiles.write(path, out -> out.write(text));
     }
 
     private static boolean bool(JsonObject obj, String key, boolean fallback) {
@@ -197,6 +301,23 @@ public final class MapServerConfig implements Cloneable {
             MapServerConfig cfg =
                     read(mtime(path), "all world map features stay disabled until it is fixed");
             return cfg != null ? cfg : disabled();
+        }
+
+        /**
+         * Saves settings changed in game, so a later poll does not read them back as an edit. While
+         * the file cannot be read, nothing is saved, so the edits in it are not lost.
+         *
+         * @return why nothing was saved, or null once it is
+         */
+        synchronized @Nullable String save(MapServerConfig cfg) {
+            if (lastFailure != null) return lastFailure;
+            try {
+                cfg.write(path);
+            } catch (IOException exception) {
+                return "Could not save server map config " + path + ": " + exception.getMessage();
+            }
+            appliedMtime = mtime(path);
+            return null;
         }
 
         /** Returns the new config when the file changed and reads cleanly, else {@code null}. */
