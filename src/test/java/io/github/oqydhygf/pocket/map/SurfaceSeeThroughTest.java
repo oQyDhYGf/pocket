@@ -268,6 +268,26 @@ final class SurfaceSeeThroughTest {
     }
 
     @Test
+    void glassShadesAsWhatLiesUnderIt() {
+        // Stained glass two blocks over sand: no relief of its own.
+        short[] heights = new short[SurfaceData.COLUMNS];
+        Arrays.fill(heights, (short) 20);
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        int[] floors = new int[SurfaceData.COLUMNS];
+        heights[0] = 22;
+        blocks[0] = SurfaceData.packBlock(id(Blocks.STAINED_GLASS.pick(DyeColor.RED)), -1);
+        floors[0] = SurfaceData.packFloor(2, id(Blocks.SAND));
+        short[] surface = new short[SurfaceData.WINDOW_CELLS];
+        short[] floor = new short[SurfaceData.WINDOW_CELLS];
+        SurfaceData.copyIntoWindows(heights, 0, blocks, floors, 0, 0, 0, surface, floor);
+        int inside = SurfaceData.WINDOW + 1;
+        assertEquals(20, surface[inside]);
+        assertEquals(20, floor[inside]);
+        assertTrue(SurfaceData.isGlassy(id(Blocks.ICE)));
+        assertFalse(SurfaceData.isGlassy(id(Blocks.PACKED_ICE)));
+    }
+
+    @Test
     void floorHeightsCountFromTheSurfaceBlock() {
         // A torch stands on its ground (shaded at 64), and its floor lies one block under it.
         short[] heights = new short[SurfaceData.COLUMNS];

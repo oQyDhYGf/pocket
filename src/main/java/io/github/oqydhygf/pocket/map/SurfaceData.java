@@ -21,6 +21,7 @@ import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.HalfTransparentBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
@@ -1194,29 +1195,30 @@ public final class SurfaceData {
                     continue;
                 }
                 int depth = floors == null ? 0 : floorDepth(floors[blockOff + i]);
-                // A plant, a torch, a fence... is shaded at the height of the ground it stands on.
-                int ground =
-                        blocks != null && shadesAsGround(blockState(blocks[blockOff + i]))
-                                ? depth > 0 ? h - depth : h - 1
-                                : h;
-                surface[row + lx] = (short) ground;
+                int state = blocks == null ? 0 : blockState(blocks[blockOff + i]);
                 // A floor's depth counts from the surface block itself, not the ground it stands
                 // on. A plant under water (kelp, seagrass) stands somewhere above its unseen
                 // seabed, so it shades as level with the seabed around it; a floor that stands on
                 // the block under it (a sea pickle, coral, a fence) shades as that block.
                 int floorState = depth == 0 ? 0 : floorState(floors[blockOff + i]);
+                int floorHeight =
+                        depth == 0 || isWaterPlant(floorState)
+                                ? NO_HEIGHT
+                                : shadesAsGround(floorState)
+                                                || (stateFlags(floorState) & NO_HITBOX) != 0
+                                        ? h - depth - 1
+                                        : h - depth;
+                // A plant, a torch, a fence... is shaded at the height of the ground it stands on,
+                // and glass (ice, slime...) as what lies under it: see-through, it casts no relief.
+                int ground =
+                        shadesAsGround(state)
+                                ? depth > 0 ? h - depth : h - 1
+                                : isGlassy(state) && floorHeight != NO_HEIGHT ? floorHeight : h;
+                surface[row + lx] = (short) ground;
                 floor[row + lx] =
                         depth == 0
                                 ? (short) ground
-                                : isWaterPlant(floorState)
-                                        ? NO_HEIGHT
-                                        : (short)
-                                                (shadesAsGround(floorState)
-                                                                || (stateFlags(floorState)
-                                                                                & NO_HITBOX)
-                                                                        != 0
-                                                        ? h - depth - 1
-                                                        : h - depth);
+                                : isWaterPlant(floorState) ? NO_HEIGHT : (short) floorHeight;
             }
         }
     }
@@ -1318,7 +1320,8 @@ public final class SurfaceData {
             STANDS = 8,
             SLIGHT = 16,
             // No hitbox, waterlogged or not (not a bare fluid).
-            NO_HITBOX = 32;
+            NO_HITBOX = 32,
+            GLASSY = 64;
     private static volatile byte @Nullable [] stateFlags;
 
     /**
@@ -1355,6 +1358,14 @@ public final class SurfaceData {
         return (stateFlags(stateId) & (STANDS | SLIGHT)) != 0;
     }
 
+    /**
+     * Whether a block state is glass-like (glass, stained and tinted glass, ice, slime, honey), so
+     * the map's relief shades it as what lies under it.
+     */
+    public static boolean isGlassy(int stateId) {
+        return (stateFlags(stateId) & GLASSY) != 0;
+    }
+
     private static int stateFlags(int stateId) {
         if (stateId <= 0) return 0;
         byte[] flags = stateFlags;
@@ -1384,6 +1395,7 @@ public final class SurfaceData {
                     f |= NO_HITBOX;
                     if (state.getFluidState().isEmpty()) f |= STANDS;
                 }
+                if (state.getBlock() instanceof HalfTransparentBlock) f |= GLASSY;
                 if (isSlight(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO))) {
                     f |= SLIGHT;
                 }
