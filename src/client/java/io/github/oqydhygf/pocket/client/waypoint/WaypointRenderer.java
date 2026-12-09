@@ -26,8 +26,8 @@ import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Draws visible waypoints of the current dimension in the world: a small on-screen marker with the
- * waypoint's symbol that names itself (with its distance) when you look toward it or stand close,
+ * Draws visible waypoints of the current dimension in the world: a faint on-screen marker with the
+ * waypoint's symbol that turns solid and names itself (with its distance) when you look toward it,
  * and optionally a thin beam visible through walls (pulled inside render distance for far
  * waypoints, so it still points the way).
  *
@@ -39,10 +39,7 @@ public final class WaypointRenderer {
     private static final float BEAM_WIDTH = 2.0F;
 
     /** Within this share of the screen's smaller side from the crosshair, a marker names itself. */
-    private static final double FOCUS_RADIUS = 0.08;
-
-    /** Closer than this, a marker always shows its name. */
-    private static final double NEAR_DISTANCE = 12.0;
+    private static final double FOCUS_RADIUS = 0.1;
 
     private final PocketSettings settings;
     private final WaypointStore store;
@@ -127,17 +124,12 @@ public final class WaypointRenderer {
             if (sx < -64 || sx > width + 64 || sy < -32 || sy > height + 32) continue;
             double distance = Math.sqrt(tx * tx + ty * ty + tz * tz);
             double fromCenter = Math.hypot(sx - width * 0.5, sy - height * 0.5);
-            double aimed = 1.0 - fromCenter / focusRadius;
-            double near = (NEAR_DISTANCE * 1.5 - distance) / (NEAR_DISTANCE * 0.5);
-            float focus = (float) Math.clamp(Math.max(aimed * 1.6, near), 0.0, 1.0);
+            float focus = (float) Math.clamp((1.0 - fromCenter / focusRadius) * 1.6, 0.0, 1.0);
             labels.add(new Label(waypoint, distance, sx, sy, focus));
         }
         // Nearer labels draw last, on top of farther ones.
         labels.sort(Comparator.comparingDouble(Label::distance).reversed());
         Font font = client.font;
-        float tagScale = tagScale(scale);
-        float crossX = width * 0.5F;
-        float crossY = height * 0.5F;
         long now = System.nanoTime();
         float step =
                 lastHudNanos == 0L
@@ -146,19 +138,10 @@ public final class WaypointRenderer {
         lastHudNanos = now;
         focusShown.keySet().retainAll(labels.stream().map(l -> l.waypoint.id()).toList());
         for (Label label : labels) {
-            drawLabel(graphics, font, label, tagScale, width, crossX, crossY, step);
+            drawLabel(graphics, font, label, width, step);
             // Each marker and tag over the farther ones, their text included.
             graphics.nextStratum();
         }
-    }
-
-    /**
-     * Scale of in-game tags: a screen pixel less per text pixel than the GUI from GUI scale 3 up,
-     * so they stay small over the world while their text stays on whole screen pixels.
-     */
-    private static float tagScale(double guiScale) {
-        int pixel = (int) Math.round(guiScale);
-        return pixel >= 3 ? (float) ((pixel - 1) / guiScale) : 1.0F;
     }
 
     /** Projection of the world as drawn this frame, camera shake included. */
@@ -185,19 +168,11 @@ public final class WaypointRenderer {
     }
 
     /**
-     * The waypoint's tile, see-through at rest so it is easy to find but stays out of the way, and
-     * while in focus (looked at or close by) solid, with its name and distance beside it. Both step
-     * back to let the crosshair through where they cover it.
+     * The waypoint's tile, faint at rest so it is easy to find but stays out of the way, and while
+     * looked at solid, with its name and distance beside it.
      */
     private void drawLabel(
-            GuiGraphicsExtractor graphics,
-            Font font,
-            Label label,
-            float scale,
-            int screenWidth,
-            float crossX,
-            float crossY,
-            float step) {
+            GuiGraphicsExtractor graphics, Font font, Label label, int screenWidth, float step) {
         Waypoint waypoint = label.waypoint;
         // In focus or not, switched with a short fade so a glance past it does not flicker.
         float target = label.focus >= 0.5F ? 1.0F : 0.0F;
@@ -205,38 +180,22 @@ public final class WaypointRenderer {
         shown = target > shown ? Math.min(target, shown + step) : Math.max(target, shown - step);
         focusShown.put(waypoint.id(), shown);
         float ease = smooth(shown);
-        Tag tag = new Tag(waypoint.name(), distanceText(label.distance), false, ease);
-        float[] box = footprint(font, waypoint, ease > 0.04F ? tag : null, true);
-        double dx =
-                Math.max(
-                        0.0,
-                        Math.max(
-                                label.x + box[0] * scale - crossX,
-                                crossX - (label.x + box[2] * scale)));
-        double dy =
-                Math.max(
-                        0.0,
-                        Math.max(
-                                label.y + box[1] * scale - crossY,
-                                crossY - (label.y + box[3] * scale)));
-        float clear =
-                0.35F + 0.65F * smooth((float) Math.clamp(Math.hypot(dx, dy) / 3.0, 0.0, 1.0));
         drawWaypoint(
                 graphics,
                 font,
                 waypoint,
-                new Tag(tag.name, tag.detail, false, ease * clear),
+                new Tag(waypoint.name(), distanceText(label.distance), false, ease),
                 label.x,
                 label.y,
-                scale,
-                (RESTING_ALPHA + (1.0F - RESTING_ALPHA) * ease) * clear,
+                1.0F,
+                RESTING_ALPHA + (1.0F - RESTING_ALPHA) * ease,
                 true,
                 false,
                 screenWidth - label.x);
     }
 
     /** How opaque a tile in the world is at rest (in focus it is solid). */
-    private static final float RESTING_ALPHA = 0.55F;
+    private static final float RESTING_ALPHA = 0.35F;
 
     /** How long a tile takes to switch between rest and focus, in seconds. */
     private static final float FOCUS_FADE_SECONDS = 0.12F;
@@ -251,9 +210,9 @@ public final class WaypointRenderer {
     /**
      * A waypoint as it is drawn everywhere: its tile at ({@code x}, {@code y}) (centered there, or
      * {@code lifted} to float just above it, best on whole screen pixels) and its {@code tag}
-     * beside it, in the game's shadowed text with no plate: to the right, or to the left when fewer
-     * than {@code room} GUI pixels are free on the right. All drawn at {@code scale}; {@code hover}
-     * rings the tile in white.
+     * beside it, in the game's shadowed text on a dark plate docked to the tile: to the right, or
+     * to the left when fewer than {@code room} GUI pixels are free on the right. All drawn at
+     * {@code scale}; {@code hover} rings the tile in white.
      */
     public static void drawWaypoint(
             GuiGraphicsExtractor graphics,
@@ -279,15 +238,24 @@ public final class WaypointRenderer {
             int[] origin = MarkerIcons.tileOrigin(font, symbol, lifted);
             int tileRight = origin[0] + MarkerIcons.tileWidth(font, symbol);
             int textWidth = tagWidth(font, tag, waypoint);
+            // Clear of the hover ring, which reaches two pixels past the tile.
+            int clearance = hover ? 3 : 1;
+            int gap = MarkerIcons.TEXT_GAP + clearance - 1;
             boolean left =
-                    (tileRight + MarkerIcons.TEXT_GAP + textWidth) * scale > room - 2
-                            && (MarkerIcons.TEXT_GAP + textWidth - origin[0]) * scale < x - 2;
-            int tx =
-                    left
-                            ? origin[0] - MarkerIcons.TEXT_GAP - textWidth
-                            : tileRight + MarkerIcons.TEXT_GAP;
+                    (tileRight + gap + textWidth + PLATE_PAD) * scale > room - 2
+                            && (gap + textWidth + PLATE_PAD - origin[0]) * scale < x - 2;
+            int tx = left ? origin[0] - gap - textWidth : tileRight + gap;
             // One line level with the letter; two lines centered on the tile.
             int ty = origin[1] + (tag.position ? -2 : 3);
+            // The plate starts a pixel off the tile, so the tile still reads as its own chip.
+            int plateLeft = left ? tx - PLATE_PAD : tileRight + clearance;
+            int plateRight = left ? origin[0] - clearance : tx + textWidth + PLATE_PAD;
+            int plateTop = ty - 3;
+            int plateBottom = ty + (tag.position ? TAG_LINE : 0) + 10;
+            int plate = ARGB.color(Math.round(PLATE_ALPHA * a / 255.0F), PLATE_RGB);
+            graphics.fill(plateLeft + 1, plateTop, plateRight - 1, plateTop + 1, plate);
+            graphics.fill(plateLeft, plateTop + 1, plateRight, plateBottom - 1, plate);
+            graphics.fill(plateLeft + 1, plateBottom - 1, plateRight - 1, plateBottom, plate);
             graphics.text(font, tag.name, tx, ty, ARGB.color(a, TEXT_RGB), true);
             if (tag.detail != null) {
                 graphics.text(
@@ -341,22 +309,17 @@ public final class WaypointRenderer {
         return width;
     }
 
-    /**
-     * The box a waypoint covers around its anchor, in its own (unscaled) pixels: {@code {x0, y0,
-     * x1, y1}}, its tile alone or, with a {@code tag}, the text beside it too (on the right).
-     */
-    static float[] footprint(Font font, Waypoint waypoint, @Nullable Tag tag, boolean lifted) {
-        String symbol = waypoint.symbol();
-        int[] origin = MarkerIcons.tileOrigin(font, symbol, lifted);
-        float x1 = origin[0] + MarkerIcons.tileWidth(font, symbol);
-        if (tag != null) x1 += MarkerIcons.TEXT_GAP + tagWidth(font, tag, waypoint);
-        return new float[] {origin[0], origin[1], x1, origin[1] + MarkerIcons.TILE_HEIGHT};
-    }
-
     // The text beside tiles reads like the map's coordinate readout (see PocketStyle).
     private static final int TEXT_RGB = 0xF2F2F3;
     private static final int QUIET_RGB = 0xB0B1B7;
     private static final int AXIS_RGB = 0x8E8E94;
+
+    // The plate behind a tag: the map's glass panels, a touch denser so text reads on snow too.
+    private static final int PLATE_RGB = 0x141416;
+    private static final int PLATE_ALPHA = 0xD0;
+
+    /** Space after a tag's text inside its plate. */
+    private static final int PLATE_PAD = 4;
 
     /** Height of each further line of a tag. */
     private static final int TAG_LINE = 11;

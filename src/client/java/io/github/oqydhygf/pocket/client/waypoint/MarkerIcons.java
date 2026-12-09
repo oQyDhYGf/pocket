@@ -33,6 +33,7 @@ public final class MarkerIcons {
     public static final int TEXT_GAP = 4;
 
     private static final int OUTLINE_HOVER_RGB = 0xF2F2F3;
+    private static final int OUTLINE_DARK_RGB = 0x141518;
     private static final int DARK_TEXT_RGB = 0x1A1B1E;
 
     private static final int ARROW_FACE = 0xFFF2F2F3;
@@ -98,6 +99,16 @@ public final class MarkerIcons {
         pose.pushMatrix();
         pose.translate(x, y);
         if (hover) {
+            // White ring inside a dark one, so it shows on light and dark ground alike.
+            int edge = ARGB.color(a, OUTLINE_DARK_RGB);
+            graphics.fill(left, top - 2, right, top - 1, edge);
+            graphics.fill(left, bottom + 1, right, bottom + 2, edge);
+            graphics.fill(left - 2, top, left - 1, bottom, edge);
+            graphics.fill(right + 1, top, right + 2, bottom, edge);
+            graphics.fill(left - 1, top - 1, left, top, edge);
+            graphics.fill(right, top - 1, right + 1, top, edge);
+            graphics.fill(left - 1, bottom, left, bottom + 1, edge);
+            graphics.fill(right, bottom, right + 1, bottom + 1, edge);
             int ring = ARGB.color(a, OUTLINE_HOVER_RGB);
             graphics.fill(left, top - 1, right, top, ring);
             graphics.fill(left, bottom, right, bottom + 1, ring);
