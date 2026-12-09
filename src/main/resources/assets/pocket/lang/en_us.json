@@ -929,7 +929,7 @@
   "pocket.text.players_within_an_experience_level_range.138b8477": "Players within an experience level range.",
   "pocket.text.pocket.8ece81b6": "Pocket",
   "pocket.text.pocket_scan_preset_name_or_block_ids_tags_start_x_y_z_end_x_.906d39ae": "/pocket scan <preset name or block IDs/#tags> [<start x y z> <end x y z>] | list. Manage scans and presets in Saved scans.",
-  "pocket.text.pocket_waypoint_add_x_y_z_name_adds_a_waypoint_where_you_sta.eae0baee": "/pocket waypoint add [<x y z> [<name>]] adds a waypoint, where you stand unless a position is given.",
+  "pocket.text.pocket_waypoint_add_x_y_z_name_adds_a_waypoint_at_your_posit.e24b3a90": "/pocket waypoint add [<x y z> [<name>]] adds a waypoint at your position, or at the one given.",
   "pocket.text.points_explosions_test_for_cover.dc8613f7": "Points explosions test for cover.",
   "pocket.text.portal_labels.399c5e13": "Portal labels",
   "pocket.text.portal_line_thickness.7345145c": "Portal line thickness",

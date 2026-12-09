@@ -28,7 +28,7 @@ public final class WaypointCommands {
                             context.getSource()
                                     .sendFeedback(
                                             UiText.component(
-                                                    "/pocket waypoint add [<x y z> [<name>]] adds a waypoint, where you stand unless a position is given."));
+                                                    "/pocket waypoint add [<x y z> [<name>]] adds a waypoint at your position, or at the one given."));
                             return 1;
                         })
                 .then(
