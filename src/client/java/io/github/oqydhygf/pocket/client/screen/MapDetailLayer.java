@@ -274,6 +274,7 @@ final class MapDetailLayer {
                     int colShade = cols.shade[i];
                     int ground = cols.ground[i];
                     int surface = cols.surface[i];
+                    int floorPlant = cols.floorTop[i];
                     float cover = cols.waterCover[i];
                     if (cover == 0.0f
                             && cols.floor[i] != 0
@@ -291,6 +292,24 @@ final class MapDetailLayer {
                                 cols.floorTint[i],
                                 floorCorners,
                                 i * 4);
+                        if (floorPlant != 0) {
+                            addPlant(
+                                    batch,
+                                    look,
+                                    floorPlant,
+                                    false,
+                                    bx,
+                                    bz,
+                                    ox,
+                                    oy,
+                                    ppb,
+                                    alpha,
+                                    cols.floorTopTint[i],
+                                    cols.floorShade[i],
+                                    floorCorners,
+                                    i * 4,
+                                    plain);
+                        }
                         addFaces(
                                 batch,
                                 look.topFaces(surface, bx, bz),
@@ -319,10 +338,9 @@ final class MapDetailLayer {
                                 TexturedColorizer.multiply(
                                         look.topColor(ground),
                                         TexturedColorizer.multiply(cols.groundTint[i], colShade));
-                        int plant = cols.floorTop[i];
-                        if (plant != 0) {
-                            // Kelp, seagrass: the water between them and the seabed, then their
-                            // texture laid flat.
+                        if (floorPlant != 0) {
+                            // Kelp, seagrass: the water between them and the seabed, then the
+                            // plant seen from above.
                             int sa = Math.round(alpha * cols.seabedCover[i]);
                             batch.rect(
                                     (float) ox,
@@ -334,18 +352,22 @@ final class MapDetailLayer {
                                     plain[2],
                                     plain[3],
                                     (sa << 24) | (water & 0xFFFFFF));
-                            addFaces(
+                            addPlant(
                                     batch,
-                                    look.coverage(plant) == 0.0f
-                                            ? look.flatFaces(plant)
-                                            : look.topFaces(plant, bx, bz),
+                                    look,
+                                    floorPlant,
+                                    true,
+                                    bx,
+                                    bz,
                                     ox,
                                     oy,
                                     ppb,
                                     alpha,
                                     cols.floorTopTint[i],
+                                    cols.floorShade[i],
                                     floorCorners,
-                                    i * 4);
+                                    i * 4,
+                                    plain);
                         }
                         int a = Math.round(alpha * cover);
                         batch.rect(
@@ -378,40 +400,82 @@ final class MapDetailLayer {
                                 water ? 0 : i * 4);
                     }
                     int deco = cols.top[i];
-                    if (deco == 0) continue;
-                    if (look.petals(deco)) {
-                        addPetals(batch, look, deco, bx, bz, ox, oy, ppb, alpha, colShade, plain);
-                    } else if (look.coverage(deco) == 0.0f) {
-                        // Grass, crops and other cross-shaped plants: a tint over the ground.
-                        int color =
-                                TexturedColorizer.multiply(
-                                        look.accentColor(deco),
-                                        TexturedColorizer.multiply(cols.topTint[i], colShade));
-                        int a = Math.round(alpha * look.decorationWeight(deco));
-                        batch.rect(
-                                (float) ox,
-                                (float) oy,
-                                (float) (ox + ppb),
-                                (float) (oy + ppb),
-                                plain[0],
-                                plain[1],
-                                plain[2],
-                                plain[3],
-                                (a << 24) | (color & 0xFFFFFF));
-                    } else {
-                        addFaces(
+                    if (deco != 0) {
+                        addPlant(
                                 batch,
-                                look.topFaces(deco, bx, bz),
+                                look,
+                                deco,
+                                false,
+                                bx,
+                                bz,
                                 ox,
                                 oy,
                                 ppb,
                                 alpha,
                                 cols.topTint[i],
+                                colShade,
                                 corners,
-                                i * 4);
+                                i * 4,
+                                plain);
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Adds a decoration (or a plant recorded as a floor) over what is already drawn: flowers as a
+     * spot of their petal color, other plants of upright planes as a tint of their color (or, when
+     * {@code tilted}, as their leaves seen from above and a little to the south: kelp, seagrass),
+     * and anything else as its top faces. {@code shade} is an opaque gray multiplier.
+     */
+    private static void addPlant(
+            MapDetailBatch batch,
+            BlockAppearance look,
+            int plant,
+            boolean tilted,
+            int bx,
+            int bz,
+            double ox,
+            double oy,
+            double ppb,
+            int alpha,
+            int tint,
+            int shade,
+            int[] corners,
+            int cornerOff,
+            float[] plain) {
+        if (look.petals(plant)) {
+            addPetals(batch, look, plant, bx, bz, ox, oy, ppb, alpha, shade, plain);
+        } else if (look.coverage(plant) == 0.0f && tilted) {
+            addFaces(batch, look.tiltedFaces(plant), ox, oy, ppb, alpha, tint, corners, cornerOff);
+        } else if (look.coverage(plant) == 0.0f) {
+            // Grass, crops and other cross-shaped plants: a tint over the ground.
+            int color =
+                    TexturedColorizer.multiply(
+                            look.accentColor(plant), TexturedColorizer.multiply(tint, shade));
+            int a = Math.round(alpha * look.decorationWeight(plant));
+            batch.rect(
+                    (float) ox,
+                    (float) oy,
+                    (float) (ox + ppb),
+                    (float) (oy + ppb),
+                    plain[0],
+                    plain[1],
+                    plain[2],
+                    plain[3],
+                    (a << 24) | (color & 0xFFFFFF));
+        } else {
+            addFaces(
+                    batch,
+                    look.topFaces(plant, bx, bz),
+                    ox,
+                    oy,
+                    ppb,
+                    alpha,
+                    tint,
+                    corners,
+                    cornerOff);
         }
     }
 

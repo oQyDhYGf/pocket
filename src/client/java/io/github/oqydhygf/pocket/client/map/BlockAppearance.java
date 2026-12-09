@@ -127,7 +127,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     // Decorations that only grow on one block (crops on farmland...): that block, else 0.
     private final int[] requiredGround;
     private final AtomicReferenceArray<TopFace[][]> topViews;
-    private final AtomicReferenceArray<TopFace[]> flatViews;
+    private final AtomicReferenceArray<TopFace[]> tiltedViews;
     private final AtomicReferenceArray<VoxelMeshBuilder.Quad[][]> quads;
     private final AtomicReferenceArray<float[][]> faceUvs;
     // 3D: models baked from block entity renderers (render thread), null until prepared.
@@ -173,7 +173,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         int farmland = Block.BLOCK_STATE_REGISTRY.getId(Blocks.FARMLAND.defaultBlockState());
         int soulSand = Block.BLOCK_STATE_REGISTRY.getId(Blocks.SOUL_SAND.defaultBlockState());
         this.topViews = new AtomicReferenceArray<>(stateCount);
-        this.flatViews = new AtomicReferenceArray<>(stateCount);
+        this.tiltedViews = new AtomicReferenceArray<>(stateCount);
         this.quads = new AtomicReferenceArray<>(stateCount);
         this.faceUvs = new AtomicReferenceArray<>(stateCount);
         this.entityQuads = new AtomicReferenceArray<>(stateCount);
@@ -460,7 +460,8 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
 
     /**
      * An up-facing face seen from straight above: four corners as (x, z, u, v), x and z in block
-     * units, wound for the GUI's front faces, and the sprite its UVs point into.
+     * units, wound for the GUI's front faces, how high it lies (for {@link #tiltedFaces}, how near
+     * the viewer) to draw the lowest first, and the sprite its UVs point into.
      */
     public record TopFace(
             float[] corners, int tintIndex, float height, @Nullable TextureAtlasSprite sprite) {}
@@ -468,19 +469,79 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     private static final TopFace[] NO_FACES = new TopFace[0];
 
     /**
-     * A plant's own texture laid flat over its block, for plants made of upright planes that show
-     * no faces from straight above (kelp, seagrass): how the 2D close-up draws them.
+     * How far a block's top leans north in {@link #tiltedFaces}, as a share of the block: the view
+     * from above and a little to the south, as when looking down at plants in the game.
      */
-    public TopFace[] flatFaces(int stateId) {
-        TextureAtlasSprite sprite = topSprite(stateId);
-        if (sprite == null) return NO_FACES;
-        TopFace[] faces = flatViews.get(stateId);
+    private static final float TILT = 0.4f;
+
+    /**
+     * All faces of a state's model seen from above and a little to the south, squeezed into its
+     * block (its bottom to the south, its top to the north), farthest first. For plants made of
+     * upright planes that show no faces from straight above (kelp, seagrass), so the 2D close-up
+     * can still draw their leaves.
+     */
+    public TopFace[] tiltedFaces(int stateId) {
+        if (stateId <= 0 || stateId >= stateCount || topColor[stateId] == 0) return NO_FACES;
+        TopFace[] faces = tiltedViews.get(stateId);
         if (faces == null) {
-            faces = new TopFace[] {square(0, 0, 1, 1, sprite, topTintIndex(stateId), 1.0f)};
-            flatViews.compareAndSet(stateId, null, faces);
-            faces = flatViews.get(stateId);
+            faces = buildTiltedFaces(stateId);
+            tiltedViews.compareAndSet(stateId, null, faces);
+            faces = tiltedViews.get(stateId);
         }
         return faces;
+    }
+
+    private TopFace[] buildTiltedFaces(int stateId) {
+        BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
+        if (state == null) return NO_FACES;
+        List<BlockStateModelPart> parts = new ArrayList<>();
+        try {
+            RandomSource random = RandomSource.create(MODEL_SEED);
+            models.get(state).collectParts(random, parts);
+        } catch (RuntimeException | LinkageError error) {
+            blockFailed(state, "2D model", error);
+            return NO_FACES;
+        }
+        // Toward the viewer: points along this line land on the same spot.
+        float vy = 1.0f - TILT;
+        float vz = TILT;
+        List<TopFace> faces = new ArrayList<>();
+        for (BlockStateModelPart part : parts) {
+            for (int d = 0; d <= DIRECTIONS.length; d++) {
+                for (BakedQuad quad :
+                        part.getQuads(d == DIRECTIONS.length ? null : DIRECTIONS[d])) {
+                    Vector3fc p0 = quad.position(0);
+                    Vector3fc p1 = quad.position(1);
+                    Vector3fc p2 = quad.position(2);
+                    float ax = p1.x() - p0.x(), ay = p1.y() - p0.y(), az = p1.z() - p0.z();
+                    float bx = p2.x() - p0.x(), by = p2.y() - p0.y(), bz = p2.z() - p0.z();
+                    // The face's normal, toward its front: only fronts facing the viewer show.
+                    float ny = az * bx - ax * bz;
+                    float nz = ax * by - ay * bx;
+                    if (ny * vy + nz * vz <= 1e-4f) continue;
+                    float[] corners = new float[16];
+                    float nearness = 0;
+                    for (int v = 0; v < 4; v++) {
+                        Vector3fc p = quad.position(v);
+                        long uv = quad.packedUV(v);
+                        corners[v * 4] = p.x();
+                        corners[v * 4 + 1] = (1.0f - TILT) * p.z() + TILT * (1.0f - p.y());
+                        corners[v * 4 + 2] = UVPair.unpackU(uv);
+                        corners[v * 4 + 3] = UVPair.unpackV(uv);
+                        nearness += p.y() * vy + p.z() * vz;
+                    }
+                    faces.add(
+                            new TopFace(
+                                    wind(corners),
+                                    quad.materialInfo().tintIndex(),
+                                    nearness / 4,
+                                    quad.materialInfo().sprite()));
+                }
+            }
+        }
+        if (faces.isEmpty()) return NO_FACES;
+        faces.sort((a, b) -> Float.compare(a.height(), b.height()));
+        return faces.toArray(TopFace[]::new);
     }
 
     /**
