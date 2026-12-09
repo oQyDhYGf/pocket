@@ -64,17 +64,31 @@ final class WaypointShareTest {
         String text = "a [x:1, y:2, z:3] b [name:\"B\", x:4, y:5, z:6] c [x:7, y:8, z:9]";
         List<WaypointShare.Found> found = WaypointShare.find(text);
         assertEquals(List.of(1, 4, 7), found.stream().map(WaypointShare.Found::x).toList());
-        List<Part> parts = parts(WaypointShare.link(Component.literal(text)));
-        assertEquals(text, String.join("", parts.stream().map(Part::text).toList()));
+        Component linked = WaypointShare.link(Component.literal(text));
         assertEquals(
-                List.of("[x:1, y:2, z:3]", "[name:\"B\", x:4, y:5, z:6]", "[x:7, y:8, z:9]"),
-                parts.stream().filter(p -> p.payload() != null).map(Part::text).toList());
+                "a [\u2691 1, 2, 3] b [\u2691 B \u00B7 4, 5, 6] c [\u2691 7, 8, 9]",
+                linked.getString());
         assertEquals(
                 List.of(1, 4, 7),
-                parts.stream()
-                        .filter(p -> p.payload() != null)
-                        .map(p -> p.payload().getIntOr("x", 0))
+                parts(linked).stream()
+                        .map(Part::payload)
+                        .filter(p -> p != null)
+                        .distinct()
+                        .map(p -> p.getIntOr("x", 0))
                         .toList());
+    }
+
+    @Test
+    void chipShowsNameDimensionAndPosition() {
+        Waypoint base = Waypoint.create("Base", "minecraft:the_nether", 100, 64, -200, 0);
+        Component linked = WaypointShare.link(Component.literal(WaypointShare.format(base)));
+        assertEquals("[\u2691 Base \u00B7 100, 64, -200 \u00B7 The Nether]", linked.getString());
+        List<Part> parts = parts(linked);
+        assertTrue(parts.stream().allMatch(p -> p.payload() != null), "Every part is clickable");
+        assertTrue(
+                parts.stream().allMatch(p -> p.style().getHoverEvent() != null),
+                "Every part shows what it adds");
+        assertEquals("minecraft:the_nether", parts.getFirst().payload().getStringOr("dim", ""));
     }
 
     @Test
@@ -86,19 +100,19 @@ final class WaypointShareTest {
                                         .withStyle(ChatFormatting.RED))
                         .append(Component.literal(", z:3] ok").withStyle(ChatFormatting.BOLD));
         Component linked = WaypointShare.link(message);
-        assertEquals(message.getString(), linked.getString());
+        assertEquals("<Alex> at [\u2691 1, 2, 3] ok", linked.getString());
 
         List<Part> parts = parts(linked);
         List<Part> links = parts.stream().filter(p -> p.payload() != null).toList();
-        assertEquals(List.of("[x:1, y:2", ", z:3]"), links.stream().map(Part::text).toList());
-        assertTrue(links.get(0).style().isUnderlined() && links.get(1).style().isUnderlined());
-        assertTrue(links.get(1).style().isBold(), "The link keeps the segment's own style");
-        assertFalse(links.get(0).style().isBold());
-        assertEquals(links.get(0).payload(), links.get(1).payload());
-        assertEquals(
-                List.of("<Alex> at ", " ok"),
-                parts.stream().filter(p -> p.payload() == null).map(Part::text).toList());
-        assertEquals(0xFF5555, parts.getFirst().style().getColor().getValue());
+        assertEquals("[\u2691 1, 2, 3]", String.join("", links.stream().map(Part::text).toList()));
+        assertTrue(
+                links.stream().noneMatch(p -> p.style().isBold()),
+                "The chip is styled as the message was where it starts");
+        assertEquals(1, links.stream().map(Part::payload).distinct().count());
+        List<Part> plain = parts.stream().filter(p -> p.payload() == null).toList();
+        assertEquals(List.of("<Alex> at ", " ok"), plain.stream().map(Part::text).toList());
+        assertEquals(0xFF5555, plain.getFirst().style().getColor().getValue());
+        assertTrue(plain.getLast().style().isBold(), "The rest keeps its own style");
     }
 
     @Test

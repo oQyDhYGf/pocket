@@ -234,7 +234,7 @@
   "pocket.text.click_again_to_delete_s.f608b858": "Click again to delete %s.",
   "pocket.text.click_again_to_delete_this_scan_deleted_scans_cannot_be_rest.ba15b5de": "Click again to delete this scan. Deleted scans cannot be restored.",
   "pocket.text.click_again_to_remove_s_from_this_scan_this_cannot_be_undone.95bde4cf": "Click again to remove %s from this scan. This cannot be undone.",
-  "pocket.text.click_to_add_waypoint_s_s.2e318cae": "Click to add waypoint \"%s\" (%s)",
+  "pocket.text.click_to_add_it_to_your_waypoints.45c1f56d": "Click to add it to your waypoints.",
   "pocket.text.click_to_choose_or_press_enter_for_the_first_match.426fbb29": "Click to choose, or press Enter for the first match.",
   "pocket.text.click_twice_to_delete_this_waypoint.3cbd862b": "Click twice to delete this waypoint.",
   "pocket.text.clickable_shared_waypoints.cb92b435": "Clickable shared waypoints",

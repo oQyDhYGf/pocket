@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.client.waypoint;
 
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.PocketClient;
+import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,8 +23,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Sharing waypoints through chat. Waypoints are written as {@code [name:"Base", x:100, y:64,
- * z:-200, dim:minecraft:overworld]}, which reads fine without any mod. Incoming messages containing
- * that format get a clickable link that adds the waypoint.
+ * z:-200, dim:minecraft:overworld]}, which reads fine without any mod. With it, incoming messages
+ * show that text as a compact flag, name and position ({@code [⚑ Base · 100, 64, -200 · The
+ * Nether]}) that adds the waypoint when clicked.
  */
 public final class WaypointShare {
     /** Click payload id: handled on the client, never sent to the server. */
@@ -34,9 +36,26 @@ public final class WaypointShare {
                     "\\[(?:name:\"([^\"]{0,64})\",\\s*)?x:\\s*(-?\\d{1,8}),\\s*y:\\s*(-?\\d{1,5}),\\s*z:\\s*(-?\\d{1,8})"
                             + "(?:,\\s*dim:\\s*([a-z0-9_.\\-]+:[a-z0-9_.\\-/]+))?\\]");
 
-    /** A waypoint found in a message, and where its text is. */
+    // How a shared waypoint shows in chat: a flag and name in the accent color, its position in
+    // light gray, and brackets and the rest in gray.
+    private static final String FLAG = "\u2691";
+    private static final int ACCENT = 0x5AB0F0;
+    private static final int POSITION = 0xD4D7DC;
+    private static final int MUTED = 0x8A8F98;
+
+    /**
+     * A waypoint found in a message, and where its text is. {@code named} is whether it was shared
+     * with a name, rather than as a bare position.
+     */
     record Found(
-            int start, int end, String name, int x, int y, int z, @Nullable String dimension) {}
+            int start,
+            int end,
+            String name,
+            boolean named,
+            int x,
+            int y,
+            int z,
+            @Nullable String dimension) {}
 
     private WaypointShare() {}
 
@@ -76,13 +95,13 @@ public final class WaypointShare {
                 if (!Waypoint.inWorld(x, y, z) || (m.group(5) != null && dimension == null)) {
                     continue;
                 }
+                boolean named = name != null && !name.isBlank();
                 found.add(
                         new Found(
                                 m.start(),
                                 m.end(),
-                                name == null || name.isBlank()
-                                        ? UiText.text("Shared waypoint")
-                                        : name,
+                                named ? name : UiText.text("Shared waypoint"),
+                                named,
                                 x,
                                 y,
                                 z,
@@ -94,9 +113,9 @@ public final class WaypointShare {
     }
 
     /**
-     * Returns the message with every shared waypoint turned into a link that adds it, keeping the
-     * rest of the message and its styles as they were. Returns the same instance when there are
-     * none.
+     * Returns the message with every shared waypoint shown as a link that adds it ({@link #chip}),
+     * keeping the rest of the message and its styles as they were. Returns the same instance when
+     * there are none.
      */
     public static Component decorate(Component message) {
         if (PocketClient.settings() == null || !PocketClient.settings().waypointChatLinks.get()) {
@@ -132,41 +151,80 @@ public final class WaypointShare {
             while (cursor < segEnd) {
                 while (next < found.size() && found.get(next).end() <= cursor) next++;
                 Found f = next < found.size() ? found.get(next) : null;
-                int stop;
-                Style partStyle = style;
                 if (f == null || f.start() >= segEnd) {
-                    stop = segEnd;
+                    out.append(part(text, segStart, cursor, segEnd, style));
+                    cursor = segEnd;
                 } else if (cursor < f.start()) {
-                    stop = f.start();
+                    out.append(part(text, segStart, cursor, f.start(), style));
+                    cursor = f.start();
                 } else {
-                    stop = Math.min(segEnd, f.end());
-                    partStyle = linkStyle(style, f);
+                    // The whole shared text shows as one chip where it starts, styled as the
+                    // message was there; the rest of it, in this segment or the next, is skipped.
+                    if (cursor == f.start()) out.append(chip(f, style));
+                    cursor = Math.min(segEnd, f.end());
                 }
-                out.append(
-                        Component.literal(text.substring(cursor - segStart, stop - segStart))
-                                .setStyle(partStyle));
-                cursor = stop;
             }
             pos = segEnd;
         }
         return out;
     }
 
-    private static Style linkStyle(Style base, Found f) {
+    private static Component part(String text, int segStart, int from, int to, Style style) {
+        return Component.literal(text.substring(from - segStart, to - segStart)).setStyle(style);
+    }
+
+    /**
+     * How a shared waypoint shows in chat: {@code [⚑ Base · 100, 64, -200 · The Nether]}, or {@code
+     * [⚑ 100, 64, -200]} for a bare position. Every part adds the waypoint when clicked and shows
+     * what it adds when hovered. It keeps the message's font, bold and italics there, not its
+     * colors.
+     */
+    static Component chip(Found f, Style base) {
         CompoundTag payload = new CompoundTag();
         payload.putString("name", f.name());
         payload.putInt("x", f.x());
         payload.putInt("y", f.y());
         payload.putInt("z", f.z());
         if (f.dimension() != null) payload.putString("dim", f.dimension());
-        Component hover =
-                UiText.component(
-                        "Click to add waypoint \"%s\" (%s)",
-                        f.name(), UiText.format("%s, %s, %s", f.x(), f.y(), f.z()));
-        return base.withUnderlined(true)
-                .withColor(0x55FFFF)
-                .withClickEvent(new ClickEvent.Custom(CLICK_ID, Optional.of(payload)))
-                .withHoverEvent(new HoverEvent.ShowText(hover));
+        String position = UiText.format("%s, %s, %s", f.x(), f.y(), f.z());
+        Style link =
+                base.withUnderlined(false)
+                        .withStrikethrough(false)
+                        .withObfuscated(false)
+                        .withClickEvent(new ClickEvent.Custom(CLICK_ID, Optional.of(payload)))
+                        .withHoverEvent(new HoverEvent.ShowText(hover(f, position)));
+        Style muted = link.withColor(MUTED);
+        Style accent = link.withColor(ACCENT);
+        MutableComponent chip = Component.literal("[").setStyle(muted);
+        chip.append(Component.literal(FLAG + " ").setStyle(accent));
+        if (f.named()) {
+            chip.append(Component.literal(f.name()).setStyle(accent));
+            chip.append(Component.literal(" \u00B7 ").setStyle(muted));
+            chip.append(Component.literal(position).setStyle(link.withColor(POSITION)));
+        } else {
+            chip.append(Component.literal(position).setStyle(accent));
+        }
+        if (f.dimension() != null) {
+            chip.append(Component.literal(" \u00B7 ").setStyle(muted));
+            chip.append(Component.literal(MapScreen.dimensionName(f.dimension())).setStyle(muted));
+        }
+        chip.append(Component.literal("]").setStyle(muted));
+        return chip;
+    }
+
+    /** What a shared waypoint's chip shows when hovered: what clicking it adds. */
+    private static Component hover(Found f, String position) {
+        MutableComponent text =
+                Component.literal(f.name()).withStyle(style -> style.withColor(ACCENT));
+        text.append(Component.literal("\n" + position).withColor(POSITION));
+        if (f.dimension() != null) {
+            text.append(
+                    Component.literal("\n" + MapScreen.dimensionName(f.dimension()))
+                            .withColor(MUTED));
+        }
+        text.append(Component.literal("\n"));
+        text.append(UiText.component("Click to add it to your waypoints.").withColor(MUTED));
+        return text;
     }
 
     /**
