@@ -356,31 +356,39 @@ final class MapTileStoreRecoveryTest {
     }
 
     @Test
-    void tilesSavedByPocket100AreReadWithNoLightAndNoServerStamp() throws Exception {
+    void tilesSampledWithAnotherFormatAreReadWithNoServerStamp() throws Exception {
         int sand = Block.getId(Blocks.SAND.defaultBlockState());
         int[] floors = new int[SurfaceData.COLUMNS];
         Arrays.fill(floors, SurfaceData.packFloor(5, sand));
-        Path file;
-        try (MapTileStore store = open("legacy")) {
-            store.putChunk(DIM, 3, 4, GRASS, 0, H64, 0, null, floors, 0, 42L);
-            store.flush();
-            file = store.tilePath(DIM, 0, 0);
+        // Pocket 1.0.0 (layout 1), layout 5, a previous format, and the current one.
+        int[][] headers = {{1, -1}, {5, -1}, {6, SurfaceData.FORMAT - 1}, {6, SurfaceData.FORMAT}};
+        for (int[] header : headers) {
+            String world = "format-" + header[0] + "-" + header[1];
+            Path file;
+            try (MapTileStore store = open(world)) {
+                store.putChunk(DIM, 3, 4, GRASS, 0, H64, 0, null, floors, 0, 42L);
+                store.flush();
+                file = store.tilePath(DIM, 0, 0);
+            }
+            rewriteTileHeader(file, header[0], header[1]);
+            try (MapTileStore store = open(world)) {
+                MapTile tile = awaitTile(store, 0, 0);
+                assertNotNull(tile, world);
+                int idx = MapTile.localIndex(3, 4);
+                assertEquals(SurfaceData.STATUS_PRESENT, tile.status(idx));
+                // Checked by hash on a server when it was sampled another way (layouts 1 and 5
+                // were sampled with formats 1 and 5).
+                int format = header[1] >= 0 ? header[1] : header[0];
+                long stamp = format == SurfaceData.FORMAT ? 42L : 0L;
+                assertEquals(stamp, tile.stamp(idx), world);
+                assertEquals(GRASS[7], tile.colorAt(idx, 7, 0));
+                int floor = tile.floorsArray()[tile.chunkDataOffset(idx)];
+                assertEquals(5, SurfaceData.floorDepth(floor));
+                assertEquals(sand, SurfaceData.floorState(floor));
+                assertEquals(0, SurfaceData.floorLight(floor));
+            }
+            assertEquals(List.of(), backups(file), world);
         }
-        setVersion(file, 1);
-        try (MapTileStore store = open("legacy")) {
-            MapTile tile = awaitTile(store, 0, 0);
-            assertNotNull(tile);
-            int idx = MapTile.localIndex(3, 4);
-            assertEquals(SurfaceData.STATUS_PRESENT, tile.status(idx));
-            // Checked by hash on a server, as it was sampled the old way.
-            assertEquals(0L, tile.stamp(idx));
-            assertEquals(GRASS[7], tile.colorAt(idx, 7, 0));
-            int floor = tile.floorsArray()[tile.chunkDataOffset(idx)];
-            assertEquals(5, SurfaceData.floorDepth(floor));
-            assertEquals(sand, SurfaceData.floorState(floor));
-            assertEquals(0, SurfaceData.floorLight(floor));
-        }
-        assertEquals(List.of(), backups(file));
         assertEquals(List.of(), warnings);
     }
 
@@ -411,7 +419,25 @@ final class MapTileStoreRecoveryTest {
         assertEquals(List.of(), warnings);
     }
 
-    /** Rewrites the version in a saved tile's or LOD image's header. */
+    /**
+     * Rewrites a saved tile's header with {@code layout}, followed by {@code format} unless it is
+     * negative (older layouts had no format field).
+     */
+    private static void rewriteTileHeader(Path file, int layout, int format) throws IOException {
+        byte[] raw;
+        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+            raw = in.readAllBytes();
+        }
+        ByteBuffer header =
+                ByteBuffer.allocate(12).putInt(ByteBuffer.wrap(raw).getInt(0)).putInt(layout);
+        if (format >= 0) header.putInt(format);
+        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
+            out.write(header.array(), 0, header.position());
+            out.write(raw, 12, raw.length - 12);
+        }
+    }
+
+    /** Rewrites the version in a saved LOD image's header. */
     private static void setVersion(Path file, int version) throws IOException {
         byte[] raw;
         try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {

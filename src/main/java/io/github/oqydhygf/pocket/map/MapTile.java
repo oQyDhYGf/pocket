@@ -34,11 +34,20 @@ public final class MapTile {
     public static final int TILE_PIXELS = TILE_CHUNKS * SurfaceData.CHUNK_SIDE; // 512
 
     private static final int FILE_MAGIC = 0x554D4150; // "UMAP"
-    private static final int FILE_VERSION = SurfaceData.FORMAT;
-    // Pocket 1.0.0's tiles: laid out like today's, with no light beside the floor depths, and
-    // sampled the old way. They are read with no light and no server stamp, so a server checks
-    // their chunks by hash and sends those that sample differently now.
-    private static final int FILE_VERSION_1 = 1;
+
+    /**
+     * The layout of a tile file, bumped only when its bytes change. The {@link SurfaceData#FORMAT}
+     * its chunks were sampled with follows it, so a new sampling format never makes saved tiles
+     * unreadable: tiles sampled with another one are read with no server stamp, so a server checks
+     * their chunks by hash and sends those that sample differently now.
+     *
+     * <p>Older layouts, still read: 1 (Pocket 1.0.0, format 1), with no light beside the floor
+     * depths, read as unlit; and 5 (format 5), today's layout without the format field.
+     */
+    private static final int FILE_LAYOUT = 6;
+
+    private static final int LAYOUT_1 = 1;
+    private static final int LAYOUT_5 = 5;
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
     // Zoomed-out images are redrawn when their data is sampled or drawn differently.
     static final int LOD_VERSION = (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
@@ -567,7 +576,8 @@ public final class MapTile {
                 raw -> {
                     try (DataOutputStream out = gzipOut(raw, false)) {
                         out.writeInt(FILE_MAGIC);
-                        out.writeInt(FILE_VERSION);
+                        out.writeInt(FILE_LAYOUT);
+                        out.writeInt(SurfaceData.FORMAT);
                         out.writeInt(snap.tileX);
                         out.writeInt(snap.tileZ);
                         // Palette: file index (1-based) per distinct block word; 0 stays "unknown".
@@ -634,11 +644,14 @@ public final class MapTile {
             throws IOException {
         try (DataInputStream in = gzipIn(path)) {
             int magic = in.readInt();
-            int ver = in.readInt();
-            if (magic != FILE_MAGIC || (ver != FILE_VERSION && ver != FILE_VERSION_1)) {
+            int layout = in.readInt();
+            if (magic != FILE_MAGIC
+                    || (layout != FILE_LAYOUT && layout != LAYOUT_1 && layout != LAYOUT_5)) {
                 throw new IOException("Unsupported map tile header");
             }
-            boolean legacy = ver == FILE_VERSION_1;
+            // Layouts 1 and 5 named their format by their version.
+            int format = layout == FILE_LAYOUT ? in.readInt() : layout;
+            boolean resample = format != SurfaceData.FORMAT;
             int tx = in.readInt();
             int tz = in.readInt();
             if (tx != expectedTileX || tz != expectedTileZ) {
@@ -676,7 +689,7 @@ public final class MapTile {
                     throw new IOException("Invalid or duplicate chunk index: " + localIdx);
                 }
                 long stamp = in.readLong();
-                if (legacy) stamp = 0L;
+                if (resample) stamp = 0L;
                 int off = i * SurfaceData.COLUMNS;
                 SurfaceData.readCompactChunk(in, tile.colors, off, tile.heights, off);
                 SurfaceData.readBlockLayer(in, tile.blocks, off);
