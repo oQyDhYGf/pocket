@@ -279,8 +279,8 @@ final class MapTileStoreRecoveryTest {
 
     @Test
     void unreadableLodParentIsRebuiltFromAllItsChildren() throws Exception {
-        int grass = MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL);
-        int stone = MapColor.STONE.calculateARGBColor(MapColor.Brightness.NORMAL);
+        int grass = unlit(MapColor.GRASS);
+        int stone = unlit(MapColor.STONE);
         try (MapTileStore store = open("lod")) {
             for (int tx = 0; tx < 2; tx++) {
                 for (int tz = 0; tz < 2; tz++) {
@@ -309,7 +309,7 @@ final class MapTileStoreRecoveryTest {
 
     @Test
     void negativeTileAndLodCoordinatesRoundTrip() throws Exception {
-        int grass = MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL);
+        int grass = unlit(MapColor.GRASS);
         try (MapTileStore store = open("negative")) {
             store.putChunk(DIM, -1, -1, GRASS, 0, H64, 0, 1L);
             store.putChunk(DIM, -33, -1, GRASS, 0, H64, 0, 2L);
@@ -373,5 +373,11 @@ final class MapTileStoreRecoveryTest {
         assertFalse(Files.exists(lod));
         assertTrue(Files.exists(fresh), "a temp file of a running write is kept");
         assertTrue(Files.exists(keep));
+    }
+
+    /** A map color as drawn images keep it: at its normal shade, with no block light on it. */
+    private static int unlit(MapColor color) {
+        return SurfaceData.lightAlpha(0) << 24
+                | (color.calculateARGBColor(MapColor.Brightness.NORMAL) & 0xFFFFFF);
     }
 }

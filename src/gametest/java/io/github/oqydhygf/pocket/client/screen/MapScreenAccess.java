@@ -10,6 +10,21 @@ public final class MapScreenAccess {
         screen.setHeatmapForTest(on);
     }
 
+    /** Forces night (or day) on the 2D map at once. */
+    public static void setNightMode(MapScreen screen, boolean on) {
+        screen.setNightModeForTest(on);
+    }
+
+    /** Lets the 2D map follow the world's time again, at once. */
+    public static void followWorldTime(MapScreen screen) {
+        screen.followWorldTimeForTest();
+    }
+
+    /** The darkness the 2D map is drawn at now, 0 (day) to 1 (night). */
+    public static float darkness(MapScreen screen) {
+        return screen.darknessForTest();
+    }
+
     /** Opens the right-click menu at a map position, as a click there would. */
     public static void openContextMenu(MapScreen screen, double mouseX, double mouseY) {
         screen.openContextMenuForTest(mouseX, mouseY);

@@ -29,6 +29,9 @@ public final class PocketSettings {
     public static final String MAP_DETAILED_TEXTURES = UiText.mark("Detailed textures");
     public static final String MAP_TEXTURE_COLORS = UiText.mark("Texture colors");
     public static final String MAP_CLASSIC_COLORS = UiText.mark("Classic colors");
+    public static final String MAP_NIGHT_WORLD_TIME = UiText.mark("Follow world time");
+    public static final String MAP_NIGHT_ALWAYS = UiText.mark("Always night");
+    public static final String MAP_NIGHT_NEVER = UiText.mark("Never");
 
     public final ConfigStore store;
     public final Setting<Boolean> overlays;
@@ -136,6 +139,7 @@ public final class PocketSettings {
     public final Setting<Boolean> mapFillUnseen;
     public final Setting<Boolean> mapRefreshSaved;
     public final Setting<String> map2dStyle;
+    public final Setting<String> mapNight;
     public final Setting<Boolean> map3dTextures;
     public final Setting<Boolean> mapCaverns;
     public final Setting<Boolean> mapLive3DUpdates;
@@ -1117,6 +1121,19 @@ public final class PocketSettings {
                                                 MAP_DETAILED_TEXTURES,
                                                 MAP_TEXTURE_COLORS,
                                                 MAP_CLASSIC_COLORS)))
+                        .inSection("Appearance", -5);
+        mapNight =
+                store.register(
+                                Setting.choice(
+                                        "map.night",
+                                        "Map",
+                                        "2D map at night",
+                                        "Follow world time darkens the 2D map as night falls where you are (and a little in rain), so what torches, lava and other lights light stands out. Always night keeps it dark, Never keeps it in daylight. The night tool on the map switches between Always night and Follow world time.",
+                                        MAP_NIGHT_WORLD_TIME,
+                                        List.of(
+                                                MAP_NIGHT_WORLD_TIME,
+                                                MAP_NIGHT_ALWAYS,
+                                                MAP_NIGHT_NEVER)))
                         .inSection("Appearance", -5);
         map3dTextures =
                 toggle(

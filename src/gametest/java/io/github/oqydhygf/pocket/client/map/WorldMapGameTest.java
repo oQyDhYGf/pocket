@@ -83,6 +83,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 test3DZoomLimitStreamingAndGpuPersistence(context, game);
                 testTexturesWaypointsAndHeatmap(context, game);
                 testSeeThroughGallery(context, game);
+                testLightAndNightMode(context, game);
                 test3DFaithfulScene(context, game);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
@@ -1291,6 +1292,117 @@ public final class WorldMapGameTest implements FabricClientGameTest {
             context.takeScreenshot("gallery-" + names[i]);
         }
         server.runCommand("forceload remove -64 6 -20 46");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(8, 8, 2.5));
+        server.runCommand("tp @a 8 10 8 0 0");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(4);
+    }
+
+    /**
+     * A dark stone yard lit by torches, lanterns, glowstone, a campfire and a lava pool,
+     * photographed by day and in night mode, zoomed out and up close. Light placed after the map
+     * recorded the yard must reach it too.
+     */
+    private static void testLightAndNightMode(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("forceload add -64 50 -41 73");
+        server.runCommand("tp @a -52 45 61 0 90");
+        server.runCommand("fill -64 19 50 -41 19 73 minecraft:stone");
+        server.runCommand("fill -64 20 50 -41 20 73 minecraft:stone_bricks");
+        server.runCommand("fill -64 21 50 -41 30 73 minecraft:air");
+        // Lights all but the north-west corner, which stays dark: a lava pool, a glowstone path,
+        // torches, lanterns, a campfire and a sea lantern.
+        server.runCommand("fill -61 20 64 -58 20 67 minecraft:lava");
+        server.runCommand("fill -52 20 62 -52 20 71 minecraft:glowstone");
+        server.runCommand("setblock -47 21 62 minecraft:torch");
+        server.runCommand("setblock -47 21 68 minecraft:torch");
+        server.runCommand("setblock -44 21 65 minecraft:lantern");
+        server.runCommand("setblock -44 21 71 minecraft:lantern");
+        server.runCommand("setblock -57 21 71 minecraft:campfire");
+        server.runCommand("setblock -49 21 56 minecraft:sea_lantern");
+        game.getConnection().waitForClientboundPackets();
+        game.getConnection().waitForChunksRender();
+        context.waitTicks(20);
+
+        // Light that arrives after the yard was recorded reaches the map as well.
+        server.runCommand("setblock -62 21 70 minecraft:jack_o_lantern");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(10);
+        context.runOnClient(
+                client -> {
+                    MapTile tile =
+                            PocketClient.map()
+                                    .store()
+                                    .getLoadedTile(
+                                            "minecraft:overworld",
+                                            MapTile.tileCoord(-63 >> 4),
+                                            MapTile.tileCoord(50 >> 4));
+                    check(tile != null, "The yard's tile must be loaded");
+                    int off = tile.chunkDataOffset(MapTile.localIndex(-63 >> 4, 70 >> 4));
+                    check(off >= 0, "The yard's chunk must be recorded");
+                    // Beside the jack o'lantern, and far from any light.
+                    int lit = tile.floorsArray()[off + (((70 & 15) << 4) | (-63 & 15))];
+                    int farOff = tile.chunkDataOffset(MapTile.localIndex(-64 >> 4, 50 >> 4));
+                    int dark = tile.floorsArray()[farOff + (((50 & 15) << 4) | (-64 & 15))];
+                    check(
+                            SurfaceData.floorLight(lit) == 14 && SurfaceData.floorLight(dark) == 0,
+                            "New light must reach the map: lit "
+                                    + SurfaceData.floorLight(lit)
+                                    + ", dark "
+                                    + SurfaceData.floorLight(dark));
+                    if (!(client.gui.screen() instanceof MapScreen)) MapScreen.open(client, null);
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
+                    MapScreenAccess.setNightMode(screen, false);
+                    screen.setViewImmediate(-52.5, 61.5, 2.6);
+                });
+        context.waitTicks(6);
+        context.takeScreenshot("light-day");
+        context.runOnClient(
+                client -> MapScreenAccess.setNightMode((MapScreen) client.gui.screen(), true));
+        context.waitTicks(6);
+        context.takeScreenshot("light-night");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(-56, 62, 4.3));
+        context.waitTicks(6);
+        context.takeScreenshot("light-night-closeup");
+        context.runOnClient(
+                client -> MapScreenAccess.setNightMode((MapScreen) client.gui.screen(), false));
+        context.waitTicks(6);
+        context.takeScreenshot("light-day-closeup");
+
+        // Following the world's time: day at noon, night at midnight, part of the way at dusk.
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.followWorldTime(screen);
+                    screen.setViewImmediate(-52.5, 61.5, 2.6);
+                    float noon = MapScreenAccess.darkness(screen);
+                    check(noon == 0.0f, "Noon must be day on the map: " + noon);
+                });
+        float[] darkness = new float[2];
+        String[][] times = {{"midnight", "light-world-midnight"}, {"12700", "light-world-dusk"}};
+        for (int i = 0; i < times.length; i++) {
+            int at = i;
+            server.runCommand("time set " + times[i][0]);
+            game.getConnection().waitForClientboundPackets();
+            context.waitTicks(20);
+            context.runOnClient(
+                    client ->
+                            darkness[at] =
+                                    MapScreenAccess.darkness((MapScreen) client.gui.screen()));
+            context.takeScreenshot(times[i][1]);
+        }
+        check(darkness[0] == 1.0f, "Midnight must be night on the map: " + darkness[0]);
+        check(
+                darkness[1] > 0.2f && darkness[1] < 0.8f,
+                "Dusk must lie between day and night on the map: " + darkness[1]);
+        server.runCommand("time set noon");
+        game.getConnection().waitForClientboundPackets();
+
+        server.runCommand("forceload remove -64 50 -41 73");
         context.runOnClient(
                 client -> ((MapScreen) client.gui.screen()).setViewImmediate(8, 8, 2.5));
         server.runCommand("tp @a 8 10 8 0 0");

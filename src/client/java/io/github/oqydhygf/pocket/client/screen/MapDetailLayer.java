@@ -4,6 +4,7 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.map.BlockAppearance;
 import io.github.oqydhygf.pocket.client.map.MapClientService;
+import io.github.oqydhygf.pocket.client.map.MapLighting;
 import io.github.oqydhygf.pocket.client.map.TexturedColorizer;
 import io.github.oqydhygf.pocket.client.mixin.GuiGraphicsExtractorAccessor;
 import io.github.oqydhygf.pocket.map.MapTile;
@@ -22,7 +23,8 @@ import net.minecraft.world.level.material.MapColor;
  * game's per-position model variants, flowers draw as petal spots on the ground, cross-shaped
  * plants as a tint, and partial blocks (torches, fences...) as their top faces. Anything that is
  * not a full opaque cube is drawn over the block recorded under it, which shows through its gaps
- * and see-through pixels (glass, panes, leaves).
+ * and see-through pixels (glass, panes, leaves). Each column is lit by its block light, from day to
+ * night, like the map image under it ({@link MapLighting}).
  */
 final class MapDetailLayer {
     /** Real block textures fade in over the map image from this zoom (2^3 = 8 px/block)... */
@@ -61,6 +63,7 @@ final class MapDetailLayer {
             int width,
             int height,
             int alpha,
+            float darkness,
             TexturedColorizer colorizer,
             BlockAppearance look,
             GpuTextureView atlas) {}
@@ -79,7 +82,8 @@ final class MapDetailLayer {
             double cxScreen,
             double cyScreen,
             double logZoom,
-            float mapAlpha) {
+            float mapAlpha,
+            float darkness) {
         MapClientService map = PocketClient.map();
         TexturedColorizer colorizer = map == null ? null : map.detailColorizer();
         if (colorizer == null || logZoom < DETAIL_FADE_START || minecraft == null) {
@@ -125,6 +129,7 @@ final class MapDetailLayer {
                         width,
                         height - top,
                         alpha,
+                        darkness,
                         colorizer,
                         look,
                         atlas);
@@ -148,6 +153,7 @@ final class MapDetailLayer {
                     cyScreen,
                     ppb,
                     alpha,
+                    darkness,
                     minBx,
                     maxBx,
                     minBz,
@@ -228,13 +234,14 @@ final class MapDetailLayer {
             double cyScreen,
             double ppb,
             int alpha,
+            float darkness,
             int minBx,
             int maxBx,
             int minBz,
             int maxBz) {
         BlockAppearance look = colorizer.appearance();
         batch.begin(atlas, new ScreenRectangle(0, top, width, Math.max(1, height - top)));
-        Cell cell = new Cell(batch, look, ppb, alpha);
+        Cell cell = new Cell(batch, look, ppb, alpha, darkness);
         TexturedColorizer.Columns cols = this.columns;
         for (int cz = minBz >> 4; cz <= maxBz >> 4; cz++) {
             for (int cx = minBx >> 4; cx <= maxBx >> 4; cx++) {
@@ -248,6 +255,7 @@ final class MapDetailLayer {
                 byte[] colors = tile.colorsArray();
                 int[] blocks = tile.blocksArray();
                 if (blocks == null) continue;
+                int[] floors = tile.floorsArray();
                 System.arraycopy(colors, off, packed, 0, SurfaceData.COLUMNS);
                 tile.reliefWindows(localIdx, loadedTiles, surface, floor);
                 SurfaceData.relief(surface, shade);
@@ -255,15 +263,7 @@ final class MapDetailLayer {
                 SurfaceData.reliefCorners(surface, corners);
                 SurfaceData.reliefCorners(floor, floorCorners);
                 colorizer.resolve(
-                        packed,
-                        blocks,
-                        tile.floorsArray(),
-                        off,
-                        shade,
-                        floorShade,
-                        cx << 4,
-                        cz << 4,
-                        cols);
+                        packed, blocks, floors, off, shade, floorShade, cx << 4, cz << 4, cols);
                 for (int i = 0; i < SurfaceData.COLUMNS; i++) {
                     if (packed[i] == 0) continue;
                     int bx = (cx << 4) | (i & 15);
@@ -273,7 +273,8 @@ final class MapDetailLayer {
                             bx,
                             bz,
                             cxScreen + (bx - viewCenterX) * ppb,
-                            cyScreen + (bz - viewCenterZ) * ppb);
+                            cyScreen + (bz - viewCenterZ) * ppb,
+                            SurfaceData.floorLight(floors[off + i]));
                     int corner = i * 4;
                     int colShade = cols.shade[i];
                     int ground = cols.ground[i];
@@ -337,7 +338,7 @@ final class MapDetailLayer {
                         // Water darkens evenly with its depth; everything else shades by corner.
                         boolean water =
                                 (packed[i] & 0xFF) >> 2 == MapColor.WATER.id
-                                        && SurfaceData.floorDepth(tile.floorsArray()[off + i]) > 0;
+                                        && SurfaceData.floorDepth(floors[off + i]) > 0;
                         if (water) Arrays.fill(flatCorners, colShade & 0xFF);
                         // The ground under a decoration is its recorded floor when known.
                         boolean onFloor = !water && ground == cols.floor[i];
@@ -358,7 +359,8 @@ final class MapDetailLayer {
     /**
      * Draws the layers of one column's square, each over the ones before: {@link #at} moves it to a
      * column. Shades are opaque gray multipliers, and corners the column's corner brightnesses
-     * ({@link SurfaceData#reliefCorners}) from {@code cornerOff}.
+     * ({@link SurfaceData#reliefCorners}) from {@code cornerOff}. Everything drawn is lit by the
+     * column's block light.
      */
     private static final class Cell {
         private final MapDetailBatch batch;
@@ -366,34 +368,44 @@ final class MapDetailLayer {
         private final float[] plain;
         private final double ppb;
         private final int alpha;
+        private final float darkness;
         private final int[] levels = new int[4];
         private int bx;
         private int bz;
         private double ox;
         private double oy;
+        private int light;
 
-        Cell(MapDetailBatch batch, BlockAppearance look, double ppb, int alpha) {
+        Cell(MapDetailBatch batch, BlockAppearance look, double ppb, int alpha, float darkness) {
             this.batch = batch;
             this.look = look;
             this.plain = look.plainUv();
             this.ppb = ppb;
             this.alpha = alpha;
+            this.darkness = darkness;
         }
 
         /**
-         * Moves to block column {@code (bx, bz)}, whose north-west corner is on screen at (ox, oy).
+         * Moves to block column {@code (bx, bz)}, whose north-west corner is on screen at (ox, oy),
+         * lit by block light {@code light}.
          */
-        void at(int bx, int bz, double ox, double oy) {
+        void at(int bx, int bz, double ox, double oy, int light) {
             this.bx = bx;
             this.bz = bz;
             this.ox = ox;
             this.oy = oy;
+            this.light = light;
+        }
+
+        /** An opaque color lit by the column's light. */
+        private int lit(int color) {
+            return MapLighting.light(color, light, darkness);
         }
 
         /** Covers the column with an opaque {@code color}, {@code share} (0 to 1) of the way. */
         void fill(int color, float share) {
             int a = Math.round(alpha * share);
-            rect(ox, oy, ox + ppb, oy + ppb, (a << 24) | (color & 0xFFFFFF));
+            rect(ox, oy, ox + ppb, oy + ppb, (a << 24) | (lit(color) & 0xFFFFFF));
         }
 
         /**
@@ -457,7 +469,7 @@ final class MapDetailLayer {
                     int v = (k + first) & 3;
                     int level = levels[v];
                     int shade = 0xFF000000 | level << 16 | level << 8 | level;
-                    int color = tinted ? TexturedColorizer.multiply(tint, shade) : shade;
+                    int color = lit(tinted ? TexturedColorizer.multiply(tint, shade) : shade);
                     batch.vertex(
                             (float) (ox + c[v * 4] * ppb),
                             (float) (oy + c[v * 4 + 1] * ppb),
@@ -477,7 +489,7 @@ final class MapDetailLayer {
             double dz = (((hash >>> 8) & 7) - 3.5) / 16.0 * 0.8;
             int color =
                     (alpha << 24)
-                            | (TexturedColorizer.multiply(look.accentColor(state), shade)
+                            | (lit(TexturedColorizer.multiply(look.accentColor(state), shade))
                                     & 0xFFFFFF);
             double px = ppb / 16.0;
             double x0 = ox + (0.5 + dx) * ppb;

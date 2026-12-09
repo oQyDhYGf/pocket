@@ -98,10 +98,10 @@ public final class SurfaceData {
     public static final int FORMAT = 5;
 
     /**
-     * Bumped whenever the same surface data draws differently ({@link #relief}, the classic
-     * colors), so saved zoomed-out images are redrawn.
+     * Bumped whenever the same surface data draws differently ({@link #relief}, the classic colors,
+     * the light in the images' alpha), so saved zoomed-out images are redrawn.
      */
-    public static final int DRAWING = 2;
+    public static final int DRAWING = 3;
 
     /** How far under a column's surface (water or see-through block) its floor is looked for. */
     public static final int MAX_FLOOR_DEPTH = 64;
@@ -114,6 +114,21 @@ public final class SurfaceData {
 
     /** The brightest block light, next to a torch, glowstone or lava. */
     public static final int MAX_LIGHT = 15;
+
+    // Drawn images keep each pixel's light in its alpha: from LIT_ALPHA (unlit) up to 255 (fully
+    // lit). Lower alpha is where an image fades out at the edge of what was explored.
+    private static final int LIT_ALPHA = 128;
+    private static final float[] LIGHT_GLOW = new float[MAX_LIGHT + 1];
+
+    static {
+        for (int level = 0; level <= MAX_LIGHT; level++) {
+            // The game's brightness for a block light level, at its default brightness setting.
+            float f = level / (float) MAX_LIGHT;
+            float lit = f / (4.0f - 3.0f * f);
+            float lifted = 1.0f - (float) Math.pow(1.0f - lit, 4);
+            LIGHT_GLOW[level] = 0.5f * lit + 0.5f * lifted;
+        }
+    }
 
     private static final int WATER_COLOR = MapColor.WATER.id;
 
@@ -240,6 +255,22 @@ public final class SurfaceData {
     /** The block light over a column (0 to 15), from its floor word. */
     public static int floorLight(int floor) {
         return (floor >>> LIGHT_SHIFT) & LIGHT_MASK;
+    }
+
+    /**
+     * How brightly a block light level lights what it shines on, 0 (unlit) to 1 (full): the game's
+     * own brightness curve at its default brightness setting.
+     */
+    public static float lightGlow(int light) {
+        return LIGHT_GLOW[Math.clamp(light, 0, MAX_LIGHT)];
+    }
+
+    /**
+     * The alpha a drawn map image keeps a pixel's block light in (see {@link #rasterizeChunkArgb}):
+     * {@value #LIT_ALPHA} when unlit, up to 255 when fully lit.
+     */
+    public static int lightAlpha(int light) {
+        return LIT_ALPHA + Math.round((255 - LIT_ALPHA) * lightGlow(light));
     }
 
     /** Global block state ID of a floor, or 0 when unknown. */
@@ -1539,7 +1570,9 @@ public final class SurfaceData {
     /**
      * Rasterizes a 16×16 chunk with the installed {@link #colorizer()} into an ARGB pixel buffer,
      * shaded by the {@link #relief} of its windows (see {@link #copyIntoWindows}). {@code
-     * originX/Z} is the chunk's north-west world column (used for biome tint noise).
+     * originX/Z} is the chunk's north-west world column (used for biome tint noise). Each drawn
+     * pixel keeps its column's block light in its alpha ({@link #lightAlpha}), for the map to light
+     * when it draws the image; empty columns stay fully transparent.
      */
     public static void rasterizeChunkArgb(
             byte[] colors,
@@ -1604,6 +1637,12 @@ public final class SurfaceData {
                 originX,
                 originZ,
                 pixels);
+        for (int i = 0; i < COLUMNS; i++) {
+            int p = pixels[i];
+            if ((p & 0xFF000000) == 0) continue;
+            int light = floors == null ? 0 : floorLight(floors[blockOff + i]);
+            pixels[i] = lightAlpha(light) << 24 | (p & 0xFFFFFF);
+        }
         for (int lz = 0; lz < CHUNK_SIDE; lz++) {
             System.arraycopy(pixels, lz << 4, dstArgb, (dstY + lz) * dstStride + dstX, CHUNK_SIDE);
         }
@@ -1612,6 +1651,7 @@ public final class SurfaceData {
     /**
      * Downsamples a {@code srcSize × srcSize} ARGB image by 2×2 into a quadrant of {@code dstArgb},
      * averaging only non-transparent pixels so explored coastlines stay crisp against empty space.
+     * Their alpha (the light they keep, see {@link #rasterizeChunkArgb}) is averaged too.
      */
     public static void downsample2x2(
             int[] srcArgb, int srcSize, int[] dstArgb, int dstX, int dstY, int dstStride) {
@@ -1626,26 +1666,30 @@ public final class SurfaceData {
                 int p1 = srcArgb[sy0 + sx + 1];
                 int p2 = srcArgb[sy1 + sx];
                 int p3 = srcArgb[sy1 + sx + 1];
-                int r = 0, g = 0, b = 0, count = 0;
+                int a = 0, r = 0, g = 0, b = 0, count = 0;
                 if ((p0 & 0xFF000000) != 0) {
+                    a += p0 >>> 24;
                     r += (p0 >>> 16) & 0xFF;
                     g += (p0 >>> 8) & 0xFF;
                     b += p0 & 0xFF;
                     count++;
                 }
                 if ((p1 & 0xFF000000) != 0) {
+                    a += p1 >>> 24;
                     r += (p1 >>> 16) & 0xFF;
                     g += (p1 >>> 8) & 0xFF;
                     b += p1 & 0xFF;
                     count++;
                 }
                 if ((p2 & 0xFF000000) != 0) {
+                    a += p2 >>> 24;
                     r += (p2 >>> 16) & 0xFF;
                     g += (p2 >>> 8) & 0xFF;
                     b += p2 & 0xFF;
                     count++;
                 }
                 if ((p3 & 0xFF000000) != 0) {
+                    a += p3 >>> 24;
                     r += (p3 >>> 16) & 0xFF;
                     g += (p3 >>> 8) & 0xFF;
                     b += p3 & 0xFF;
@@ -1654,7 +1698,7 @@ public final class SurfaceData {
                 dstArgb[dy + x] =
                         count == 0
                                 ? 0
-                                : 0xFF000000
+                                : (a / count) << 24
                                         | ((r / count) << 16)
                                         | ((g / count) << 8)
                                         | (b / count);

@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.client.screen;
 
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -10,6 +11,7 @@ import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.map.Map3DStream;
 import io.github.oqydhygf.pocket.client.map.MapClientService;
 import io.github.oqydhygf.pocket.client.map.MapHeatmap;
+import io.github.oqydhygf.pocket.client.map.MapLighting;
 import io.github.oqydhygf.pocket.client.map.MapTileTextures;
 import io.github.oqydhygf.pocket.client.mixin.GuiGraphicsExtractorAccessor;
 import io.github.oqydhygf.pocket.client.render.Map3DRenderState;
@@ -46,6 +48,7 @@ import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.core.registries.Registries;
@@ -146,6 +149,8 @@ public final class MapScreen extends Screen {
     // Heatmap choice lasts for the session, like the view.
     private static boolean heatmapOn;
     private static String heatmapScan;
+    // How fast the 2D map's darkness moves toward night or day, per second (0 day, 1 night).
+    private static final double DARKNESS_RATE = 2.0;
 
     /** The map that may hold a heatmap image and 3D requests, until it is left for good. */
     private static MapScreen live;
@@ -171,6 +176,8 @@ public final class MapScreen extends Screen {
     private double panVelX;
     private double panVelZ;
     private long lastFrameNanos;
+    // The darkness shown, easing toward targetDarkness(); NaN until the first frame sets it.
+    private double shownDarkness = Double.NaN;
     private long lastViewMoveNanos;
     private boolean dragging;
 
@@ -288,6 +295,26 @@ public final class MapScreen extends Screen {
     void setHeatmapForTest(boolean on) {
         heatmapOn = on;
         heatmap.invalidate();
+    }
+
+    /** Forces night (or day) on the 2D map at once, without easing into it (tests). */
+    void setNightModeForTest(boolean on) {
+        PocketSettings settings = PocketClient.settings();
+        settings.mapNight.edit(
+                on ? PocketSettings.MAP_NIGHT_ALWAYS : PocketSettings.MAP_NIGHT_NEVER);
+        shownDarkness = Double.NaN;
+    }
+
+    /** Lets the 2D map follow the world's time again, at once (tests). */
+    void followWorldTimeForTest() {
+        PocketClient.settings().mapNight.edit(PocketSettings.MAP_NIGHT_WORLD_TIME);
+        shownDarkness = Double.NaN;
+    }
+
+    /** The darkness the 2D map is drawn at now, 0 (day) to 1 (night) (tests). */
+    float darknessForTest() {
+        updateDarkness(0.0);
+        return darkness();
     }
 
     /** Opens the right-click menu at a map position, as a click there would (tests). */
@@ -458,6 +485,18 @@ public final class MapScreen extends Screen {
                                     rebuildWidgets();
                                 }));
         heatmapTool.setSelected(() -> heatmapOn);
+        toolX -= MapToolButton.WIDTH;
+        MapToolButton nightTool =
+                addRenderableWidget(
+                        MapToolButton.toggle(
+                                toolX,
+                                barY,
+                                MapToolButton.NIGHT,
+                                UiText.component("Night mode"),
+                                UiText.component(
+                                        "Darken the 2D map to night, so what torches, lava and other lights light stands out. Off, it follows the world's time of day (unless the map settings say otherwise)."),
+                                button -> toggleNight()));
+        nightTool.setSelected(this::alwaysNight);
         toolX -= MapToolButton.WIDTH;
         addRenderableWidget(
                 MapToolButton.action(
@@ -760,6 +799,51 @@ public final class MapScreen extends Screen {
     /** Store key of the map shown: the dimension's caverns or its top. */
     private String surfaceKey() {
         return cavesKey != null && showCaverns() ? cavesKey : dimension;
+    }
+
+    private boolean alwaysNight() {
+        return PocketSettings.MAP_NIGHT_ALWAYS.equals(PocketClient.settings().mapNight.get());
+    }
+
+    /** Switches the 2D map between always night and following the world's time. */
+    private void toggleNight() {
+        PocketSettings settings = PocketClient.settings();
+        settings.mapNight.edit(
+                alwaysNight()
+                        ? PocketSettings.MAP_NIGHT_WORLD_TIME
+                        : PocketSettings.MAP_NIGHT_ALWAYS);
+        settings.store.save();
+    }
+
+    /**
+     * How dark the 2D map should be, 0 (day) to 1 (night): as the settings say, or following the
+     * time of day where the player is, when the map shows that dimension.
+     */
+    private double targetDarkness() {
+        String mode = PocketClient.settings().mapNight.get();
+        if (PocketSettings.MAP_NIGHT_ALWAYS.equals(mode)) return 1.0;
+        if (PocketSettings.MAP_NIGHT_NEVER.equals(mode)) return 0.0;
+        ClientLevel level = minecraft == null ? null : minecraft.level;
+        if (level == null || !level.dimension().identifier().toString().equals(dimension)) {
+            return 0.0;
+        }
+        return MapLighting.worldDarkness(level);
+    }
+
+    /** Eases the shown darkness toward its target, {@code dt} seconds after the last frame. */
+    private void updateDarkness(double dt) {
+        double target = targetDarkness();
+        if (Double.isNaN(shownDarkness)) {
+            shownDarkness = target;
+        } else {
+            double step = DARKNESS_RATE * dt;
+            shownDarkness += Math.clamp(target - shownDarkness, -step, step);
+        }
+    }
+
+    /** The darkness the 2D map is drawn at: the shown darkness, at its stage. */
+    private float darkness() {
+        return Double.isNaN(shownDarkness) ? 0.0f : MapLighting.stage((float) shownDarkness);
     }
 
     private void toggleCaverns() {
@@ -1545,6 +1629,7 @@ public final class MapScreen extends Screen {
         lastFrameNanos = now;
         double alpha = 1.0 - Math.exp(-SMOOTH_RATE * dt);
         applyHeldKeys(dt);
+        updateDarkness(dt);
 
         // A flicked map keeps moving and slows down.
         if (drag == Drag.NONE && (glideX != 0 || glideZ != 0)) {
@@ -1857,7 +1942,8 @@ public final class MapScreen extends Screen {
                 cxScreen,
                 cyScreen,
                 logZoom,
-                mapAlpha);
+                mapAlpha,
+                darkness());
         renderHeatmap(graphics, top, ppb);
 
         // Prefetch 1 tile ring ahead in the direction of panning.
@@ -1878,12 +1964,47 @@ public final class MapScreen extends Screen {
     }
 
     /**
-     * Draws a map image over an exact (unrounded) screen rectangle, faded by {@link #mapAlpha}
-     * while switching to or from 3D. The rectangle is placed through the pose, since the GUI's own
-     * rectangles snap to whole GUI pixels.
+     * Draws a map image over an exact (unrounded) screen rectangle, lit by the light it keeps (see
+     * {@link MapLighting}) by day or at night.
      */
     private void blitMap(
             GuiGraphicsExtractor graphics,
+            GpuTextureView view,
+            GpuSampler sampler,
+            float x0,
+            float y0,
+            float x1,
+            float y1,
+            float u0,
+            float u1,
+            float v0,
+            float v1) {
+        blitImage(
+                graphics,
+                MapLighting.PIPELINE,
+                MapLighting.vertexColor(mapAlpha, darkness()),
+                view,
+                sampler,
+                x0,
+                y0,
+                x1,
+                y1,
+                u0,
+                u1,
+                v0,
+                v1);
+    }
+
+    /**
+     * Draws an image over an exact (unrounded) screen rectangle of the map with a vertex {@code
+     * color}: for a plain image, white faded by {@link #mapAlpha} while switching to or from 3D.
+     * The rectangle is placed through the pose, since the GUI's own rectangles snap to whole GUI
+     * pixels.
+     */
+    private void blitImage(
+            GuiGraphicsExtractor graphics,
+            RenderPipeline pipeline,
+            int color,
             GpuTextureView view,
             GpuSampler sampler,
             float x0,
@@ -1900,7 +2021,7 @@ public final class MapScreen extends Screen {
                 .pocket$guiRenderState()
                 .addGuiElement(
                         new BlitRenderState(
-                                RenderPipelines.GUI_TEXTURED,
+                                pipeline,
                                 TextureSetup.singleTexture(view, sampler),
                                 pose,
                                 0,
@@ -1911,7 +2032,7 @@ public final class MapScreen extends Screen {
                                 u1,
                                 v0,
                                 v1,
-                                ARGB.white(mapAlpha),
+                                color,
                                 new ScreenRectangle(0, top, width, Math.max(1, height - top))));
     }
 
@@ -2115,9 +2236,9 @@ public final class MapScreen extends Screen {
                 1.0F);
     }
 
-    /** Tools showing in the top-right group (the roof cut joins only in 3D ceilings). */
+    /** Tools showing in the top-right group (the roof cut joins only in ceiling dimensions). */
     private int visibleTools() {
-        return roofCutButton != null && roofCutButton.visible ? 4 : 3;
+        return roofCutButton != null && roofCutButton.visible ? 5 : 4;
     }
 
     /** Where the right-hand column continues below the tool group. */
@@ -2922,7 +3043,20 @@ public final class MapScreen extends Screen {
         float sy1 = (float) (cyScreen + (heatmap.maxWorldZ() - viewCenterZ) * ppb);
         if (sx1 <= 0 || sx0 >= width || sy1 <= top || sy0 >= height) return;
         GpuSampler linear = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-        blitMap(graphics, view, linear, sx0, sy0, sx1, sy1, 0.0F, 1.0F, 0.0F, 1.0F);
+        blitImage(
+                graphics,
+                RenderPipelines.GUI_TEXTURED,
+                ARGB.white(mapAlpha),
+                view,
+                linear,
+                sx0,
+                sy0,
+                sx1,
+                sy1,
+                0.0F,
+                1.0F,
+                0.0F,
+                1.0F);
     }
 
     /** The legend's box: x, y, width, height (bottom left, above the coordinates). */

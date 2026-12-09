@@ -20,7 +20,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The block light recorded over each column. */
+/** The block light recorded over each column, and how drawn map images keep it. */
 final class SurfaceLightTest {
     private static final int MIN_Y = -64;
     private static final int HEIGHT = 384;
@@ -168,5 +168,66 @@ final class SurfaceLightTest {
         assertArrayEquals(
                 floors, Arrays.copyOfRange(loaded.floorsArray(), off, off + SurfaceData.COLUMNS));
         assertEquals(tile.hash(0), loaded.hash(0));
+    }
+
+    @Test
+    void lightGlowsLikeTheGame() {
+        assertEquals(0.0f, SurfaceData.lightGlow(0));
+        assertEquals(1.0f, SurfaceData.lightGlow(15), 1e-6f);
+        for (int level = 1; level <= 15; level++) {
+            assertTrue(SurfaceData.lightGlow(level) > SurfaceData.lightGlow(level - 1));
+        }
+        assertEquals(128, SurfaceData.lightAlpha(0));
+        assertEquals(255, SurfaceData.lightAlpha(15));
+    }
+
+    @Test
+    void drawnImagesKeepTheLightInTheirAlpha() {
+        byte[] colors = new byte[SurfaceData.COLUMNS];
+        short[] heights = new short[SurfaceData.COLUMNS];
+        int[] floors = new int[SurfaceData.COLUMNS];
+        Arrays.fill(colors, SurfaceData.packColor(MapColor.GRASS.id, (short) 64, (short) 64));
+        Arrays.fill(heights, (short) 64);
+        floors[5] = SurfaceData.withLight(0, 15);
+        floors[6] = SurfaceData.withLight(0, 8);
+        colors[7] = 0;
+        heights[7] = SurfaceData.NO_HEIGHT;
+        short[] surface = new short[SurfaceData.WINDOW_CELLS];
+        short[] floor = new short[SurfaceData.WINDOW_CELLS];
+        Arrays.fill(surface, SurfaceData.NO_HEIGHT);
+        Arrays.fill(floor, SurfaceData.NO_HEIGHT);
+        SurfaceData.copyIntoWindows(heights, 0, null, floors, 0, 0, 0, surface, floor);
+        int[] out = new int[SurfaceData.COLUMNS];
+        SurfaceData.rasterizeChunkArgb(
+                colors,
+                0,
+                null,
+                floors,
+                0,
+                surface,
+                floor,
+                out,
+                0,
+                0,
+                SurfaceData.CHUNK_SIDE,
+                0,
+                0,
+                SurfaceData.MAP_COLORS);
+        assertEquals(SurfaceData.lightAlpha(0), out[0] >>> 24);
+        assertEquals(255, out[5] >>> 24);
+        assertEquals(SurfaceData.lightAlpha(8), out[6] >>> 24);
+        assertEquals(0, out[7], "Empty columns stay transparent");
+        assertEquals(out[0] & 0xFFFFFF, out[5] & 0xFFFFFF, "The light is drawn, not baked in");
+    }
+
+    @Test
+    void downsamplingAveragesTheLightOfWhatIsThere() {
+        int unlit = SurfaceData.lightAlpha(0) << 24 | 0x204060;
+        int lit = 0xFF << 24 | 0x204060;
+        int[] src = {unlit, lit, 0, unlit};
+        int[] dst = new int[1];
+        SurfaceData.downsample2x2(src, 2, dst, 0, 0, 1);
+        assertEquals((128 + 255 + 128) / 3, dst[0] >>> 24);
+        assertEquals(0x204060, dst[0] & 0xFFFFFF);
     }
 }

@@ -123,8 +123,7 @@ final class MapTileStoreTest {
             assertEquals(SurfaceData.STATUS_ABSENT, ow.status(MapTile.localIndex(1, 0)));
             assertEquals(SurfaceData.STATUS_ABSENT, ow.status(MapTile.localIndex(2, 0)));
             assertEquals(222L, nether.stamp(MapTile.localIndex(0, 0)));
-            assertEquals(
-                    MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL), lod1.argb[0]);
+            assertEquals(unlit(MapColor.GRASS), lod1.argb[0]);
             assertEquals(0, lod1.argb[511 * 512 + 511]);
         }
     }
@@ -168,9 +167,7 @@ final class MapTileStoreTest {
             MapTileStore.LodTile lod1 = store.getLoadedLod(dim, 1, 0, 0);
             assertNotNull(lod1);
             // Chunk (3, 5) covers level-1 pixels 24-31 across and 40-47 down.
-            assertEquals(
-                    MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL),
-                    lod1.argb[44 * MapTile.TILE_PIXELS + 28]);
+            assertEquals(unlit(MapColor.GRASS), lod1.argb[44 * MapTile.TILE_PIXELS + 28]);
         }
     }
 
@@ -275,7 +272,7 @@ final class MapTileStoreTest {
             }
             int[] lod1 =
                     MapTile.readLodFile(store.lodPath("minecraft:overworld", 1, 0, 0), 1, 0, 0);
-            int grassArgb = MapColor.GRASS.calculateARGBColor(MapColor.Brightness.NORMAL);
+            int grassArgb = unlit(MapColor.GRASS);
             // Chunk (0,0) of each child lands in its own quadrant of the parent.
             assertEquals(grassArgb, lod1[0]);
             assertEquals(grassArgb, lod1[256]);
@@ -348,5 +345,11 @@ final class MapTileStoreTest {
         assertEquals(SurfaceData.NO_HEIGHT, tile.heightAt(idx, 5, 5));
         assertEquals(0, tile.colorAt(idx, 5, 5));
         assertEquals(-1, tile.chunkDataOffset(idx));
+    }
+
+    /** A map color as drawn images keep it: at its normal shade, with no block light on it. */
+    private static int unlit(MapColor color) {
+        return SurfaceData.lightAlpha(0) << 24
+                | (color.calculateARGBColor(MapColor.Brightness.NORMAL) & 0xFFFFFF);
     }
 }
