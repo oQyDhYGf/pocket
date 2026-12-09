@@ -1227,6 +1227,9 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         server.runCommand("setblock -27 15 25 minecraft:tall_seagrass[half=upper]");
         server.runCommand("setblock -25 14 25 minecraft:sea_pickle[pickles=4]");
         server.runCommand("setblock -24 14 26 minecraft:brain_coral_fan");
+        server.runCommand("setblock -26 14 27 minecraft:tube_coral");
+        server.runCommand("setblock -24 14 28 minecraft:oak_fence[waterlogged=true]");
+        server.runCommand("setblock -26 14 29 minecraft:oak_slab[waterlogged=true]");
         game.getConnection().waitForClientboundPackets();
         game.getConnection().waitForChunksRender();
         context.waitTicks(20);
