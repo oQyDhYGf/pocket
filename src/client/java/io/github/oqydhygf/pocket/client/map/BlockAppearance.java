@@ -407,7 +407,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         return stateId > 0 && stateId < stateCount && fluid[stateId];
     }
 
-    /** Fraction of the block's top area covered by its up faces, 0 to 1. */
+    /** Fraction of the block's top area covered by the opaque pixels of its up faces, 0 to 1. */
     public float coverage(int stateId) {
         return stateId > 0 && stateId < stateCount ? coverage[stateId] : 0.0f;
     }

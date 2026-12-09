@@ -285,13 +285,17 @@ final class MapDetailLayer {
                             && surface != 0
                             && !look.onGround(surface)) {
                         // A see-through block over the block under it (glass, a pane, leaves...):
-                        // that block first, showing through the gaps and see-through pixels.
-                        cell.faces(
-                                look.topFaces(cols.floor[i], bx, bz),
-                                cols.floorTint[i],
-                                floorCorners,
-                                corner);
-                        if (floorPlant != 0) {
+                        // that block first, showing through the gaps and see-through pixels. Under
+                        // a top of opaque pixels throughout (slabs, stairs) nothing shows.
+                        boolean hidden = look.coverage(surface) >= 1.0f && !look.isGlass(surface);
+                        if (!hidden) {
+                            cell.faces(
+                                    look.topFaces(cols.floor[i], bx, bz),
+                                    cols.floorTint[i],
+                                    floorCorners,
+                                    corner);
+                        }
+                        if (!hidden && floorPlant != 0) {
                             cell.decoration(
                                     floorPlant,
                                     cols.floorTopTint[i],
