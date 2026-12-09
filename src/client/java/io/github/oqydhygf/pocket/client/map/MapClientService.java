@@ -701,6 +701,8 @@ public final class MapClientService {
      * about (package-private for unit tests).
      */
     void onSurfaceResponse(MapPayloads.SurfaceResponse payload) {
+        long nowNanos = System.nanoTime();
+        sync.serverAnswered(nowNanos);
         SentRequest sent = inFlight.remove(payload.requestId());
         if (sent != null) {
             for (long p : sent.chunks) inFlightChunks.remove(p);
@@ -708,9 +710,13 @@ public final class MapClientService {
             return;
         }
         MapSync.Sent synced = sync.claim(payload.requestId());
-        if (synced == null) return;
-        int surfaces = applySurfaces(synced.key(), synced.chunks(), payload);
-        sync.answered(synced, payload, surfaces, System.nanoTime());
+        if (synced != null) {
+            int surfaces = applySurfaces(synced.key(), synced.chunks(), payload);
+            sync.answered(synced, payload, surfaces, nowNanos);
+            return;
+        }
+        MapSync.Sent late = sync.claimLate(payload.requestId());
+        if (late != null) applySurfaces(late.key(), late.chunks(), payload);
     }
 
     /**

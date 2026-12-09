@@ -208,6 +208,54 @@ final class MapSyncTest {
     }
 
     @Test
+    void aBusyServerIsWaitedOnAndLateAnswersAreStillSaved() throws Exception {
+        try (MapTileStore store = new MapTileStore(tempDir, "world", 4L * 1024 * 1024, w -> {})) {
+            FakeHost host = new FakeHost(store);
+            MapSync sync = startWithOneChunk(store, host);
+            int asked = host.last(MapPayloads.SyncSurfaceRequest.class).request().requestId();
+            int sent = host.count(MapPayloads.SyncSurfaceRequest.class);
+            // The map view keeps the server busy: it answers, just not the sync yet.
+            long now = 0;
+            while (now < 3 * MapSync.ANSWER_TIMEOUT_NANOS) {
+                now += 10 * SECOND;
+                sync.serverAnswered(now);
+                sync.tick(now);
+            }
+            assertEquals(sent, host.count(MapPayloads.SyncSurfaceRequest.class), "Not asked again");
+            assertEquals(1, sync.inFlightCount());
+
+            // The server goes quiet: the request is asked again, but its answer is still taken.
+            now += MapSync.ANSWER_TIMEOUT_NANOS;
+            sync.tick(now);
+            assertEquals(MapSync.Phase.SYNCING, sync.phase());
+            now += MapSync.RETRY_DELAY_NANOS;
+            sync.tick(now);
+            assertEquals(sent + 1, host.count(MapPayloads.SyncSurfaceRequest.class));
+            assertNull(sync.claim(asked));
+            MapSync.Sent late = sync.claimLate(asked);
+            assertNotNull(late, "A late answer is still saved");
+            assertArrayEquals(new long[] {ChunkPos.pack(64, 64)}, late.chunks());
+            assertNull(sync.claimLate(asked), "Claimed once");
+        }
+    }
+
+    @Test
+    void requestsWaitingTooLongAreAskedAgainEvenWhileTheServerAnswers() throws Exception {
+        try (MapTileStore store = new MapTileStore(tempDir, "world", 4L * 1024 * 1024, w -> {})) {
+            FakeHost host = new FakeHost(store);
+            MapSync sync = startWithOneChunk(store, host);
+            int sent = host.count(MapPayloads.SyncSurfaceRequest.class);
+            long now = 0;
+            while (now < MapSync.MAX_WAIT_NANOS + MapSync.RETRY_DELAY_NANOS) {
+                now += 10 * SECOND;
+                sync.serverAnswered(now);
+                sync.tick(now);
+            }
+            assertEquals(sent + 1, host.count(MapPayloads.SyncSurfaceRequest.class));
+        }
+    }
+
+    @Test
     void deniedOrCancelledSyncsStop() throws Exception {
         try (MapTileStore store = new MapTileStore(tempDir, "world", 4L * 1024 * 1024, w -> {})) {
             FakeHost host = new FakeHost(store);

@@ -12,6 +12,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -90,7 +91,20 @@ public final class MapSync {
     static final int CHECK_BATCH = MapPayloads.MAX_SURFACE_CHUNKS;
     static final int MAX_IN_FLIGHT = 2;
     static final int MAX_ATTEMPTS = 4;
+
+    /**
+     * How long the server may stay silent before what it was asked is asked again. The server
+     * answers the map view first, so a sync's requests can wait long while the view keeps it busy;
+     * they only time out once the server stops answering anything.
+     */
     static final long ANSWER_TIMEOUT_NANOS = 30_000_000_000L;
+
+    /** How long a request may wait while the server keeps answering others. */
+    static final long MAX_WAIT_NANOS = 600_000_000_000L;
+
+    /** Timed-out requests whose answers are still saved if they arrive. */
+    private static final int MAX_LATE = 2 * MAX_IN_FLIGHT * MAX_ATTEMPTS;
+
     static final long RETRY_DELAY_NANOS = 3_000_000_000L;
     private static final int MAX_HEADER_ATTEMPTS = 3;
 
@@ -124,6 +138,14 @@ public final class MapSync {
     private final ArrayDeque<Region> waiting = new ArrayDeque<>();
     private final List<Region> working = new ArrayList<>();
     private final Map<Integer, Sent> inFlight = new HashMap<>();
+    private final Map<Integer, Sent> late =
+            new LinkedHashMap<>() {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Integer, Sent> eldest) {
+                    return size() > MAX_LATE;
+                }
+            };
+    private long lastAnswerNanos;
 
     private int regionsDone;
     private int failedRegions;
@@ -155,6 +177,7 @@ public final class MapSync {
         listingId = host.nextRequestId();
         firstRequestId = listingId;
         listingSentNanos = nowNanos;
+        lastAnswerNanos = nowNanos;
         host.send(new MapPayloads.SyncRegionsRequest(dimension, listingId));
         return true;
     }
@@ -205,6 +228,7 @@ public final class MapSync {
         waiting.clear();
         working.clear();
         inFlight.clear();
+        late.clear();
     }
 
     // ---------------------------------------------------------------------------------------
@@ -227,8 +251,14 @@ public final class MapSync {
         syncStartNanos = listingSentNanos;
     }
 
+    /** The server answered something, the map view's requests included: it is still there. */
+    void serverAnswered(long nowNanos) {
+        lastAnswerNanos = nowNanos;
+    }
+
     void onHeaders(MapPayloads.SyncHeaders payload, long nowNanos) {
         if (phase != Phase.SYNCING || payload.requestId() != headersId) return;
+        serverAnswered(nowNanos);
         long[] asked = headersRegions;
         headersId = -1;
         headersRegions = null;
@@ -257,10 +287,19 @@ public final class MapSync {
     }
 
     /**
+     * Takes a request that timed out before its answer came, or {@code null}. Its answer is still
+     * worth saving, but its chunks were already asked again, so it is not counted.
+     */
+    @Nullable Sent claimLate(int requestId) {
+        return late.remove(requestId);
+    }
+
+    /**
      * Counts an answer the map service has applied; {@code surfaces} is how many chunk surfaces it
      * saved from it. Chunks the server could not read are asked again later, a few times.
      */
     void answered(Sent sent, MapPayloads.SurfaceResponse payload, int surfaces, long nowNanos) {
+        serverAnswered(nowNanos);
         Region region = sent.region;
         region.inFlight -= sent.chunks.length;
         for (int i = 0; i < sent.chunks.length; i++) {
@@ -315,26 +354,39 @@ public final class MapSync {
         }
     }
 
-    /** Asks again about what the server did not answer in time (dropped packets, restarts). */
+    /** Asks again about what the server did not answer in time. */
     private void expire(long nowNanos) {
-        Iterator<Sent> it = inFlight.values().iterator();
+        Iterator<Map.Entry<Integer, Sent>> it = inFlight.entrySet().iterator();
         while (it.hasNext()) {
-            Sent sent = it.next();
-            if (nowNanos - sent.sentNanos < ANSWER_TIMEOUT_NANOS) continue;
+            Map.Entry<Integer, Sent> entry = it.next();
+            Sent sent = entry.getValue();
+            if (!overdue(sent.sentNanos, nowNanos)) continue;
             it.remove();
+            late.put(entry.getKey(), sent);
             sent.region.inFlight -= sent.chunks.length;
             for (int i = 0; i < sent.chunks.length; i++) {
                 retry(sent.region, sent.chunks[i], sent.hashes[i], sent.stamps[i], nowNanos);
             }
             if (sent.region.done()) completeRegion(sent.region);
         }
-        if (headersId != -1 && nowNanos - headersSentNanos >= ANSWER_TIMEOUT_NANOS) {
+        if (headersId != -1 && overdue(headersSentNanos, nowNanos)) {
             if (++headerAttempts >= MAX_HEADER_ATTEMPTS) {
                 fail(Failure.NO_ANSWER);
                 return;
             }
             sendHeaders(headersRegions, nowNanos);
         }
+    }
+
+    /**
+     * Whether a request sent at {@code sentNanos} has waited too long: the server has answered
+     * nothing for {@link #ANSWER_TIMEOUT_NANOS} since it was sent, or it has waited {@link
+     * #MAX_WAIT_NANOS} in all.
+     */
+    private boolean overdue(long sentNanos, long nowNanos) {
+        long waited = nowNanos - sentNanos;
+        long quiet = Math.min(waited, nowNanos - lastAnswerNanos);
+        return quiet >= ANSWER_TIMEOUT_NANOS || waited >= MAX_WAIT_NANOS;
     }
 
     private void requestHeaders(long nowNanos) {
