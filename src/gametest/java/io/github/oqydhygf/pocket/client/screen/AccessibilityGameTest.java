@@ -52,7 +52,7 @@ final class AccessibilityGameTest {
                         String tooltip = narrationText(range);
                         check(
                                 tooltip.contains(
-                                                "Reach in blocks from your eyes to the targeting box.")
+                                                "How far from your eyes your crosshair can target projectiles.")
                                         && tooltip.contains("Cannot exceed your normal reach.")
                                         && tooltip.contains("Allowed: 0 to 64 blocks"),
                                 "Settings tooltips must retain the full explanation and bounds");

@@ -377,7 +377,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
         context.takeScreenshot("pocket-settings-rendering");
         clickButton(context, "Ranges");
         context.runOnClient(
-                client -> search(client.gui.screen()).setValue("Expanded search none above"));
+                client -> search(client.gui.screen()).setValue("Expanded search 4 below"));
         clickButton(context, "Off");
         context.runOnClient(
                 client ->
