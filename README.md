@@ -63,7 +63,7 @@ Keybinds can be changed under **Controls → Pocket**.
 Pocket works client-side on vanilla servers using client estimates and local 2D map recording. Installing the same JAR on a Fabric server unlocks:
 
 - Exact server-side entity positions, hitboxes, explosion rays, and entity data.
-- Server-streamed unseen and updated map chunks, and the **3D map view**.
+- Server-streamed unseen and updated map chunks, a **map sync** that downloads every chunk the server has saved in a dimension in the background, and the **3D map view**.
 - Mob drop chances in the entity encyclopedia, read from the server's loot tables (including data-pack changes).
 
 On first start, the server creates `config/pocket/server.json`, and edits apply live. If the file cannot be read when the server starts, the map features stay off until it is fixed; a broken edit while the server runs keeps the settings in use. The map features are limited to operators by default (the host of a singleplayer or LAN world counts as one):

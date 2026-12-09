@@ -25,6 +25,7 @@ import io.github.oqydhygf.pocket.client.screen.CommandEditorScreen;
 import io.github.oqydhygf.pocket.client.screen.EntityEncyclopediaScreen;
 import io.github.oqydhygf.pocket.client.screen.GiveSummonScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
+import io.github.oqydhygf.pocket.client.screen.MapSyncHud;
 import io.github.oqydhygf.pocket.client.screen.OverlayScreen;
 import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
 import io.github.oqydhygf.pocket.client.sync.ServerData;
@@ -140,6 +141,7 @@ public class PocketClient implements ClientModInitializer {
                         settings);
         map = new MapClientService(Pocket.configDir().resolve("maps"), settings);
         map.register();
+        map.onSyncFinished(MapSyncHud::announce);
         waypoints = new WaypointStore(Pocket.configDir().resolve("waypoints"));
         WaypointRenderer waypointRenderer = new WaypointRenderer(settings, waypoints);
         KeyMapping.Category keyCategory = KeyMapping.Category.register(Pocket.id("main"));
@@ -210,6 +212,8 @@ public class PocketClient implements ClientModInitializer {
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.CROSSHAIR, Pocket.id("waypoints"), waypointRenderer::extractHud);
         HudElementRegistry.addLast(Pocket.id("scan_progress"), scans::extractHud);
+        // After the scan progress, so it can go underneath it.
+        HudElementRegistry.addLast(Pocket.id("map_sync"), MapSyncHud::extractHud);
         ScreenEvents.AFTER_INIT.register(
                 (client, screen, width, height) -> {
                     if (screen instanceof ChatScreen chat && client.player != null)

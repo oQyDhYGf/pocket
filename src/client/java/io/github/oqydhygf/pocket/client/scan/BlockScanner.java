@@ -98,6 +98,7 @@ public final class BlockScanner {
     private String failedLoad;
     private long paletteChecks, blockReads;
     private int saveTicks;
+    private int hudBottom;
     private boolean pendingPreviewDirty = true;
     private int pendingPreviewLimit = -1;
     private List<PendingChunks.Chunk> pendingPreview = List.of();
@@ -1162,6 +1163,7 @@ public final class BlockScanner {
 
     /** Quiet status in the top-right corner with a small, configurable coordinate preview. */
     public void extractHud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+        hudBottom = 0;
         Minecraft client = Minecraft.getInstance();
         if (client.level != level
                 || client.level == null
@@ -1180,7 +1182,8 @@ public final class BlockScanner {
         int x = graphics.guiWidth() - textWidth - 10;
         int top = effectRowsBottom(client);
         // Opaque text on a backdrop dark enough to read over snow and sky.
-        graphics.fill(x - 4, top + 6, x + textWidth + 4, top + 9 + lines.size() * 11, 0x90000000);
+        hudBottom = top + 9 + lines.size() * 11;
+        graphics.fill(x - 4, top + 6, x + textWidth + 4, hudBottom, 0x90000000);
         for (int i = 0; i < lines.size(); i++)
             graphics.text(
                     client.font,
@@ -1191,8 +1194,16 @@ public final class BlockScanner {
                     false);
     }
 
+    /**
+     * Where the scan progress drawn this frame ends, or 0 when there is none, so HUD lines drawn
+     * after it go underneath.
+     */
+    public int hudBottom() {
+        return hudBottom;
+    }
+
     /** Vanilla draws effect icons in the top-right corner: one row each for good and bad. */
-    private static int effectRowsBottom(Minecraft client) {
+    public static int effectRowsBottom(Minecraft client) {
         if (client.player == null) return 0;
         boolean beneficial = false, harmful = false;
         for (var effect : client.player.getActiveEffects()) {

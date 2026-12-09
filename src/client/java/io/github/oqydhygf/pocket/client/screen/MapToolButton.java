@@ -26,6 +26,7 @@ final class MapToolButton extends PocketButton {
     static final Identifier HEATMAP = Pocket.id("map/heatmap");
     static final Identifier ROOF = Pocket.id("map/roof");
     static final Identifier NIGHT = Pocket.id("map/night");
+    static final Identifier SYNC = Pocket.id("map/sync");
 
     private final Identifier icon;
     private final boolean toggles;

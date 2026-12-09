@@ -184,6 +184,8 @@ public final class MapScreen extends Screen {
     private Button modeButton;
     private Button roofCutButton;
     private MapToolButton heatmapTool;
+    // Shown only when the server can sync the map; the tools are laid out again when that changes.
+    private boolean syncShown;
     private Button heatScanPicker;
     private boolean legendHasPicker;
     private long entered3DNanos;
@@ -516,6 +518,21 @@ public final class MapScreen extends Screen {
                         UiText.component("Center on player"),
                         UiText.component("Center the map on your current position and dimension."),
                         button -> centerOnPlayer()));
+        syncShown = syncAvailable();
+        if (syncShown) {
+            toolX -= MapToolButton.WIDTH;
+            MapToolButton syncTool =
+                    addRenderableWidget(
+                            MapToolButton.toggle(
+                                    toolX,
+                                    barY,
+                                    MapToolButton.SYNC,
+                                    UiText.component("Sync map"),
+                                    UiText.component(
+                                            "Download every chunk the server has saved in this dimension that the map lacks or has out of date. It runs in the background, also with the map closed. Press again to stop; the next sync carries on where it stopped."),
+                                    button -> toggleSync()));
+            syncTool.setSelected(this::syncRunning);
+        }
         toolX -= MapToolButton.WIDTH;
         MapToolButton roofTool =
                 addRenderableWidget(
@@ -591,7 +608,7 @@ public final class MapScreen extends Screen {
     @Override
     public void tick() {
         super.tick();
-        if (dimensionsChanged()) {
+        if (dimensionsChanged() || syncAvailable() != syncShown) {
             rebuildWidgets();
         }
         // Only drive 2D fill/refresh requests when actually viewing in 2D mode.
@@ -2238,7 +2255,29 @@ public final class MapScreen extends Screen {
 
     /** Tools showing in the top-right group (the roof cut joins only in ceiling dimensions). */
     private int visibleTools() {
-        return roofCutButton != null && roofCutButton.visible ? 5 : 4;
+        return 4 + (syncShown ? 1 : 0) + (roofCutButton != null && roofCutButton.visible ? 1 : 0);
+    }
+
+    private static boolean syncAvailable() {
+        MapClientService map = PocketClient.map();
+        return map != null && map.syncAvailable();
+    }
+
+    private boolean syncRunning() {
+        MapClientService map = PocketClient.map();
+        return map != null && map.sync().running();
+    }
+
+    /** Stops a running sync (of whichever map), or starts syncing the map on screen. */
+    private void toggleSync() {
+        MapClientService map = PocketClient.map();
+        if (map == null) return;
+        if (map.sync().running()) {
+            map.cancelSync();
+            showNotice(UiText.component("Map sync stopped"));
+        } else if (!map.startSync(surfaceKey())) {
+            showNotice(UiText.component("The map cannot sync right now"));
+        }
     }
 
     /** Where the right-hand column continues below the tool group. */
@@ -2390,16 +2429,21 @@ public final class MapScreen extends Screen {
         MapClientService map = PocketClient.map();
         if (map == null) return;
         String status = null;
+        double progress = -1.0;
         boolean showingNotice = notice != null && System.nanoTime() < noticeUntilNanos;
         if (showingNotice) {
             status = notice;
-        } else if (mode3D) {
-            if (!map.voxelStream().isSettled() && map.voxelStream().pendingVisibleCount() > 0) {
-                status = UiText.text("Loading 3D chunks");
-            }
-        } else if (map.filling()) {
+        } else if (mode3D
+                && !map.voxelStream().isSettled()
+                && map.voxelStream().pendingVisibleCount() > 0) {
+            status = UiText.text("Loading 3D chunks");
+        } else if (map.sync().running()) {
+            status = MapSyncHud.status(map.sync(), System.nanoTime());
+            progress = map.sync().progress();
+        } else if (!mode3D && map.filling()) {
+            // The 2D map's own requests only run in 2D.
             status = UiText.text("Filling in the map");
-        } else if (map.updating()) {
+        } else if (!mode3D && map.updating()) {
             status = UiText.text("Updating changed areas");
         }
         if (status == null) return;
@@ -2418,6 +2462,17 @@ public final class MapScreen extends Screen {
         graphics.fill(
                 x + 6, y + 6, x + 10, y + 10, (alpha << 24) | (PocketStyle.SIGNAL & 0xFFFFFF));
         graphics.text(font, status, x + 14, y + 4, PocketStyle.MUTED, false);
+        if (progress >= 0.0) {
+            // How far a sync is, along the chip's bottom edge.
+            int barW = w - 4;
+            graphics.fill(x + 2, y + h - 2, x + 2 + barW, y + h - 1, PocketStyle.LINE_STRONG);
+            graphics.fill(
+                    x + 2,
+                    y + h - 2,
+                    x + 2 + (int) Math.round(barW * progress),
+                    y + h - 1,
+                    PocketStyle.SIGNAL);
+        }
     }
 
     /** Which way north is in the 3D view, under the tools. */
