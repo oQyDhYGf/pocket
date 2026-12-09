@@ -14,8 +14,9 @@ import net.minecraft.util.ARGB;
  * <p>A waypoint marker is a small flat tile in the waypoint's color, its corners cut by a pixel
  * like the mod's other plates, with the waypoint's letter in bold, exactly centered: the tile is
  * three pixels wider than the letter on each side and three pixels taller above and below. The
- * player arrow is a dart in the interface's light grays with a dark outline. Both are drawn pixel
- * by pixel on the interface's grid.
+ * player arrow is a broad, notched chevron in white with a dark outline, set on a soft dark halo so
+ * it stands out on any terrain and never reads as the mouse pointer. Both are drawn pixel by pixel
+ * on the interface's grid.
  */
 public final class MarkerIcons {
     private MarkerIcons() {}
@@ -36,9 +37,13 @@ public final class MarkerIcons {
     private static final int OUTLINE_DARK_RGB = 0x141518;
     private static final int DARK_TEXT_RGB = 0x1A1B1E;
 
-    private static final int ARROW_FACE = 0xFFF2F2F3;
-    private static final int ARROW_SHADE = 0xFFB9BBC1;
+    private static final int ARROW_FACE = 0xFFF6F6F7;
     private static final int ARROW_OUTLINE = 0xFF141518;
+    private static final int ARROW_HALO = 0x5A141518;
+
+    /** Radius of the halo behind the arrow. */
+    private static final float HALO_RADIUS = 8.6F;
+
     private static final int DIRECTIONS = 32;
 
     /** Each direction's arrow, as horizontal runs {@code {x0, x1, y, color}}. */
@@ -157,23 +162,25 @@ public final class MarkerIcons {
         pose.pushMatrix();
         pose.translate(x, y);
         for (int[] run : runs) {
-            graphics.fill(run[0], run[2], run[1], run[2] + 1, ARGB.color(a, run[3]));
+            int color = run[3];
+            int runAlpha = a * (color >>> 24) / 255;
+            graphics.fill(run[0], run[2], run[1], run[2] + 1, ARGB.color(runAlpha, color));
         }
         pose.popMatrix();
     }
 
     /**
-     * A dart with a notched back around the origin, its left half light and its right half a shade
-     * darker like a folded paper arrow, in a one-pixel dark outline: every pixel whose center is
-     * inside (or just past the edge) is filled, and those a pixel further out are the outline.
+     * A broad chevron with a notched back around the origin, in a one-pixel dark outline over a
+     * round see-through halo: every pixel whose center is inside (or just past the edge) is filled,
+     * those a pixel further out are the outline, and the rest within the halo's radius the halo.
      */
     static int[][] rasterizeArrow(double yaw) {
         // Yaw 0 looks south (+Z, down the map), 90 west, 180 north, 270 east.
         float fx = (float) -Math.sin(yaw);
         float fy = (float) Math.cos(yaw);
-        float[] dart = {0.0F, -7.0F, 4.6F, 5.5F, 0.0F, 2.6F, -4.6F, 5.5F};
+        float[] dart = {0.0F, -7.2F, 5.4F, 5.6F, 0.0F, 2.4F, -5.4F, 5.6F};
         List<int[]> runs = new ArrayList<>();
-        int reach = 9;
+        int reach = 10;
         for (int py = -reach; py < reach; py++) {
             int runStart = 0;
             int runColor = 0;
@@ -188,9 +195,11 @@ public final class MarkerIcons {
                     float d = polygon(dart, lx, ly);
                     // Slightly past the edge still counts as inside, so the tip stays filled.
                     if (d <= 0.2F) {
-                        color = lx > 0.35F ? ARROW_SHADE : ARROW_FACE;
+                        color = ARROW_FACE;
                     } else if (d <= 1.2F) {
                         color = ARROW_OUTLINE;
+                    } else if (x * x + y * y <= HALO_RADIUS * HALO_RADIUS) {
+                        color = ARROW_HALO;
                     }
                 }
                 if (color != runColor) {
