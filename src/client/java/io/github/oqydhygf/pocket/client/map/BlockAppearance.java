@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReferenceArray;
+import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockColors;
 import net.minecraft.client.color.block.BlockTintSource;
@@ -75,10 +76,9 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     public static final int VARIANTS = 16;
 
     /**
-     * Blocks whose top faces cover less of the block than this (flowers, torches, fences...), or
-     * whose faces' opaque pixels do when they have no hitbox (a bed of petals), are drawn over the
-     * ground around them instead of on their own. Leaves keep their hitbox rule: their holes are
-     * not ground showing through.
+     * Blocks without a hitbox whose top faces' opaque pixels cover less of the block than this
+     * (flowers, petals, torches, rails...) are decorations, drawn over the ground under them. Every
+     * other block (fences, panes, walls, leaves...) fills its column with its own color.
      */
     private static final float GROUND_COVERAGE = 0.7f;
 
@@ -111,8 +111,15 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     // 2D: how much of the block's top area the opaque pixels of its up faces cover (fluids and
     // full opaque blocks: 1).
     private final float[] coverage;
-    // 2D: states drawn over the ground around them (see GROUND_COVERAGE).
+    // 2D: how much of the block's top area its up faces cover, however see-through.
+    private final float[] faceArea;
+    // 2D: decorations, drawn over the ground under them (see GROUND_COVERAGE).
     private final boolean[] onGround;
+    // 2D: states whose top is drawn in the game's translucent layer (stained glass, ice...).
+    private final boolean[] translucent;
+    // 2D glass: average color (opaque ARGB) and opacity (0 to 1) of the block's main texture.
+    private final int[] glassColor;
+    private final float[] glassAlpha;
     // 2D decorations: the color drawn over the ground (flower petals, or the texture average).
     private final int[] accent;
     private final boolean[] petals;
@@ -153,7 +160,11 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         this.topSprite = new TextureAtlasSprite[stateCount];
         this.topTintIndex = new byte[stateCount];
         this.coverage = new float[stateCount];
+        this.faceArea = new float[stateCount];
         this.onGround = new boolean[stateCount];
+        this.translucent = new boolean[stateCount];
+        this.glassColor = new int[stateCount];
+        this.glassAlpha = new float[stateCount];
         this.accent = new int[stateCount];
         this.petals = new boolean[stateCount];
         this.fluid = new boolean[stateCount];
@@ -170,6 +181,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         Map<TextureAtlasSprite, Integer> averages = new IdentityHashMap<>();
         Map<TextureAtlasSprite, Integer> petalColors = new IdentityHashMap<>();
         Map<OpacityKey, Float> opacities = new HashMap<>();
+        Map<TextureAtlasSprite, Float> alphas = new IdentityHashMap<>();
         RandomSource random = RandomSource.create();
         List<BlockStateModelPart> parts = new ArrayList<>();
         int hash = 0x54455832; // "TEX2"
@@ -178,7 +190,9 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             topTintIndex[id] = -1;
             if (state == null || state.isAir()) continue;
             TextureAtlasSprite sprite = null;
+            TextureAtlasSprite particle = null;
             int tintIndex = -1;
+            boolean translucentTop = false;
             FluidModel fluid = fluidModel(state);
             try {
                 if (fluid != null) {
@@ -194,9 +208,14 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
                     if (top != null) {
                         sprite = top.materialInfo().sprite();
                         tintIndex = top.materialInfo().tintIndex();
-                    } else if (state.getRenderShape() != RenderShape.INVISIBLE
+                        translucentTop =
+                                top.materialInfo().layer() == ChunkSectionLayer.TRANSLUCENT;
+                    }
+                    if (top != null
+                            || state.getRenderShape() != RenderShape.INVISIBLE
                             || state.hasBlockEntity()) {
-                        sprite = models.get(state).particleMaterial().sprite();
+                        particle = models.get(state).particleMaterial().sprite();
+                        if (sprite == null) sprite = particle;
                     }
                 }
             } catch (RuntimeException | LinkageError error) {
@@ -218,10 +237,14 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             TopFace[] faces =
                     fluid != null ? NO_FACES : buildTopFaces(state, MODEL_SEED, random, parts);
             coverage[id] = fluid != null ? 1.0f : coverage(faces, opacities);
-            onGround[id] =
-                    fluid == null
-                            && (area(faces) < GROUND_COVERAGE
-                                    || (coverage[id] < GROUND_COVERAGE && hasNoHitbox(state)));
+            faceArea[id] = fluid != null ? 1.0f : area(faces);
+            onGround[id] = fluid == null && coverage[id] < GROUND_COVERAGE && hasNoHitbox(state);
+            translucent[id] = fluid == null && translucentTop;
+            if (fluid == null && particle != null) {
+                // Glass (and panes, which use their glass block's texture) draws as that texture.
+                glassColor[id] = averages.computeIfAbsent(particle, BlockAppearance::averageColor);
+                glassAlpha[id] = alphas.computeIfAbsent(particle, BlockAppearance::averageAlpha);
+            }
             accent[id] = topColor[id];
             if (coverage[id] == 0.0f && tintIndex < 0) {
                 // A cross-shaped plant: flowers show their petal color, other plants their
@@ -236,7 +259,10 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             hash = hash * 31 + tintIndex;
             hash = hash * 31 + accent[id];
             hash = hash * 31 + Float.floatToIntBits(coverage[id]);
-            hash = hash * 31 + (onGround[id] ? 1 : 0);
+            hash = hash * 31 + (onGround[id] ? 1 : 0) + (translucent[id] ? 2 : 0);
+            hash = hash * 31 + Float.floatToIntBits(faceArea[id]);
+            hash = hash * 31 + glassColor[id];
+            hash = hash * 31 + Float.floatToIntBits(glassAlpha[id]);
         }
         TextureAtlasSprite snow = spriteOrNull(minecraft, "block/snow");
         this.plainUv =
@@ -340,11 +366,38 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     }
 
     /**
-     * Whether a state only partly hides its block from above (plants, petals, torches, fences...),
-     * so the 2D map draws the ground around it underneath.
+     * Whether a state is a decoration: no hitbox and mostly see-through from above (plants, petals,
+     * torches, rails...), so the 2D map draws the ground under it. Built blocks (fences, panes,
+     * walls...) fill their column with their own color instead.
      */
     public boolean onGround(int stateId) {
         return stateId > 0 && stateId < stateCount && topColor[stateId] != 0 && onGround[stateId];
+    }
+
+    /**
+     * Whether a state is glass-like: drawn in the game's translucent layer (stained glass, ice,
+     * slime...) or tagged as glass or glass panes, so the 2D map shows its floor through it. Reads
+     * block tags, so it only knows tagged glass while a world is loaded.
+     */
+    public boolean isGlass(int stateId) {
+        if (stateId <= 0 || stateId >= stateCount || topColor[stateId] == 0 || fluid[stateId]) {
+            return false;
+        }
+        if (translucent[stateId]) return true;
+        BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
+        return state != null
+                && (state.is(ConventionalBlockTags.GLASS_BLOCKS)
+                        || state.is(ConventionalBlockTags.GLASS_PANES));
+    }
+
+    /** Average color of a glass-like state's texture (its glass block's, for panes). */
+    public int glassColor(int stateId) {
+        return stateId > 0 && stateId < stateCount ? glassColor[stateId] : 0;
+    }
+
+    /** How opaque a glass-like state's texture is on average, 0 to 1. */
+    public float glassAlpha(int stateId) {
+        return stateId > 0 && stateId < stateCount ? glassAlpha[stateId] : 1.0f;
     }
 
     private static boolean hasNoHitbox(BlockState state) {
@@ -375,10 +428,15 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         return stateId > 0 && stateId < stateCount && petals[stateId];
     }
 
-    /** How strongly a decoration's own color shows in its 2D column (0 to 1). */
+    /**
+     * How strongly a decoration's own color shows in its zoomed-out 2D column (0 to 1): as much as
+     * its faces cover, see-through pixels and all (a full bed of petals shows as petals), and at
+     * least a hint for small ones.
+     */
     public float decorationWeight(int stateId) {
         if (requiredGround(stateId) != 0) return CROP_WEIGHT;
-        return Math.max(DECORATION_WEIGHT, coverage(stateId));
+        float area = stateId > 0 && stateId < stateCount ? faceArea[stateId] : 0.0f;
+        return Math.max(DECORATION_WEIGHT, area);
     }
 
     /**
@@ -753,6 +811,23 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         } catch (RuntimeException exception) {
             // A released or unreadable image: a neutral gray rather than no color at all.
             return 0xFF808080;
+        }
+    }
+
+    /** Average opacity of a sprite's pixels, 0 to 1 (1 when it cannot be read). */
+    private static float averageAlpha(TextureAtlasSprite sprite) {
+        try {
+            NativeImage image =
+                    ((SpriteContentsAccessor) (Object) sprite.contents()).pocket$originalImage();
+            int width = Math.min(sprite.contents().width(), image.getWidth());
+            int height = Math.min(sprite.contents().height(), image.getHeight());
+            long sum = 0;
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) sum += image.getPixel(x, y) >>> 24;
+            }
+            return width * height == 0 ? 1.0f : sum / (255.0f * width * height);
+        } catch (RuntimeException exception) {
+            return 1.0f;
         }
     }
 

@@ -13,16 +13,19 @@ import org.jspecify.annotations.Nullable;
  * SurfaceData#relief} shading (never above 1, so the same multiplier works as a vertex color over
  * the texture itself). Where a chunk holds several biomes, tints are averaged over the columns
  * within two blocks in that chunk; each chunk is colored on its own, so tints still change in a
- * step at chunk borders between biomes (unlike the game's biome blend). Blocks that only partly
- * cover their column from above (flowers, torches, fences...) are mixed over the block under them
- * (or, for data sampled without it, the ground next to them) instead of showing their sprite's
- * average alone, and grass and ferns take the color of the ground they grow on. Water shows the
- * ground under it, fading into the water's color as it deepens. Columns without a known block keep
- * the classic map color. Thread-safe: tile and LOD threads call it concurrently.
+ * step at chunk borders between biomes (unlike the game's biome blend). Decorations (flowers,
+ * petals, torches...) are mixed over the block under them (or, for data sampled without it, the
+ * ground next to them) instead of showing their sprite's average alone, and grass and ferns take
+ * the color of the ground they grow on. Built blocks fill their column with their own color,
+ * however little of it they cover (fences, panes, iron bars), except glass-like ones (glass, panes,
+ * ice), which show what lies under them through their color as much as their texture is
+ * see-through. Water shows the ground under it, fading into the water's color as it deepens.
+ * Columns without a known block keep the classic map color. Thread-safe: tile and LOD threads call
+ * it concurrently.
  */
 public final class TexturedColorizer implements SurfaceData.Colorizer {
     /** Bumped whenever columns are drawn differently from the same blocks. */
-    private static final int DRAWING_VERSION = 4;
+    private static final int DRAWING_VERSION = 5;
 
     private static final int WATER = Block.getId(Blocks.WATER.defaultBlockState());
 
@@ -72,6 +75,12 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         public final int[] surfaceTint = new int[SurfaceData.COLUMNS];
 
         /**
+         * For a glass-like surface (glass, panes, ice...), how much of its own color covers what
+         * lies under it (its texture's opacity, 0 to 1); else 0.
+         */
+        public final float[] glassCover = new float[SurfaceData.COLUMNS];
+
+        /**
          * How much of the water's own color covers the floor (0 to 1), or 0 for columns drawn
          * without a floor.
          */
@@ -81,7 +90,6 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     private static final class Scratch {
         final int[] states = new int[SurfaceData.COLUMNS];
         final int[] biomes = new int[SurfaceData.COLUMNS];
-        final boolean[] clear = new boolean[SurfaceData.COLUMNS];
         final int[] candidates = new int[(GROUND_RADIUS * 2 + 1) * (GROUND_RADIUS * 2 + 1)];
         final int[] counts = new int[candidates.length];
         final Columns columns = new Columns();
@@ -139,6 +147,24 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 int accent = multiply(look.accentColor(top), multiply(c.topTint[i], c.shade[i]));
                 color = mix(color, accent, look.decorationWeight(top));
             }
+            float glass = c.glassCover[i];
+            if (glass > 0.0f) {
+                // Glass over what lies under it: its floor, else (clear glass over a floor too far
+                // down) the color the classic map gives it, which comes from below.
+                int surface = c.surface[i];
+                int own =
+                        multiply(look.glassColor(surface), multiply(c.surfaceTint[i], c.shade[i]));
+                int floor = c.floor[i];
+                int under =
+                        floor != 0
+                                ? multiply(
+                                        look.topColor(floor),
+                                        multiply(c.floorTint[i], c.floorShade[i]))
+                                : SurfaceData.isClear(surface)
+                                        ? multiply(SurfaceData.baseArgb(p), c.floorShade[i])
+                                        : own;
+                color = mix(under, own, glass);
+            }
             float cover = c.waterCover[i];
             if (cover > 0.0f) {
                 int floor = c.floor[i];
@@ -171,7 +197,6 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         s.tints.clear();
         int[] states = s.states;
         int[] biomes = s.biomes;
-        boolean[] clear = s.clear;
         int firstBiome = Integer.MIN_VALUE;
         boolean mixedBiomes = false;
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
@@ -181,7 +206,6 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             // Kelp, seagrass and bubble columns reaching the surface are drawn as the water
             // around them, as the game's own maps do.
             if (water && !look.isFluid(states[i])) states[i] = WATER;
-            clear[i] = !water && SurfaceData.isClear(states[i]);
             biomes[i] = word == 0 ? -1 : SurfaceData.blockBiome(word);
             if (biomes[i] >= 0) {
                 if (firstBiome == Integer.MIN_VALUE) firstBiome = biomes[i];
@@ -204,6 +228,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             out.waterCover[i] = 0.0f;
             out.surface[i] = 0;
             out.surfaceTint[i] = 0xFFFFFFFF;
+            out.glassCover[i] = 0.0f;
             if (p == 0) continue;
             boolean water = (p & 0xFF) >> 2 == MapColor.WATER.id;
             int floorWord = floors == null ? 0 : floors[blockOff + i];
@@ -230,11 +255,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 if (ground == 0) ground = look.requiredGround(state);
                 if (ground == 0) ground = groundNear(s, packed, i);
                 if (ground == 0) ground = BlockAppearance.fallbackGround();
-            } else if (clear[i]) {
-                // Clear glass, panes, iron bars...: drawn as the floor they show.
-                out.shade[i] = gray(floorShade[i]);
-                ground = out.floor[i];
-                if (ground == 0) continue;
+            } else if (!water && look.isGlass(state)) {
+                out.glassCover[i] = look.glassAlpha(state);
             }
             out.ground[i] = ground;
             out.groundTint[i] = tintAt(s, ground, i, cx, cz, mixedBiomes);
