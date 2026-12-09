@@ -97,7 +97,7 @@ public final class EntityDataRegistry {
                         "owner",
                         "Owner",
                         false,
-                        "Owner name or UUID, including item pickup owners. Owners vanilla does not send, such as who lit TNT, require operator permission.",
+                        "Owner name or UUID, including who may pick up an item. Hidden owners, like who lit TNT, need Pocket on the server and operator permission.",
                         this::owner);
         selection = new EntityLabelSelection(settings, server, this::values);
         owners = new OwnerDataTracker(settings, owner, selection, server);
@@ -137,7 +137,7 @@ public final class EntityDataRegistry {
                 "age",
                 "Loaded ticks",
                 false,
-                "Ticks since the entity was loaded; the server's count when it has this mod, otherwise the client's.",
+                "Ticks since the entity loaded. Counted by the server when it has Pocket, otherwise by your client.",
                 entity ->
                         UiText.format(
                                 "Loaded ticks: %s",

@@ -191,7 +191,7 @@ public final class PocketSettings {
                                 "projectiles.range",
                                 "Projectiles",
                                 "Projectile interaction range",
-                                "Reach in blocks from your eyes to the targeting box. 0 ignores hittable projectiles. Cannot exceed your normal reach.",
+                                "How far from your eyes your crosshair can target projectiles. At 0 it passes through them. Cannot exceed your normal reach.",
                                 3,
                                 0,
                                 64,
@@ -226,7 +226,7 @@ public final class PocketSettings {
                                 "explosions.sourceHitbox",
                                 "Explosions",
                                 "Source hitbox hint",
-                                "Show the source hitbox when known. Uses server data when available; otherwise estimates the source.",
+                                "Uses server data when available, otherwise estimates the source.",
                                 false)
                         .inSection("Source hitbox", 10)
                         .summarizedAs("Outline the likely explosion source.")
@@ -253,7 +253,7 @@ public final class PocketSettings {
                                 "explosions.holdSeconds",
                                 "Explosions",
                                 "Delay before fading",
-                                "Seconds at full opacity for explosion spheres and exposure rays. Pauses with singleplayer.",
+                                "How long explosion spheres and exposure rays stay fully visible. Pauses while singleplayer is paused.",
                                 2,
                                 0,
                                 120,
@@ -266,7 +266,7 @@ public final class PocketSettings {
                                 "explosions.fadeSeconds",
                                 "Explosions",
                                 "Fade duration",
-                                "Seconds for explosion spheres and exposure rays to fade after the delay. 0 removes them when the delay ends.",
+                                "How long explosion spheres and exposure rays take to fade out. 0 removes them when the delay ends.",
                                 1,
                                 0,
                                 30,
@@ -280,7 +280,7 @@ public final class PocketSettings {
                                         "explosions.radius",
                                         "Explosions",
                                         "Explosion radius",
-                                        "Entity effect: twice explosion power. Explosion power: the power itself. Actual damage depends on exposure and resistance.",
+                                        "Entity effect: how far entities are hit, twice the power. Explosion power: the power itself. Damage also depends on exposure and resistance.",
                                         RADIUS_ENTITY_EFFECT,
                                         List.of(RADIUS_ENTITY_EFFECT, RADIUS_EXPLOSION_POWER)))
                         .inSection("Visualization")
@@ -328,7 +328,7 @@ public final class PocketSettings {
                                 "explosions.exposure.rays",
                                 "Explosions",
                                 "Exposure rays",
-                                "Capture rays to exposed and blocked samples when an explosion occurs. Uses server samples when available, otherwise client collision shapes. Shares explosion timing and the exposure entity filter.",
+                                "When an explosion happens, draw rays to its sample points, colored by whether each is exposed or blocked. Uses server data when available.",
                                 true)
                         .inSection("Exposure sampling", 30)
                         .summarizedAs("Rays from the explosion to each sample point.")
@@ -400,7 +400,7 @@ public final class PocketSettings {
                                 "explosions.exposure.distance",
                                 "Explosions",
                                 "Exposure display distance",
-                                "Camera distance to sampled entities and captured sample positions. Only loaded entities are sampled.",
+                                "Measured from the camera. Only loaded entities are sampled.",
                                 32,
                                 1,
                                 128,
@@ -451,7 +451,7 @@ public final class PocketSettings {
                                 "ranges.expandedSearch",
                                 "Ranges",
                                 "Expanded search",
-                                "For ranges marked *, show search padding: 2 blocks on X/Z, 4 below, none above. Faint outlines show nearby covered subchunks. Behavior reach is unchanged.",
+                                "For ranges marked *, also show the padding the game searches: 2 blocks on X/Z and 4 below. Faint outlines mark the subchunks it covers. The range itself is unchanged.",
                                 false)
                         .inSection("Search options", 30)
                         .summarizedAs("Show search padding and subchunks for ranges marked *.")
@@ -541,7 +541,7 @@ public final class PocketSettings {
                                 "tracker.enabled",
                                 "Entity tracker",
                                 "Entity tracker",
-                                "Record and outline entity hitboxes from previous game ticks, optionally including the current tick.",
+                                "Outline entity hitboxes from past game ticks.",
                                 false)
                         .inSection("History", 10)
                         .summarizedAs("Outlines past entity positions.")
@@ -561,7 +561,7 @@ public final class PocketSettings {
                                         "tracker.types",
                                         "Entity tracker",
                                         "Tracked entity types",
-                                        "Comma-separated entity IDs, e.g. item,creeper,player. Empty includes all non-player types. Add player explicitly to track players, including yourself. minecraft: is optional.",
+                                        "Comma-separated entity IDs, e.g. item,creeper,player. Empty tracks everything but players; add player to track players, yourself included. minecraft: is optional.",
                                         ""))
                         .inSection("History", 10)
                         .summarizedAs("All but players, e.g. item,creeper,player")
@@ -571,7 +571,7 @@ public final class PocketSettings {
                                 "tracker.historyTicks",
                                 "Entity tracker",
                                 "Past ticks",
-                                "Number of past hitboxes per entity. 20 ticks is normally one second; 0 hides history. Increasing this collects new history, not older positions. Include current tick is independent.",
+                                "Past hitboxes kept per entity; 20 ticks is normally 1 second. 0 hides history. Raising it does not bring back older positions.",
                                 20,
                                 0,
                                 1200,
@@ -584,7 +584,7 @@ public final class PocketSettings {
                                 "tracker.currentTick",
                                 "Entity tracker",
                                 "Include current tick",
-                                "Add the current hitbox without reducing Past ticks. Uses history styling and visibility; works with Past ticks set to 0.",
+                                "Also outline the current hitbox, styled like the history. Works with Past ticks at 0.",
                                 false)
                         .inSection("History", 10)
                         .requires(entityTracker);
@@ -610,7 +610,7 @@ public final class PocketSettings {
                                 "tracker.itemGroups",
                                 "Entity tracker",
                                 "Color items by ID mod 4",
-                                "Override item hitbox colors by entity ID modulo 4 (groups 0–3), including each group's face opacity. Items must be included in Tracked entity types.",
+                                "Color item hitboxes by entity ID modulo 4 (groups 0–3). Items must be in Tracked entity types.",
                                 false)
                         .inSection("Item ID groups", 15)
                         .requires(entityTracker);
@@ -635,7 +635,7 @@ public final class PocketSettings {
                                 "tracker.intersections",
                                 "Entity tracker",
                                 "Intersected block cells",
-                                "Highlight cells overlapping the current hitbox, including air. Past hitboxes do not add highlights. Grids that exceed the remaining frame budget are omitted to keep rendering responsive.",
+                                "Highlight the block cells the current hitbox overlaps, air included. Large grids may be skipped to keep the game smooth.",
                                 false)
                         .inSection("Block intersections", 20)
                         .requires(entityTracker);
@@ -670,7 +670,7 @@ public final class PocketSettings {
                                 "tracker.distance",
                                 "Entity tracker",
                                 "Tracking distance",
-                                "Camera distance to tracked entities and their current and past hitboxes. Only loaded entities are tracked.",
+                                "Measured from the camera. Only loaded entities are tracked.",
                                 32,
                                 1,
                                 128,
@@ -683,7 +683,7 @@ public final class PocketSettings {
                                 "tracker.limit",
                                 "Entity tracker",
                                 "Maximum tracked entities",
-                                "Nearest entities are tracked first. Leaving the selection discards an entity's history.",
+                                "Nearest entities are tracked first. An entity that drops out loses its history.",
                                 32,
                                 1,
                                 128,
@@ -708,7 +708,7 @@ public final class PocketSettings {
                                 "explosions.distance",
                                 "Explosions",
                                 "Explosion distance",
-                                "Camera distance to explosion spheres, source hints and radius labels.",
+                                "Measured from the camera.",
                                 32,
                                 4,
                                 128,
@@ -821,7 +821,7 @@ public final class PocketSettings {
                                 "blocks.hitboxes.enabled",
                                 "Block hitboxes",
                                 "Internal block hitboxes",
-                                "Draw every occupied cell in the block's actual collision grid, including internal boundaries. Inspection shows conditional blocks independently of your position; Player uses your current collision context.",
+                                "Outline every cell of a block's collision shape, including the edges inside it.",
                                 false)
                         .inSection("General", -10)
                         .requires(overlays);
@@ -839,7 +839,7 @@ public final class PocketSettings {
                                         "blocks.hitboxes.mode",
                                         "Block hitboxes",
                                         "Hitbox targets",
-                                        "Targeted block follows your crosshair and also detects collision shapes without selection outlines or extending outside their block. Nearby blocks shows loaded collision shapes around the camera.",
+                                        "Targeted block: the block under your crosshair, even one without an outline or reaching into the next block. Nearby blocks: all loaded blocks around the camera.",
                                         HITBOXES_TARGETED,
                                         List.of(HITBOXES_TARGETED, HITBOXES_NEARBY)))
                         .inSection("Visualization", 10)
@@ -850,7 +850,7 @@ public final class PocketSettings {
                                         "blocks.hitboxes.context",
                                         "Block hitboxes",
                                         "Collision context",
-                                        "Inspection shows native solid shapes for conditional blocks such as scaffolding and powder snow. Player shows only the collision shape currently active for you.",
+                                        "Inspection: the full shape of blocks like scaffolding and powder snow. Player: only the shape that collides with you right now.",
                                         CONTEXT_INSPECTION,
                                         List.of(CONTEXT_INSPECTION, CONTEXT_PLAYER)))
                         .inSection("Visualization", 10)
@@ -877,7 +877,7 @@ public final class PocketSettings {
                                 "blocks.hitboxes.radius",
                                 "Block hitboxes",
                                 "Nearby hitbox radius",
-                                "Distance from the camera to the actual collision shape in Nearby blocks mode. Includes shapes extending from nearby cells; only loaded blocks are inspected.",
+                                "For Nearby blocks. Measured from the camera to each collision shape.",
                                 4,
                                 1,
                                 8,
@@ -890,7 +890,7 @@ public final class PocketSettings {
                                 "blocks.hitboxes.limit",
                                 "Block hitboxes",
                                 "Maximum nearby hitbox blocks",
-                                "Applies to Nearby blocks mode. Nearest collision shapes are selected first; all internal boxes of each block are drawn.",
+                                "For Nearby blocks. The nearest are drawn first.",
                                 32,
                                 1,
                                 128,
@@ -936,7 +936,7 @@ public final class PocketSettings {
                                 "portals.enabled",
                                 "Portals",
                                 "Portal linking range",
-                                "In the other dimension, shows where a selected portal looks for its exit and which loaded portals it links to. Select one by travelling through it, with /pocket portal, or with a key under Controls.",
+                                "Show where the selected portal looks for its exit in the other dimension, and which loaded portal it links to. Select a portal by going through it, with /pocket portal, or with its key under Controls.",
                                 false)
                         .inSection("Portal linking", 10)
                         .requires(overlays);
@@ -962,7 +962,7 @@ public final class PocketSettings {
                         "portals.searchColor",
                         "Portals",
                         "Portal search area color",
-                        "Searched for an exit portal: 16 blocks around the target in the Nether, 128 in the Overworld. Other portals in it are drawn fainter.",
+                        "Where the game looks for an exit portal: 16 blocks around the target in the Nether, 128 in the Overworld. Portals inside are drawn fainter.",
                         0xFFB070FF);
         portalLinkColor =
                 color("portals.linkColor", "Portals", "Linked portal color", "", 0xFF55FF7F);
@@ -996,7 +996,7 @@ public final class PocketSettings {
                         "scans.color",
                         "Scan rendering",
                         "Block scan color",
-                        "Default block color; each scan can override colors by block type. Faces are shared by all scans.",
+                        "Default outline color; each scan can set its own per block type. Faces apply to all scans.",
                         0xFFFF55FF);
         faceOpacity(scanColor);
         scans.withOption(scanColor);
@@ -1017,7 +1017,7 @@ public final class PocketSettings {
                                 "scans.area.enabled",
                                 "Scan rendering",
                                 "Scan area outlines",
-                                "Controls area boxes enabled with Show area in a saved scan, independently of block outlines.",
+                                "Outline the area of each saved scan that has Show area on.",
                                 true)
                         .inSection("Area outlines", 20)
                         .requires(overlays);
@@ -1051,7 +1051,7 @@ public final class PocketSettings {
                                 "scans.pendingChunkLimit",
                                 "Scan rendering",
                                 "Pending chunk coordinates",
-                                "Chunk X/Z coordinates listed below the pending count. 0 shows only the count.",
+                                "How many pending chunks to list by coordinates under the count. 0 shows only the count.",
                                 3,
                                 0,
                                 10,
@@ -1085,7 +1085,7 @@ public final class PocketSettings {
                                 "map.fillUnseen",
                                 "Map",
                                 "Fill unseen chunks from server",
-                                "When connected to a server with Pocket that allows it, request surface data for chunks you have not visited.",
+                                "On servers with Pocket that allow it, load map data for chunks you have not visited.",
                                 true)
                         .inSection("Server sync", -10);
         mapRefreshSaved =
@@ -1101,7 +1101,7 @@ public final class PocketSettings {
                                 "map.refreshIntervalMinutes",
                                 "Map",
                                 "Saved chunk recheck interval",
-                                "Minimum minutes between server checks for the same saved chunk, or for an area the server had not generated yet. 0 checks each at most once per session.",
+                                "Minimum time before the server is asked about the same chunk again. 0 checks each chunk once per session.",
                                 5,
                                 0,
                                 1440,
@@ -1115,7 +1115,7 @@ public final class PocketSettings {
                                         "map.style2d",
                                         "Map",
                                         "2D map style",
-                                        "Detailed textures colors each block from your resource packs' textures and biome colors, and draws the textures themselves when zoomed in close. Texture colors keeps one color per block at every zoom. Classic colors uses the flat palette of vanilla maps.",
+                                        "Detailed textures: colors from your resource packs, with block textures up close. Texture colors: the same colors, one per block at every zoom. Classic colors: the flat palette of vanilla maps.",
                                         MAP_DETAILED_TEXTURES,
                                         List.of(
                                                 MAP_DETAILED_TEXTURES,
@@ -1153,7 +1153,7 @@ public final class PocketSettings {
                                 "map.live3DUpdates",
                                 "Map",
                                 "Live 3D updates",
-                                "Rebuild edited chunks in the 3D view while it is open, once they settle and at most every few seconds. Off keeps the 3D view as it was when each chunk loaded.",
+                                "Update the 3D view as blocks change, at most every few seconds. Off keeps each chunk as it was when it loaded.",
                                 true)
                         .inSection("Appearance", -5);
         waypointsInGame =
@@ -1161,7 +1161,7 @@ public final class PocketSettings {
                                 "waypoints.inGame",
                                 "Map",
                                 "Show waypoints in game",
-                                "Draw visible waypoints of your current dimension in the world. Each waypoint can also be hidden on its own in the map's waypoint list.",
+                                "Draw your current dimension's waypoints in the world. Hide single waypoints in the map's waypoint list.",
                                 true)
                         .inSection("Waypoints", -3);
         waypointBeams =
@@ -1195,7 +1195,7 @@ public final class PocketSettings {
                                 "map.surfaceCacheMb",
                                 "Map",
                                 "2D map cache",
-                                "Maximum RAM used for 2D map tiles and downsampled levels. Tiles on screen always stay loaded, so very large or zoomed-out views can briefly use more; evicted tiles reload from disk.",
+                                "Memory for 2D map tiles. Tiles on screen always stay loaded, so large views may briefly use more; the rest reload from disk.",
                                 64,
                                 4,
                                 512,
@@ -1207,7 +1207,7 @@ public final class PocketSettings {
                                 "map.voxelCacheMb",
                                 "Map",
                                 "3D map cache",
-                                "Maximum memory used for streamed 3D voxel chunks and their GPU meshes. 3D data is never written to disk.",
+                                "Memory for 3D map chunks and their GPU meshes. 3D data is never saved to disk.",
                                 96,
                                 8,
                                 1024,
