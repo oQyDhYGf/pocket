@@ -352,12 +352,18 @@ public final class MapPayloads {
     }
 
     /**
-     * The regions saved for a dimension, nearest to the player first; or, with {@code deny} other
-     * than {@link #DENY_NONE}, why the player may not sync (also sent to stop a sync in progress
-     * when the permission is lost, with no regions).
+     * The regions saved for a dimension, nearest to the player first, and the size of each one's
+     * file in 4 KiB sectors ({@code sectors[i]} for {@code regions[i]}); or, with {@code deny}
+     * other than {@link #DENY_NONE}, why the player may not sync (also sent to stop a sync in
+     * progress when the permission is lost, with no regions).
      */
-    public record SyncRegions(Identifier dimension, int requestId, byte deny, long[] regions)
+    public record SyncRegions(
+            Identifier dimension, int requestId, byte deny, long[] regions, int[] sectors)
             implements CustomPacketPayload {
+        public SyncRegions(Identifier dimension, int requestId, byte deny) {
+            this(dimension, requestId, deny, new long[0], new int[0]);
+        }
+
         public static final Type<SyncRegions> TYPE = new Type<>(channel("sync_regions"));
         static final StreamCodec<FriendlyByteBuf, SyncRegions> CODEC =
                 StreamCodec.of(
@@ -368,13 +374,20 @@ public final class MapPayloads {
                             int n = Math.min(p.regions.length, MAX_SYNC_REGIONS);
                             buf.writeVarInt(n);
                             writeDeltas(buf, p.regions, n);
+                            for (int i = 0; i < n; i++) {
+                                buf.writeVarInt(
+                                        i < p.sectors.length ? Math.max(0, p.sectors[i]) : 0);
+                            }
                         },
                         buf -> {
                             Identifier dim = Identifier.STREAM_CODEC.decode(buf);
                             int reqId = buf.readVarInt();
                             byte deny = buf.readByte();
                             int n = Math.clamp(buf.readVarInt(), 0, MAX_SYNC_REGIONS);
-                            return new SyncRegions(dim, reqId, deny, readDeltas(buf, n));
+                            long[] regions = readDeltas(buf, n);
+                            int[] sectors = new int[n];
+                            for (int i = 0; i < n; i++) sectors[i] = Math.max(0, buf.readVarInt());
+                            return new SyncRegions(dim, reqId, deny, regions, sectors);
                         });
 
         @Override

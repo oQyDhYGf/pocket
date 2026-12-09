@@ -47,25 +47,49 @@ public final class MapRegions {
     }
 
     /**
+     * Regions saved in a folder (packed like chunk positions), and the size of each region's file
+     * in 4 KiB sectors, which tells roughly how many chunks it holds before its header is read.
+     */
+    public record Listing(long[] regions, int[] sectors) {
+        public static final Listing EMPTY = new Listing(new long[0], new int[0]);
+    }
+
+    private record Found(long region, int sectors) {}
+
+    /**
      * The regions saved in {@code folder}, nearest to region ({@code centerX}, {@code centerZ})
      * first, at most {@code max} of them.
      */
-    public static long[] list(Path folder, int centerX, int centerZ, int max) throws IOException {
-        if (!Files.isDirectory(folder)) return new long[0];
-        List<Long> found = new ArrayList<>();
+    public static Listing list(Path folder, int centerX, int centerZ, int max) throws IOException {
+        if (!Files.isDirectory(folder)) return Listing.EMPTY;
+        List<Found> found = new ArrayList<>();
         try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, "r.*.mca")) {
             for (Path file : files) {
-                parseName(file.getFileName().toString()).ifPresent(found::add);
+                OptionalLong region = parseName(file.getFileName().toString());
+                if (region.isPresent()) found.add(new Found(region.getAsLong(), sectors(file)));
             }
         }
         found.sort(
-                Comparator.comparingLong((Long region) -> distanceSq(region, centerX, centerZ))
-                        .thenComparingInt(region -> ChunkPos.getZ(region))
-                        .thenComparingInt(region -> ChunkPos.getX(region)));
+                Comparator.comparingLong((Found f) -> distanceSq(f.region, centerX, centerZ))
+                        .thenComparingInt(f -> ChunkPos.getZ(f.region))
+                        .thenComparingInt(f -> ChunkPos.getX(f.region)));
         int n = Math.min(found.size(), max);
-        long[] out = new long[n];
-        for (int i = 0; i < n; i++) out[i] = found.get(i);
-        return out;
+        long[] regions = new long[n];
+        int[] sectors = new int[n];
+        for (int i = 0; i < n; i++) {
+            regions[i] = found.get(i).region;
+            sectors[i] = found.get(i).sectors;
+        }
+        return new Listing(regions, sectors);
+    }
+
+    /** A file's size in 4 KiB sectors, or 0 when it cannot be told. */
+    private static int sectors(Path file) {
+        try {
+            return (int) Math.min(Integer.MAX_VALUE, (Files.size(file) + 4095) / 4096);
+        } catch (IOException unknown) {
+            return 0;
+        }
     }
 
     private static long distanceSq(long region, int centerX, int centerZ) {

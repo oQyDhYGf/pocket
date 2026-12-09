@@ -87,7 +87,8 @@ final class MapSyncTest {
                             OVERWORLD_ID,
                             listing.requestId(),
                             MapPayloads.DENY_NONE,
-                            new long[] {ChunkPos.pack(0, 0), ChunkPos.pack(5, 5)}));
+                            new long[] {ChunkPos.pack(0, 0), ChunkPos.pack(5, 5)},
+                            new int[2]));
             assertEquals(MapSync.Phase.SYNCING, sync.phase());
 
             sync.tick(now);
@@ -147,7 +148,8 @@ final class MapSyncTest {
                             OVERWORLD_ID,
                             host.last(MapPayloads.SyncRegionsRequest.class).requestId(),
                             MapPayloads.DENY_NONE,
-                            new long[] {ChunkPos.pack(0, 0)}));
+                            new long[] {ChunkPos.pack(0, 0)},
+                            new int[1]));
             sync.tick(0);
             long[] region = new long[MapRegions.CHUNKS];
             region[index(3, 4)] = stamp(7);
@@ -208,6 +210,57 @@ final class MapSyncTest {
     }
 
     @Test
+    void estimatesTheTimeLeftFromTheWorkLeftAndTheRecentPace() throws Exception {
+        try (MapTileStore store = new MapTileStore(tempDir, "world", 4L * 1024 * 1024, w -> {})) {
+            FakeHost host = new FakeHost(store);
+            MapSync sync = new MapSync(host);
+            sync.start(OVERWORLD, OVERWORLD_ID, false, 0);
+            // Sixteen regions of 32 saved chunks in 80 sectors each, and a bigger one beyond.
+            long[] regions = new long[17];
+            int[] sectors = new int[17];
+            for (int i = 0; i < 17; i++) {
+                regions[i] = ChunkPos.pack(i, 0);
+                sectors[i] = 2 + (i < 16 ? 80 : 200);
+            }
+            sync.onRegions(
+                    new MapPayloads.SyncRegions(
+                            OVERWORLD_ID,
+                            host.last(MapPayloads.SyncRegionsRequest.class).requestId(),
+                            MapPayloads.DENY_NONE,
+                            regions,
+                            sectors));
+            sync.tick(0);
+            var headers = host.last(MapPayloads.SyncHeadersRequest.class);
+            assertEquals(16, headers.regions().length);
+            long[][] stamps = new long[16][MapRegions.CHUNKS];
+            for (long[] region : stamps) {
+                for (int c = 0; c < 32; c++) region[c] = stamp(c);
+            }
+            sync.onHeaders(
+                    new MapPayloads.SyncHeaders(
+                            OVERWORLD_ID, headers.requestId(), headers.regions(), stamps),
+                    0);
+            pump(store, sync, 0, () -> host.count(MapPayloads.SyncSurfaceRequest.class) > 0);
+
+            // 512 chunks to send, 0.4 of a chunk per sector: the last region holds about 80
+            // more, and its header is still to read.
+            assertEquals(1 + 80 + 512, sync.workLeft(), 1e-9);
+            assertEquals(-1, sync.secondsLeft(5 * SECOND), "Too early to tell");
+
+            var asked = host.last(MapPayloads.SyncSurfaceRequest.class).request();
+            assertEquals(32, asked.chunks().length);
+            long now = 20 * SECOND;
+            sync.answered(
+                    sync.claim(asked.requestId()), answer(32, new BitSet(), new BitSet()), 32, now);
+            sync.tick(now);
+            // 16 headers and 32 chunks done in 20 s: 2.4 a second, for 561 left.
+            assertEquals(1 + 80 + 480, sync.workLeft(), 1e-9);
+            assertEquals(Math.round(561 / 2.4), sync.secondsLeft(now));
+            assertEquals(48.0 / (48 + 561), sync.progress(), 1e-9);
+        }
+    }
+
+    @Test
     void aBusyServerIsWaitedOnAndLateAnswersAreStillSaved() throws Exception {
         try (MapTileStore store = new MapTileStore(tempDir, "world", 4L * 1024 * 1024, w -> {})) {
             FakeHost host = new FakeHost(store);
@@ -264,12 +317,12 @@ final class MapSyncTest {
 
             sync.onRegions(
                     new MapPayloads.SyncRegions(
-                            OVERWORLD_ID, first - 1, MapPayloads.DENY_OPS_ONLY, new long[0]));
+                            OVERWORLD_ID, first - 1, MapPayloads.DENY_OPS_ONLY));
             assertTrue(sync.running(), "A denial from before this sync is stale");
 
             sync.onRegions(
                     new MapPayloads.SyncRegions(
-                            OVERWORLD_ID, first + 5, MapPayloads.DENY_OPS_ONLY, new long[0]));
+                            OVERWORLD_ID, first + 5, MapPayloads.DENY_OPS_ONLY));
             assertEquals(MapSync.Phase.FAILED, sync.phase());
             assertEquals(MapSync.Failure.OPERATORS_ONLY, sync.failure());
             assertEquals(1, host.finished);
@@ -311,8 +364,7 @@ final class MapSyncTest {
                     new MapPayloads.SyncRegions(
                             OVERWORLD_ID,
                             host.last(MapPayloads.SyncRegionsRequest.class).requestId(),
-                            MapPayloads.DENY_NONE,
-                            new long[0]));
+                            MapPayloads.DENY_NONE));
             sync.tick(0);
             assertEquals(MapSync.Phase.DONE, sync.phase());
             assertEquals(1.0, sync.progress());
@@ -328,7 +380,8 @@ final class MapSyncTest {
                         OVERWORLD_ID,
                         host.last(MapPayloads.SyncRegionsRequest.class).requestId(),
                         MapPayloads.DENY_NONE,
-                        new long[] {ChunkPos.pack(2, 2)}));
+                        new long[] {ChunkPos.pack(2, 2)},
+                        new int[1]));
         sync.tick(0);
         long[] region = new long[MapRegions.CHUNKS];
         region[0] = stamp(1);

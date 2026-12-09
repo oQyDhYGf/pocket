@@ -71,7 +71,8 @@ final class MapPayloadsTest {
                         Identifier.parse("minecraft:the_nether"),
                         9,
                         MapPayloads.DENY_NONE,
-                        regions);
+                        regions,
+                        new int[] {3, 1026, 0});
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         MapPayloads.SyncRegions.CODEC.encode(buf, sent);
         int bytes = buf.readableBytes();
@@ -80,7 +81,8 @@ final class MapPayloadsTest {
         assertEquals(9, decoded.requestId());
         assertEquals(MapPayloads.DENY_NONE, decoded.deny());
         assertArrayEquals(regions, decoded.regions());
-        // Neighbouring regions take two bytes each, not eight.
+        assertArrayEquals(new int[] {3, 1026, 0}, decoded.sectors());
+        // Neighbouring regions take two bytes each, and their sizes one or two, not eight.
         assertTrue(bytes < 40, "Region list not compact: " + bytes + " bytes");
     }
 

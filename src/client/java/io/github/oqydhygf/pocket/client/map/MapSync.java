@@ -114,7 +114,27 @@ public final class MapSync {
     /** Fewer chunks than this waiting to be asked about lets the next headers be read. */
     private static final int LOOKAHEAD_CHUNKS = 2 * MapRegions.CHUNKS;
 
-    private static final long ETA_MIN_NANOS = 10_000_000_000L;
+    // The work left is counted as the server charges it, in surface tokens (MapTokenBucket): a
+    // region header read costs 1, a chunk surface sent costs 1, and an unchanged chunk checked
+    // costs an eighth. Chunks up to date by stamp are never asked about and cost nothing.
+    static final double HEADER_COST = 1.0;
+    static final double UNCHANGED_COST = 0.125;
+
+    // Until a checked chunk has been answered, how many of them are taken to have changed.
+    private static final double PRIOR_CHANGED_SHARE = 0.25;
+
+    // Until a region has been planned, how much work a sector of region file is taken to hold:
+    // a saved chunk takes two or three 4 KiB sectors, and none of them is on the map yet.
+    private static final double PRIOR_WORK_PER_SECTOR = 0.4;
+
+    // A region file's own header takes its first two sectors.
+    private static final int HEADER_SECTORS = 2;
+
+    // The speed is measured over the last minute, so the estimate follows the server's pace: the
+    // map view, served first, can slow a sync down for a while.
+    private static final long RATE_WINDOW_NANOS = 60_000_000_000L;
+    private static final long RATE_SAMPLE_NANOS = 5_000_000_000L;
+    static final long ETA_MIN_NANOS = 10_000_000_000L;
 
     private final Host host;
 
@@ -126,9 +146,9 @@ public final class MapSync {
     private int firstRequestId;
     private int listingId;
     private long listingSentNanos;
-    private long syncStartNanos;
 
     private long[] regions = new long[0];
+    private final Long2IntOpenHashMap regionSectors = new Long2IntOpenHashMap();
     private int nextRegion;
     private int headersId = -1;
     private long[] headersRegions;
@@ -149,6 +169,19 @@ public final class MapSync {
 
     private int regionsDone;
     private int failedRegions;
+
+    // What the work is estimated from: region file sectors not planned yet, and the chunks the
+    // planned regions asked for, per sector of their files.
+    private long unplannedSectors;
+    private long plannedSectors;
+    private long plannedUnseen;
+    private long plannedChecks;
+    private int headersAnswered;
+    private long checksAnswered;
+    private long checksChanged;
+    private double workDone;
+    private double shownProgress;
+    private final ArrayDeque<RateSample> rateSamples = new ArrayDeque<>();
     private long newChunks;
     private long updatedChunks;
     private long unchangedChunks;
@@ -213,8 +246,19 @@ public final class MapSync {
     private void clear() {
         clearWork();
         regions = new long[0];
+        regionSectors.clear();
         regionsDone = 0;
         failedRegions = 0;
+        unplannedSectors = 0;
+        plannedSectors = 0;
+        plannedUnseen = 0;
+        plannedChecks = 0;
+        headersAnswered = 0;
+        checksAnswered = 0;
+        checksChanged = 0;
+        workDone = 0;
+        shownProgress = 0;
+        rateSamples.clear();
         newChunks = 0;
         updatedChunks = 0;
         unchangedChunks = 0;
@@ -246,9 +290,14 @@ public final class MapSync {
         }
         if (phase != Phase.LISTING || payload.requestId() != listingId) return;
         regions = payload.regions();
+        for (int i = 0; i < regions.length; i++) {
+            int sectors = i < payload.sectors().length ? payload.sectors()[i] : 0;
+            int data = Math.max(0, sectors - HEADER_SECTORS);
+            regionSectors.put(regions[i], data);
+            unplannedSectors += data;
+        }
         nextRegion = 0;
         phase = Phase.SYNCING;
-        syncStartNanos = listingSentNanos;
     }
 
     /** The server answered something, the map view's requests included: it is still there. */
@@ -270,11 +319,14 @@ public final class MapSync {
                 answered.putIfAbsent(payload.regions()[i], stamps);
             }
         }
+        headersAnswered += asked.length;
+        workDone += asked.length * HEADER_COST;
         for (long region : asked) {
             long[] stamps = answered.get(region);
             if (stamps == null) {
                 failedRegions++;
                 regionsDone++;
+                unplannedSectors -= regionSectors.get(region);
             } else {
                 waiting.add(new Region(ChunkPos.getX(region), ChunkPos.getZ(region), stamps));
             }
@@ -302,12 +354,22 @@ public final class MapSync {
         serverAnswered(nowNanos);
         Region region = sent.region;
         region.inFlight -= sent.chunks.length;
+        int ok = 0;
         for (int i = 0; i < sent.chunks.length; i++) {
             if (i >= payload.checkedCount() || payload.unavailableBits().get(i)) {
                 retry(region, sent.chunks[i], sent.hashes[i], sent.stamps[i], nowNanos);
             } else {
                 region.answered++;
+                ok++;
             }
+        }
+        if (sent.unseen) {
+            workDone += ok;
+        } else {
+            int unchanged = Math.min(ok, payload.unchangedBits().cardinality());
+            workDone += unchanged * UNCHANGED_COST + (ok - unchanged);
+            checksAnswered += ok;
+            checksChanged += ok - unchanged;
         }
         if (sent.unseen) newChunks += surfaces;
         else updatedChunks += surfaces;
@@ -335,6 +397,7 @@ public final class MapSync {
             return;
         }
         if (phase != Phase.SYNCING) return;
+        sampleRate(nowNanos);
         MapTileStore store = host.store();
         if (store == null) return;
         expire(nowNanos);
@@ -434,6 +497,11 @@ public final class MapSync {
                             (cx, cz) -> host.loadedByClient(key, cx, cz));
             region.fill(plan);
             unchangedChunks += plan.upToDate;
+            long sectors = regionSectors.get(ChunkPos.pack(region.x, region.z));
+            unplannedSectors -= sectors;
+            plannedSectors += sectors;
+            plannedUnseen += plan.unseen.length;
+            plannedChecks += plan.checks.length;
             if (region.done()) completeRegion(region);
             else working.add(region);
         }
@@ -576,27 +644,70 @@ public final class MapSync {
         return key;
     }
 
-    /** How far the sync is, from 0 to 1: regions done, and the share answered of those open. */
+    /**
+     * How far the sync is, from 0 to 1: the share of its work done, counted as the server charges
+     * it. It never goes back, even when the work left is estimated higher than before.
+     */
     public double progress() {
         if (phase == Phase.DONE) return 1.0;
-        if (regions.length == 0) return 0.0;
-        double partial = 0.0;
-        for (Region region : working) {
-            if (region.plannedChunks > 0) {
-                partial += (double) region.answered / region.plannedChunks;
-            }
-        }
-        return Math.min(1.0, (regionsDone + partial) / regions.length);
+        if (phase != Phase.SYNCING) return phase == Phase.LISTING ? 0.0 : shownProgress;
+        double total = workDone + workLeft();
+        double share = total <= 0 ? 0.0 : Math.min(1.0, workDone / total);
+        shownProgress = Math.max(shownProgress, share);
+        return shownProgress;
     }
 
-    /** A rough estimate of the seconds left, or -1 until there is enough to go on. */
+    /**
+     * An estimate of the seconds left, or -1 until there is enough to go on: the work left divided
+     * by the pace of the last minute.
+     */
     public long secondsLeft(long nowNanos) {
-        if (phase != Phase.SYNCING) return -1;
-        double done = progress();
-        long elapsed = nowNanos - syncStartNanos;
-        if (done < 0.01 || elapsed < ETA_MIN_NANOS) return -1;
-        return Math.round(elapsed / 1e9 * (1.0 - done) / done);
+        if (phase != Phase.SYNCING || rateSamples.isEmpty()) return -1;
+        RateSample first = rateSamples.peekFirst();
+        long span = nowNanos - first.nanos;
+        if (span < ETA_MIN_NANOS) return -1;
+        double perSecond = (workDone - first.work) / (span / 1e9);
+        if (perSecond <= 0) return -1;
+        return Math.round(workLeft() / perSecond);
     }
+
+    /**
+     * The work left, in surface tokens: headers not read; regions not planned, by the size of their
+     * files and the work the planned ones held per sector; and the chunks still to ask about,
+     * waiting or awaited.
+     */
+    double workLeft() {
+        double check = UNCHANGED_COST + (1 - UNCHANGED_COST) * changedShare();
+        double left = (regions.length - headersAnswered) * HEADER_COST;
+        double perSector =
+                plannedSectors > 0
+                        ? (plannedUnseen + plannedChecks * check) / plannedSectors
+                        : PRIOR_WORK_PER_SECTOR;
+        left += Math.max(0, unplannedSectors) * perSector;
+        for (Region region : working) {
+            left += region.unseen.size() + region.checks.size() * check;
+            for (Retry retry : region.retries) left += retry.hash == 0L ? 1 : check;
+        }
+        for (Sent sent : inFlight.values()) left += sent.chunks.length * (sent.unseen ? 1 : check);
+        return left;
+    }
+
+    /** The share of checked chunks the server found changed so far. */
+    private double changedShare() {
+        return checksAnswered == 0 ? PRIOR_CHANGED_SHARE : (double) checksChanged / checksAnswered;
+    }
+
+    private void sampleRate(long nowNanos) {
+        RateSample last = rateSamples.peekLast();
+        if (last != null && nowNanos - last.nanos < RATE_SAMPLE_NANOS) return;
+        rateSamples.addLast(new RateSample(nowNanos, workDone));
+        while (rateSamples.size() > 2
+                && nowNanos - rateSamples.peekFirst().nanos > RATE_WINDOW_NANOS) {
+            rateSamples.removeFirst();
+        }
+    }
+
+    private record RateSample(long nanos, double work) {}
 
     public int regionsDone() {
         return regionsDone;

@@ -584,8 +584,7 @@ public final class MapServerService {
             return;
         }
         ServerPlayNetworking.send(
-                player,
-                new MapPayloads.SyncRegions(dimension, requestId, syncDenial(player), new long[0]));
+                player, new MapPayloads.SyncRegions(dimension, requestId, syncDenial(player)));
     }
 
     private static boolean can3D(ServerPlayer player) {
@@ -766,8 +765,7 @@ public final class MapServerService {
                                 new MapPayloads.SyncRegions(
                                         listing.dimension(),
                                         listing.requestId(),
-                                        MapPayloads.DENY_NONE,
-                                        new long[0])));
+                                        MapPayloads.DENY_NONE)));
             } else {
                 ps.listedBefore = true;
                 ps.lastListingNanos = now;
@@ -781,7 +779,7 @@ public final class MapServerService {
                     pool.execute(
                             () -> {
                                 try {
-                                    long[] regions =
+                                    MapRegions.Listing found =
                                             MapRegions.list(
                                                     folder,
                                                     centerX,
@@ -794,7 +792,8 @@ public final class MapServerService {
                                                             listing.dimension(),
                                                             listing.requestId(),
                                                             MapPayloads.DENY_NONE,
-                                                            regions)));
+                                                            found.regions(),
+                                                            found.sectors())));
                                 } catch (IOException | RuntimeException exception) {
                                     Pocket.LOGGER.warn(
                                             "Could not list the regions of {}: {}",

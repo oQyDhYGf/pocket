@@ -30,7 +30,9 @@ final class MapRegionsTest {
                 new String[] {"r.5.5.mca", "r.0.0.mca", "r.-1.0.mca", "r.2.-2.mca", "notes.txt"}) {
             Files.createFile(tempDir.resolve(name));
         }
-        long[] regions = MapRegions.list(tempDir, 0, 0, 100);
+        Files.write(tempDir.resolve("r.0.0.mca"), new byte[3 * 4096 + 1]);
+        MapRegions.Listing listing = MapRegions.list(tempDir, 0, 0, 100);
+        long[] regions = listing.regions();
         assertArrayEquals(
                 new long[] {
                     ChunkPos.pack(0, 0),
@@ -39,11 +41,12 @@ final class MapRegionsTest {
                     ChunkPos.pack(5, 5)
                 },
                 regions);
+        assertArrayEquals(new int[] {4, 0, 0, 0}, listing.sectors(), "File sizes in sectors");
         assertArrayEquals(
                 new long[] {ChunkPos.pack(5, 5), ChunkPos.pack(0, 0)},
-                MapRegions.list(tempDir, 5, 5, 2),
+                MapRegions.list(tempDir, 5, 5, 2).regions(),
                 "Capped, nearest to the given center first");
-        assertEquals(0, MapRegions.list(tempDir.resolve("missing"), 0, 0, 100).length);
+        assertEquals(0, MapRegions.list(tempDir.resolve("missing"), 0, 0, 100).regions().length);
     }
 
     @Test
