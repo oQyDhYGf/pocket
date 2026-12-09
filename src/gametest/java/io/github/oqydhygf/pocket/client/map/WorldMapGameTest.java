@@ -35,6 +35,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ClickEvent;
@@ -89,6 +90,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 test3DFaithfulScene(context, game);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
+                testSharedWaypointInChat(context);
             } finally {
                 context.setScreen(() -> null);
                 TestProbe.hostIsOperator = true;
@@ -101,6 +103,25 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         });
             }
         }
+    }
+
+    /** How waypoints shared in chat look there. */
+    private static void testSharedWaypointInChat(ClientGameTestContext context) {
+        context.setScreen(() -> null);
+        context.runOnClient(
+                client ->
+                        client.gui
+                                .hud
+                                .getChat()
+                                .addClientSystemMessage(
+                                        Component.literal(
+                                                "<Alex> meet at [name:\"Cave\", x:31, y:21, z:16,"
+                                                        + " dim:minecraft:the_nether] or here"
+                                                        + " [x:-5, y:70, z:12]")));
+        context.setScreen(() -> new ChatScreen("", false));
+        context.waitTicks(3);
+        context.takeScreenshot("chat-shared-waypoint");
+        context.setScreen(() -> null);
     }
 
     private static void testRecordingAndByteIdentity(
@@ -805,6 +826,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         return caps != null && caps.canFill() && caps.can3D();
                     },
                     100);
+
         } finally {
             game.getServer()
                     .runOnServer(
@@ -1177,8 +1199,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     check(
                             shared.getString()
                                     .equals(
-                                            "<Alex> meet at [name:\"Cave\", x:31, y:21, z:16, dim:minecraft:overworld] ok"),
-                            "Decorating must keep the message text");
+                                            "<Alex> meet at [\u2691 Cave \u00B7 31, 21, 16 \u00B7 Overworld] ok"),
+                            "A shared waypoint must show as its chip: " + shared.getString());
                     check(
                             WaypointShare.handleClick(click.get()),
                             "Clicking must be handled locally");
