@@ -20,7 +20,9 @@ import net.minecraft.world.level.material.MapColor;
  * Close-up block texture layer for the 2D map. Zoomed in far enough, draws each column from above
  * with its real textures (tinted and slope-shaded), fading in over the map image. Blocks use the
  * game's per-position model variants, flowers draw as petal spots on the ground, cross-shaped
- * plants as a tint, and partial blocks (torches, fences...) as their top faces.
+ * plants as a tint, and partial blocks (torches, fences...) as their top faces. Anything that is
+ * not a full opaque cube is drawn over the block recorded under it, which shows through its gaps
+ * and see-through pixels (glass, panes, leaves).
  */
 final class MapDetailLayer {
     /** Real block textures fade in over the map image from this zoom (2^3 = 8 px/block)... */
@@ -271,7 +273,36 @@ final class MapDetailLayer {
                     double oy = cyScreen + (bz - viewCenterZ) * ppb;
                     int colShade = cols.shade[i];
                     int ground = cols.ground[i];
+                    int surface = cols.surface[i];
                     float cover = cols.waterCover[i];
+                    if (cover == 0.0f
+                            && cols.floor[i] != 0
+                            && surface != 0
+                            && !look.onGround(surface)) {
+                        // A see-through block over the block under it (glass, a pane, leaves...):
+                        // that block first, showing through the gaps and see-through pixels.
+                        addFaces(
+                                batch,
+                                look.topFaces(cols.floor[i], bx, bz),
+                                ox,
+                                oy,
+                                ppb,
+                                alpha,
+                                cols.floorTint[i],
+                                floorCorners,
+                                i * 4);
+                        addFaces(
+                                batch,
+                                look.topFaces(surface, bx, bz),
+                                ox,
+                                oy,
+                                ppb,
+                                alpha,
+                                cols.surfaceTint[i],
+                                corners,
+                                i * 4);
+                        continue;
+                    }
                     if (cover > 0.0f) {
                         // Water over a known floor: the floor's texture, under the water's color.
                         addFaces(
@@ -305,6 +336,8 @@ final class MapDetailLayer {
                                 (packed[i] & 0xFF) >> 2 == MapColor.WATER.id
                                         && SurfaceData.floorDepth(tile.floorsArray()[off + i]) > 0;
                         if (water) Arrays.fill(flatCorners, colShade & 0xFF);
+                        // The ground under a decoration is its recorded floor when known.
+                        boolean onFloor = !water && ground == cols.floor[i];
                         addFaces(
                                 batch,
                                 look.topFaces(ground, bx, bz),
@@ -313,7 +346,7 @@ final class MapDetailLayer {
                                 ppb,
                                 alpha,
                                 cols.groundTint[i],
-                                water ? flatCorners : corners,
+                                water ? flatCorners : onFloor ? floorCorners : corners,
                                 water ? 0 : i * 4);
                     }
                     int deco = cols.top[i];
