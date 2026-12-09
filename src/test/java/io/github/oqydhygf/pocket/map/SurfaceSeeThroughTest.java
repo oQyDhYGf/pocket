@@ -309,6 +309,28 @@ final class SurfaceSeeThroughTest {
     }
 
     @Test
+    void seabedFloorsShadeAtTheirGround() {
+        // Water at 64: sand four blocks down, a sea pickle two down (standing on the block under
+        // it), and kelp three down (somewhere above an unseen seabed).
+        short[] heights = new short[SurfaceData.COLUMNS];
+        Arrays.fill(heights, (short) 64);
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        int[] floors = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(id(Blocks.WATER), -1));
+        Arrays.fill(floors, SurfaceData.packFloor(4, id(Blocks.SAND)));
+        floors[1] = SurfaceData.packFloor(2, id(Blocks.SEA_PICKLE));
+        floors[2] = SurfaceData.packFloor(3, id(Blocks.KELP));
+        short[] surface = new short[SurfaceData.WINDOW_CELLS];
+        short[] floor = new short[SurfaceData.WINDOW_CELLS];
+        SurfaceData.copyIntoWindows(heights, 0, blocks, floors, 0, 0, 0, surface, floor);
+        int inside = SurfaceData.WINDOW + 1;
+        assertEquals(64, surface[inside]);
+        assertEquals(60, floor[inside], "Sand lies four blocks down");
+        assertEquals(61, floor[inside + 1], "A sea pickle shades as the block under it");
+        assertEquals(SurfaceData.NO_HEIGHT, floor[inside + 2], "Kelp shades as the seabed around");
+    }
+
+    @Test
     void classicMapShadesAClearSurfaceLikeItsFloor() {
         byte[] packed = new byte[SurfaceData.COLUMNS];
         Arrays.fill(packed, MapColor.GRASS.getPackedId(MapColor.Brightness.NORMAL));
