@@ -11,6 +11,7 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.Registry;
@@ -27,6 +28,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -1191,9 +1194,9 @@ public final class SurfaceData {
                     continue;
                 }
                 int depth = floors == null ? 0 : floorDepth(floors[blockOff + i]);
-                // A plant, torch... is shaded at the height of the ground it stands on.
+                // A plant, a torch, a fence... is shaded at the height of the ground it stands on.
                 int ground =
-                        blocks != null && standsOnGround(blockState(blocks[blockOff + i]))
+                        blocks != null && shadesAsGround(blockState(blocks[blockOff + i]))
                                 ? depth > 0 ? h - depth : h - 1
                                 : h;
                 surface[row + lx] = (short) ground;
@@ -1300,7 +1303,7 @@ public final class SurfaceData {
     }
 
     // Per block state, built once from the registry (the same on both sides of a connection).
-    private static final byte CLEAR = 1, SEES_THROUGH = 2, WATER_PLANT = 4, STANDS = 8;
+    private static final byte CLEAR = 1, SEES_THROUGH = 2, WATER_PLANT = 4, STANDS = 8, SLIGHT = 16;
     private static volatile byte @Nullable [] stateFlags;
 
     /**
@@ -1325,6 +1328,16 @@ public final class SurfaceData {
      */
     public static boolean isWaterPlant(int stateId) {
         return (stateFlags(stateId) & WATER_PLANT) != 0;
+    }
+
+    /**
+     * Whether a block state is shaded as the ground under it rather than as a raised block: it
+     * stands on the ground ({@link #standsOnGround}), or it is slight, covering less than half its
+     * block seen from above (fences, panes, iron bars, walls, lanterns) or lower than half a block
+     * (carpets, pressure plates).
+     */
+    public static boolean shadesAsGround(int stateId) {
+        return (stateFlags(stateId) & (STANDS | SLIGHT)) != 0;
     }
 
     private static int stateFlags(int stateId) {
@@ -1355,6 +1368,9 @@ public final class SurfaceData {
                                 .isEmpty()) {
                     f |= STANDS;
                 }
+                if (isSlight(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO))) {
+                    f |= SLIGHT;
+                }
                 if (!state.isSolidRender() && !(state.getBlock() instanceof LiquidBlock)) {
                     f |= SEES_THROUGH;
                 }
@@ -1364,6 +1380,29 @@ public final class SurfaceData {
             }
         }
         return flags;
+    }
+
+    /**
+     * Whether a non-empty shape covers less than half its block from above, or is under half tall.
+     */
+    private static boolean isSlight(VoxelShape shape) {
+        if (shape.isEmpty()) return false;
+        if (shape.max(Direction.Axis.Y) < 0.5) return true;
+        // Its footprint, on an 8x8 grid of cell centers.
+        boolean[] cells = new boolean[64];
+        for (AABB box : shape.toAabbs()) {
+            for (int z = 0; z < 8; z++) {
+                double cz = (z + 0.5) / 8;
+                if (cz <= box.minZ || cz >= box.maxZ) continue;
+                for (int x = 0; x < 8; x++) {
+                    double cx = (x + 0.5) / 8;
+                    if (cx > box.minX && cx < box.maxX) cells[(z << 3) | x] = true;
+                }
+            }
+        }
+        int covered = 0;
+        for (boolean cell : cells) if (cell) covered++;
+        return covered < 32;
     }
 
     private static int step(short neighbor, int h) {

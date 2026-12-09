@@ -15,8 +15,10 @@ import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.block.state.properties.WallSide;
 import net.minecraft.world.level.material.MapColor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -225,6 +227,44 @@ final class SurfaceSeeThroughTest {
         int inside = SurfaceData.WINDOW + 1;
         assertEquals(64, surface[inside], "A rose bush shades as the ground it grows on");
         assertEquals(64, floor[inside]);
+    }
+
+    @Test
+    void slightBlocksShadeAsTheGroundButBlocksDoNot() {
+        for (Block slight :
+                new Block[] {
+                    Blocks.OAK_FENCE,
+                    Blocks.GLASS_PANE,
+                    Blocks.IRON_BARS,
+                    Blocks.COBBLESTONE_WALL,
+                    Blocks.LANTERN,
+                    Blocks.CARPET.pick(DyeColor.WHITE)
+                }) {
+            assertTrue(SurfaceData.shadesAsGround(id(slight)), slight + " shades as its ground");
+        }
+        for (Block raised :
+                new Block[] {
+                    Blocks.STONE,
+                    Blocks.GLASS,
+                    Blocks.OAK_LEAVES,
+                    Blocks.OAK_SLAB,
+                    Blocks.OAK_STAIRS,
+                    Blocks.CHEST
+                }) {
+            assertFalse(SurfaceData.shadesAsGround(id(raised)), raised + " shades as raised");
+        }
+    }
+
+    @Test
+    void aStraightWallShadesAsTheGround() {
+        // Running north-south with no post, it is exactly 6/16 wide.
+        BlockState wall =
+                Blocks.COBBLESTONE_WALL
+                        .defaultBlockState()
+                        .setValue(WallBlock.UP, false)
+                        .setValue(WallBlock.NORTH, WallSide.LOW)
+                        .setValue(WallBlock.SOUTH, WallSide.LOW);
+        assertTrue(SurfaceData.shadesAsGround(Block.getId(wall)));
     }
 
     @Test
