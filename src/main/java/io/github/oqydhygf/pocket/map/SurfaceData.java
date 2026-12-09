@@ -1204,31 +1204,36 @@ public final class SurfaceData {
                 }
                 int depth = floors == null ? 0 : floorDepth(floors[blockOff + i]);
                 int state = blocks == null ? 0 : blockState(blocks[blockOff + i]);
-                // A floor's depth counts from the surface block itself, not the ground it stands
-                // on. A plant under water (kelp, seagrass) stands somewhere above its unseen
-                // seabed, so it shades as level with the seabed around it; a floor that stands on
-                // the block under it (a sea pickle, coral, a fence) shades as that block.
-                int floorState = depth == 0 ? 0 : floorState(floors[blockOff + i]);
                 int floorHeight =
-                        depth == 0 || isWaterPlant(floorState)
-                                ? NO_HEIGHT
-                                : shadesAsGround(floorState)
-                                                || (stateFlags(floorState) & NO_HITBOX) != 0
-                                        ? h - depth - 1
-                                        : h - depth;
-                // A plant, a torch, a fence... is shaded at the height of the ground it stands on,
-                // and glass (ice, slime...) as what lies under it: see-through, it casts no relief.
-                int ground =
-                        shadesAsGround(state)
-                                ? depth > 0 ? h - depth : h - 1
-                                : isGlassy(state) && floorHeight != NO_HEIGHT ? floorHeight : h;
+                        depth == 0 ? NO_HEIGHT : floorHeight(h, depth, floors[blockOff + i]);
+                int ground;
+                if (shadesAsGround(state)) {
+                    // A plant, a torch, a fence... is shaded at the height of its ground.
+                    ground = depth > 0 ? h - depth : h - 1;
+                } else if (isGlassy(state) && floorHeight != NO_HEIGHT) {
+                    // Glass (ice, slime...) is see-through: it casts no relief of its own.
+                    ground = floorHeight;
+                } else {
+                    ground = h;
+                }
                 surface[row + lx] = (short) ground;
-                floor[row + lx] =
-                        depth == 0
-                                ? (short) ground
-                                : isWaterPlant(floorState) ? NO_HEIGHT : (short) floorHeight;
+                floor[row + lx] = (short) (depth == 0 ? ground : floorHeight);
             }
         }
+    }
+
+    /**
+     * The height a column's floor is shaded at, {@code depth} blocks under its surface at {@code
+     * h}: the depth counts from the surface block itself, not the ground it stands on. A floor that
+     * stands on the block under it (a sea pickle, coral, a fence) shades as that block. A plant
+     * under water (kelp, seagrass) stands somewhere above its unseen seabed: {@link #NO_HEIGHT}, so
+     * it shades as level with the seabed around it.
+     */
+    private static int floorHeight(int h, int depth, int floor) {
+        int state = floorState(floor);
+        if (isWaterPlant(state)) return NO_HEIGHT;
+        // Standing on the ground implies no hitbox.
+        return (stateFlags(state) & (SLIGHT | NO_HITBOX)) != 0 ? h - depth - 1 : h - depth;
     }
 
     /**
