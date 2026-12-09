@@ -61,7 +61,7 @@ final class MapServerServiceTest {
     }
 
     @Test
-    void selectiveCollectorSkipsEntitiesBlockEntitiesAndLighting() throws Exception {
+    void selectiveCollectorSkipsEntitiesBlockEntitiesAndSkyLight() throws Exception {
         CompoundTag full = new CompoundTag();
         full.putInt("DataVersion", 9999);
         full.putString("Status", "minecraft:full");
@@ -118,7 +118,8 @@ final class MapServerServiceTest {
         CompoundTag parsedSec = parsed.getListOrEmpty("sections").getCompound(0).orElseThrow();
         assertEquals(4, parsedSec.getByteOr("Y", (byte) 0));
         assertTrue(parsedSec.contains("block_states"));
-        assertFalse(parsedSec.contains("BlockLight"));
+        // Block light is kept: the map shows what is lit.
+        assertTrue(parsedSec.contains("BlockLight"));
         assertFalse(parsedSec.contains("SkyLight"));
         // Biomes are kept: the map tints grass, foliage and water by them.
         assertTrue(parsedSec.contains("biomes"));

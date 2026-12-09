@@ -174,6 +174,20 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                                             Blocks.GOLD_BLOCK.defaultBlockState())
                                             && SurfaceData.blockBiome(goldWord) >= 0,
                                     "Block change must record the surface block and its biome");
+                            // The torch on the stone at (10, 8, 1) lights its column and, a
+                            // level less, the stone beside it; the far corner stays dark.
+                            int[] floors = tile.floorsArray();
+                            int torch = SurfaceData.floorLight(floors[off + (1 << 4 | 10)]);
+                            int beside = SurfaceData.floorLight(floors[off + (1 << 4 | 11)]);
+                            int far = SurfaceData.floorLight(floors[off + (15 << 4)]);
+                            check(
+                                    torch == 14 && beside == 13 && far == 0,
+                                    "Columns must record their block light: torch "
+                                            + torch
+                                            + ", beside "
+                                            + beside
+                                            + ", far "
+                                            + far);
                             byte[] canonical = new byte[SurfaceData.CANONICAL_BYTES];
                             SurfaceData.writeCanonical(
                                     tile.colorsArray(),

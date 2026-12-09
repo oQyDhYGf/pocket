@@ -19,6 +19,8 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.util.Mth;
 import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -60,14 +62,18 @@ import org.jspecify.annotations.Nullable;
  * opaque cube ({@link #seesThrough}: glass, panes, fences, leaves, plants...): their floor is the
  * first colored block under them, so the map can draw it through and around them.
  *
+ * <p>Every column also records its block light (vanilla's light from torches, lava, glowstone...),
+ * the brighter of the surface block's own and that of the block above it, so the map can show what
+ * is lit. It rides in the top bits of the column's floor word ({@link #floorLight}).
+ *
  * <p>Canonical encoding (2,816 bytes, column order {@code (lz << 4) | lx}): 256 packed color bytes
  * ({@code (mapColorId << 2) | brightnessId}, 0 for {@code MapColor.NONE}), 256 signed big-endian
  * 16-bit heights ({@link #NO_HEIGHT} for empty columns), 256 big-endian 32-bit block words ({@link
  * #packBlock}: the surface block state's global ID plus its biome, 0 when unknown), then 256
- * big-endian 32-bit floor words (0 for columns without a floor). Shading is strictly intra-chunk
- * (comparing each column's height to {@code lz - 1}, with {@code lz == 0} using {@code NORMAL}) so
- * a chunk's canonical bytes never depend on neighboring chunks. The drawn map shades by {@link
- * #relief} instead, which also looks at neighboring chunks.
+ * big-endian 32-bit floor words (with the column's light; 0 for unlit columns without a floor).
+ * Shading is strictly intra-chunk (comparing each column's height to {@code lz - 1}, with {@code lz
+ * == 0} using {@code NORMAL}) so a chunk's canonical bytes never depend on neighboring chunks. The
+ * drawn map shades by {@link #relief} instead, which also looks at neighboring chunks.
  *
  * <p>Block state IDs are the same on both sides of a connection (chunk packets rely on them) and
  * biome IDs follow the synchronized biome registry, so the block words hash identically too. Map
@@ -89,7 +95,7 @@ public final class SurfaceData {
      * Bumped whenever the same chunk samples to different surface data, so clients and servers (and
      * saved tiles) of different versions never compare hashes of differently sampled chunks.
      */
-    public static final int FORMAT = 4;
+    public static final int FORMAT = 5;
 
     /**
      * Bumped whenever the same surface data draws differently ({@link #relief}, the classic
@@ -99,6 +105,15 @@ public final class SurfaceData {
 
     /** How far under a column's surface (water or see-through block) its floor is looked for. */
     public static final int MAX_FLOOR_DEPTH = 64;
+
+    // A floor word: the floor's block state in its low STATE_BITS bits, its depth (0 without a
+    // floor) above them, and the column's block light (0 to 15) at the top.
+    private static final int DEPTH_MASK = 0x7F;
+    private static final int LIGHT_SHIFT = 27;
+    private static final int LIGHT_MASK = 0xF;
+
+    /** The brightest block light, next to a torch, glowstone or lava. */
+    public static final int MAX_LIGHT = 15;
 
     private static final int WATER_COLOR = MapColor.WATER.id;
 
@@ -203,7 +218,8 @@ public final class SurfaceData {
     /**
      * Packs a column's floor into one word: how many blocks under the column's surface (water or a
      * see-through block) it lies (1 to {@value #MAX_FLOOR_DEPTH}) above its global block state ID
-     * (0 when unknown, such as deep water's unseen floor). 0 means the column has no floor.
+     * (0 when unknown, such as deep water's unseen floor). A depth of 0 means the column has no
+     * floor. The column's light is added by {@link #withLight}.
      */
     public static int packFloor(int depth, int stateId) {
         int d = Math.clamp(depth, 1, MAX_FLOOR_DEPTH);
@@ -212,7 +228,18 @@ public final class SurfaceData {
 
     /** Blocks between a column's surface and its floor, or 0 when it has no floor. */
     public static int floorDepth(int floor) {
-        return floor >>> STATE_BITS;
+        return (floor >>> STATE_BITS) & DEPTH_MASK;
+    }
+
+    /** A column's floor word with its block light set to {@code light} (0 to 15). */
+    public static int withLight(int floor, int light) {
+        int l = Math.clamp(light, 0, MAX_LIGHT);
+        return (floor & ~(LIGHT_MASK << LIGHT_SHIFT)) | (l << LIGHT_SHIFT);
+    }
+
+    /** The block light over a column (0 to 15), from its floor word. */
+    public static int floorLight(int floor) {
+        return (floor >>> LIGHT_SHIFT) & LIGHT_MASK;
     }
 
     /** Global block state ID of a floor, or 0 when unknown. */
@@ -266,7 +293,7 @@ public final class SurfaceData {
                         }
                         int color = baseArgb(p);
                         int floor = floors == null ? 0 : floors[blockOff + i];
-                        if (floor == 0) {
+                        if (floorDepth(floor) == 0) {
                             out[i] = multiply(color, shade[i]);
                             continue;
                         }
@@ -376,20 +403,34 @@ public final class SurfaceData {
     }
 
     private static final class LoadedLookup implements BlockColorAt {
+        private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         private LevelChunkSection[] sections;
         private int minSectionY;
         private @Nullable Registry<Biome> biomes;
+        private @Nullable Level level;
+        private int originX;
+        private int originZ;
 
         LoadedLookup bind(LevelChunk chunk, @Nullable Registry<Biome> biomes) {
             this.sections = chunk.getSections();
             this.minSectionY = chunk.getMinSectionY();
             this.biomes = biomes;
+            this.level = chunk.getLevel();
+            this.originX = chunk.getPos().getMinBlockX();
+            this.originZ = chunk.getPos().getMinBlockZ();
             return this;
         }
 
         void release() {
             sections = null;
             biomes = null;
+            level = null;
+        }
+
+        @Override
+        public int blockLight(int lx, int y, int lz) {
+            if (level == null) return 0;
+            return level.getBrightness(LightLayer.BLOCK, pos.set(originX + lx, y, originZ + lz));
         }
 
         private @Nullable LevelChunkSection section(int sy) {
@@ -562,7 +603,11 @@ public final class SurfaceData {
             }
             if (floors != null) {
                 int floor =
-                        c == 0 || newH == NO_HEIGHT ? 0 : floorWord(lookup, minY, lx, newH, lz, c);
+                        c == 0 || newH == NO_HEIGHT
+                                ? 0
+                                : withLight(
+                                        floorWord(lookup, minY, lx, newH, lz, c),
+                                        columnLight(lookup, lx, newH, lz));
                 if (floors[blockOff + idx] != floor) {
                     floors[blockOff + idx] = floor;
                     changed = true;
@@ -701,6 +746,11 @@ public final class SurfaceData {
         default int biomeId(int lx, int y, int lz) {
             return -1;
         }
+
+        /** Block light (0 to 15) at chunk-local {@code (lx, y, lz)}, or 0 when unknown. */
+        default int blockLight(int lx, int y, int lz) {
+            return 0;
+        }
     }
 
     /**
@@ -783,9 +833,21 @@ public final class SurfaceData {
             }
             if (floorsOut != null) {
                 floorsOut[blockOff + idx] =
-                        empty ? 0 : floorWord(lookup, minY, lx, y, lz, baseColors[idx]);
+                        empty
+                                ? 0
+                                : withLight(
+                                        floorWord(lookup, minY, lx, y, lz, baseColors[idx]),
+                                        columnLight(lookup, lx, y, lz));
             }
         }
+    }
+
+    /**
+     * The block light over a column whose surface is at {@code y}: the brighter of the surface
+     * block's own (a light source, or water and glass it shines through) and the block above it.
+     */
+    private static int columnLight(BlockColorAt lookup, int lx, int y, int lz) {
+        return Math.max(lookup.blockLight(lx, y, lz), lookup.blockLight(lx, y + 1, lz));
     }
 
     /**

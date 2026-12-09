@@ -824,6 +824,17 @@ public final class MapClientService {
         mask[idx >>> 6] |= 1L << (idx & 63);
     }
 
+    /**
+     * The block light in a section of chunk {@code (chunkX, chunkZ)} changed: its columns record
+     * their light again. The 3D view draws no light, so it keeps its data.
+     */
+    public void lightChanged(ClientLevel source, int chunkX, int chunkZ) {
+        if (source != level || store == null) return;
+        long[] mask =
+                dirtyColumns.computeIfAbsent(ChunkPos.pack(chunkX, chunkZ), key -> new long[4]);
+        Arrays.fill(mask, -1L);
+    }
+
     public void flush() {
         processDirtyColumns(Long.MAX_VALUE);
         if (store != null) store.flush();

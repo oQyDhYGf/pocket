@@ -17,6 +17,7 @@
 		"OwnerQueryPacketMixin",
 		"ReportingContextAccessor",
 		"BlockScanUpdateMixin",
+		"ClientChunkCacheLightMixin",
 		"ClientLevelScanMixin",
 		"PreparedGizmoSinkMixin",
 		"EntitySelectorAccessor",

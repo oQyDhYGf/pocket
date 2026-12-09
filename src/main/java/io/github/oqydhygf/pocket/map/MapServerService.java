@@ -1732,9 +1732,9 @@ public final class MapServerService {
 
     /**
      * Streaming NBT collector that parses ONLY {@code DataVersion}, {@code Status}, the three
-     * synced {@code Heightmaps}, and each section's {@code Y}, {@code block_states} and {@code
-     * biomes} (for tints). Entities, block entities, lighting, structures, and ticks are skipped at
-     * the stream level.
+     * synced {@code Heightmaps}, and each section's {@code Y}, {@code block_states}, {@code biomes}
+     * (for tints) and {@code BlockLight}. Entities, block entities, sky light, structures, and
+     * ticks are skipped at the stream level.
      */
     static final class SelectiveChunkCollector extends CollectToTag {
         private boolean inHeightmaps;
@@ -1766,7 +1766,10 @@ public final class MapServerService {
                 return EntryResult.SKIP;
             }
             if (d == 3 && inSections) {
-                if ("Y".equals(id) || "block_states".equals(id) || "biomes".equals(id)) {
+                if ("Y".equals(id)
+                        || "block_states".equals(id)
+                        || "biomes".equals(id)
+                        || "BlockLight".equals(id)) {
                     return super.visitEntry(type, id);
                 }
                 return EntryResult.SKIP;
@@ -1788,6 +1791,8 @@ public final class MapServerService {
      * Lazy per-section NBT block_states reader: decodes palettes only for sections actually hit.
      */
     private static final class NbtSectionLookup implements SurfaceData.BlockColorAt {
+        // A section's light: one nibble per block.
+        private static final int LIGHT_BYTES = 2048;
         private final int minSectionY;
         private final CompoundTag[] sectionTags;
         private final byte[][] paletteColors;
@@ -1796,6 +1801,7 @@ public final class MapServerService {
         private final boolean[] resolved;
         private final short[][] biomeCells;
         private final boolean[] biomesResolved;
+        private final byte[][] blockLight;
         private final StorageContext ctx;
 
         NbtSectionLookup(ListTag sectionsList, int minY, int levelHeight, StorageContext ctx) {
@@ -1809,6 +1815,7 @@ public final class MapServerService {
             this.resolved = new boolean[count];
             this.biomeCells = new short[count][];
             this.biomesResolved = new boolean[count];
+            this.blockLight = new byte[count][];
             for (int i = 0; i < sectionsList.size(); i++) {
                 CompoundTag sec = sectionsList.getCompound(i).orElse(null);
                 if (sec == null) continue;
@@ -1816,8 +1823,19 @@ public final class MapServerService {
                 int idx = sy - minSectionY;
                 if (idx >= 0 && idx < count) {
                     sectionTags[idx] = sec;
+                    byte[] light = sec.getByteArray("BlockLight").orElse(null);
+                    if (light != null && light.length == LIGHT_BYTES) blockLight[idx] = light;
                 }
             }
+        }
+
+        @Override
+        public int blockLight(int lx, int y, int lz) {
+            int idx = (y >> 4) - minSectionY;
+            if (idx < 0 || idx >= blockLight.length || blockLight[idx] == null) return 0;
+            // Nibbles in y, z, x order, as the game stores them.
+            int cell = ((y & 15) << 8) | (lz << 4) | lx;
+            return (blockLight[idx][cell >> 1] >> ((cell & 1) << 2)) & 15;
         }
 
         @Override

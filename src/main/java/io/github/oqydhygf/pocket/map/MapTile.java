@@ -153,7 +153,10 @@ public final class MapTile {
         return blocks;
     }
 
-    /** Water floor words ({@link SurfaceData#packFloor}) parallel to {@link #colorsArray()}. */
+    /**
+     * Floor words ({@link SurfaceData#packFloor}, with each column's light) parallel to {@link
+     * #colorsArray()}.
+     */
     public int[] floorsArray() {
         return floors;
     }
@@ -549,7 +552,8 @@ public final class MapTile {
 
     /**
      * Atomically writes a tile snapshot to a GZIP-compressed {@code .umap} file. Block words and
-     * water floor blocks are stored through a per-file palette of block state and biome names.
+     * water floor blocks are stored through a per-file palette of block state and biome names, the
+     * floors' depths and the columns' light beside them.
      */
     public static void writeFile(Path path, Snapshot snap, SurfaceNames.Biomes biomes)
             throws IOException {
@@ -588,7 +592,7 @@ public final class MapTile {
                             out.writeUTF(biomeName == null ? "" : biomeName);
                         }
                         int[] fileWords = new int[SurfaceData.COLUMNS];
-                        int[] depths = new int[SurfaceData.COLUMNS];
+                        int[] depthsAndLight = new int[SurfaceData.COLUMNS];
                         out.writeInt(snap.presentIndices.length);
                         for (int i = 0; i < snap.presentIndices.length; i++) {
                             out.writeShort(snap.presentIndices[i]);
@@ -603,10 +607,12 @@ public final class MapTile {
                             for (int c = 0; c < SurfaceData.COLUMNS; c++) {
                                 int floor = snap.floors[off + c];
                                 int word = SurfaceData.packBlock(SurfaceData.floorState(floor), -1);
-                                depths[c] = SurfaceData.floorDepth(floor);
+                                depthsAndLight[c] =
+                                        SurfaceData.floorLight(floor) << 8
+                                                | SurfaceData.floorDepth(floor);
                                 fileWords[c] = word == 0 ? 0 : fileIndex.get(word);
                             }
-                            SurfaceData.writeBlockLayer(out, depths, 0);
+                            SurfaceData.writeBlockLayer(out, depthsAndLight, 0);
                             SurfaceData.writeBlockLayer(out, fileWords, 0);
                         }
                     }
@@ -652,7 +658,7 @@ public final class MapTile {
                 throw new IOException("Invalid chunk count in map tile: " + present);
             }
             MapTile tile = new MapTile(tx, tz);
-            int[] depths = new int[SurfaceData.COLUMNS];
+            int[] depthsAndLight = new int[SurfaceData.COLUMNS];
             if (present > 0) {
                 tile.colors = new byte[present * SurfaceData.COLUMNS];
                 tile.heights = new short[present * SurfaceData.COLUMNS];
@@ -672,15 +678,20 @@ public final class MapTile {
                 for (int c = off; c < off + SurfaceData.COLUMNS; c++) {
                     tile.blocks[c] = paletteWord(palette, tile.blocks[c]);
                 }
-                SurfaceData.readBlockLayer(in, depths, 0);
+                SurfaceData.readBlockLayer(in, depthsAndLight, 0);
                 SurfaceData.readBlockLayer(in, tile.floors, off);
                 for (int c = 0; c < SurfaceData.COLUMNS; c++) {
-                    int depth = depths[c];
-                    if (depth < 0 || depth > SurfaceData.MAX_FLOOR_DEPTH) {
+                    int depth = depthsAndLight[c] & 0xFF;
+                    int light = depthsAndLight[c] >>> 8;
+                    if (depth > SurfaceData.MAX_FLOOR_DEPTH) {
                         throw new IOException("Invalid floor depth: " + depth);
                     }
+                    if (light > SurfaceData.MAX_LIGHT) {
+                        throw new IOException("Invalid block light: " + light);
+                    }
                     int state = SurfaceData.blockState(paletteWord(palette, tile.floors[off + c]));
-                    tile.floors[off + c] = depth == 0 ? 0 : SurfaceData.packFloor(depth, state);
+                    int floor = depth == 0 ? 0 : SurfaceData.packFloor(depth, state);
+                    tile.floors[off + c] = SurfaceData.withLight(floor, light);
                 }
                 tile.slots[localIdx] = (short) i;
                 tile.status[localIdx] = SurfaceData.STATUS_PRESENT;

@@ -15,6 +15,7 @@
 		"ChunkMapMapAccessor",
 		"LevelChunkMapStampMixin",
 		"ChunkAccessMapStampMixin",
+		"ChunkHolderMapStampMixin",
 		"PalettedContainerMapMixin"
 	],
 	"injectors": {
