@@ -53,7 +53,9 @@ final class MapTileStoreTest {
         assertEquals(2, loaded.presentCount());
         assertEquals(SurfaceData.STATUS_PRESENT, loaded.status(idxA));
         assertEquals(123456789L, loaded.stamp(idxA));
-        assertEquals(SurfaceData.hashCanonical(grass, 0, h64, 0, null, null, 0), loaded.hash(idxA));
+        assertEquals(
+                SurfaceData.hashCanonical(grass, 0, h64, 0, null, null, 0, null),
+                loaded.hash(idxA));
         assertEquals(64, loaded.heightAt(idxA, 5, 7));
 
         assertEquals(SurfaceData.STATUS_PRESENT, loaded.status(idxB));

@@ -10,20 +10,19 @@ import io.github.oqydhygf.pocket.client.mixin.GuiGraphicsExtractorAccessor;
 import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
-import java.util.Arrays;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.data.AtlasIds;
-import net.minecraft.world.level.material.MapColor;
 
 /**
  * Close-up block texture layer for the 2D map. Zoomed in far enough, draws each column from above
  * with its real textures (tinted and slope-shaded), fading in over the map image. Blocks use the
  * game's per-position model variants, flowers draw as petal spots on the ground, cross-shaped
- * plants as a tint, and partial blocks (torches, fences...) as their top faces. Anything that is
- * not a full opaque cube is drawn over the block recorded under it, which shows through its gaps
- * and see-through pixels (glass, panes, leaves); glass lies over it as a level pane, blurring its
+ * plants as a tint, and partial blocks (torches, fences, rails...) as their top faces. A column is
+ * drawn from the layers recorded under its surface up, each over the ones under it, so they show
+ * through each other's gaps and see-through pixels (glass, panes, leaves, rails), with the water
+ * between them over what lies under it; glass lies over them as a level pane, blurring their
  * relief. Each column is lit by its block light, from day to night, like the map image under it
  * ({@link MapLighting}).
  */
@@ -53,7 +52,6 @@ final class MapDetailLayer {
     private final int[] floorShade = new int[SurfaceData.COLUMNS];
     private final int[] corners = new int[SurfaceData.COLUMNS * 4];
     private final int[] floorCorners = new int[SurfaceData.COLUMNS * 4];
-    private final int[] flatCorners = new int[4];
     private final int[] glassCorners = new int[4];
 
     /** What a detail batch was built for; any change means building it again. */
@@ -257,7 +255,8 @@ final class MapDetailLayer {
                 byte[] colors = tile.colorsArray();
                 int[] blocks = tile.blocksArray();
                 if (blocks == null) continue;
-                int[] floors = tile.floorsArray();
+                int[] columnWords = tile.columnsArray();
+                int[] layers = tile.layersOf(localIdx);
                 System.arraycopy(colors, off, packed, 0, SurfaceData.COLUMNS);
                 tile.reliefWindows(localIdx, loadedTiles, surface, floor);
                 SurfaceData.relief(surface, shade);
@@ -266,7 +265,16 @@ final class MapDetailLayer {
                 SurfaceData.levelGlass(surface, blocks, off, shade, corners);
                 SurfaceData.reliefCorners(floor, floorCorners);
                 colorizer.resolve(
-                        packed, blocks, floors, off, shade, floorShade, cx << 4, cz << 4, cols);
+                        packed,
+                        blocks,
+                        columnWords,
+                        layers,
+                        off,
+                        shade,
+                        floorShade,
+                        cx << 4,
+                        cz << 4,
+                        cols);
                 for (int i = 0; i < SurfaceData.COLUMNS; i++) {
                     if (packed[i] == 0) continue;
                     int bx = (cx << 4) | (i & 15);
@@ -277,98 +285,72 @@ final class MapDetailLayer {
                             bz,
                             cxScreen + (bx - viewCenterX) * ppb,
                             cyScreen + (bz - viewCenterZ) * ppb,
-                            SurfaceData.floorLight(floors[off + i]));
-                    int corner = i * 4;
-                    int colShade = cols.shade[i];
-                    int ground = cols.ground[i];
-                    int surface = cols.surface[i];
-                    int floorPlant = cols.floorTop[i];
-                    float cover = cols.waterCover[i];
-                    if (cover == 0.0f
-                            && cols.floor[i] != 0
-                            && surface != 0
-                            && !look.onGround(surface)) {
-                        // A see-through block over the block under it (glass, a pane, leaves...):
-                        // that block first, showing through the gaps and see-through pixels. Under
-                        // a top of opaque pixels throughout (slabs, stairs) nothing shows.
-                        boolean glass = look.isGlass(surface);
-                        boolean hidden = look.coverage(surface) >= 1.0f && !glass;
-                        int[] under = floorCorners;
-                        int underOff = corner;
-                        if (glass) {
-                            // Glass blurs the relief of what lies under it.
-                            for (int k = 0; k < 4; k++) {
-                                glassCorners[k] =
-                                        TexturedColorizer.throughGlass(
-                                                floorCorners[corner + k], colShade & 0xFF);
-                            }
-                            under = glassCorners;
-                            underOff = 0;
-                        }
-                        if (!hidden) {
-                            cell.faces(
-                                    look.topFaces(cols.floor[i], bx, bz),
-                                    cols.floorTint[i],
-                                    under,
-                                    underOff);
-                        }
-                        if (!hidden && floorPlant != 0) {
-                            cell.decoration(
-                                    floorPlant,
-                                    cols.floorTopTint[i],
-                                    cols.floorShade[i],
-                                    under,
-                                    underOff);
-                        }
-                        cell.faces(
-                                look.topFaces(surface, bx, bz),
-                                cols.surfaceTint[i],
-                                corners,
-                                corner);
-                        continue;
-                    }
-                    if (cover > 0.0f) {
-                        // Water over a known floor: the floor's texture, under the water's color.
-                        cell.faces(
-                                look.topFaces(cols.floor[i], bx, bz),
-                                cols.floorTint[i],
-                                floorCorners,
-                                corner);
-                        int water =
-                                TexturedColorizer.multiply(
-                                        look.topColor(ground),
-                                        TexturedColorizer.multiply(cols.groundTint[i], colShade));
-                        if (floorPlant != 0) {
-                            // Kelp, seagrass: the water between them and the seabed, then the
-                            // plant seen from above.
-                            cell.fill(water, cols.seabedCover[i]);
-                            cell.submerged(
-                                    floorPlant,
-                                    cols.floorTopTint[i],
-                                    cols.floorShade[i],
-                                    floorCorners,
-                                    corner);
-                        }
-                        cell.fill(water, cover);
-                    } else if (ground != 0) {
-                        // Water darkens evenly with its depth; everything else shades by corner.
-                        boolean water =
-                                (packed[i] & 0xFF) >> 2 == MapColor.WATER.id
-                                        && SurfaceData.floorDepth(floors[off + i]) > 0;
-                        if (water) Arrays.fill(flatCorners, colShade & 0xFF);
-                        // The ground under a decoration is its recorded floor when known.
-                        boolean onFloor = !water && ground == cols.floor[i];
-                        cell.faces(
-                                look.topFaces(ground, bx, bz),
-                                cols.groundTint[i],
-                                water ? flatCorners : onFloor ? floorCorners : corners,
-                                water ? 0 : corner);
-                    }
-                    int deco = cols.top[i];
-                    if (deco != 0)
-                        cell.decoration(deco, cols.topTint[i], colShade, corners, corner);
+                            SurfaceData.columnLight(columnWords[off + i]));
+                    drawColumn(cell, look, cols, i, packed[i]);
                 }
             }
+        }
+    }
+
+    /**
+     * Draws one column's steps ({@link TexturedColorizer.Columns}) from the bottom up, each over
+     * the ones under it, with the water over each: from the highest step whose faces hide
+     * everything under it, over the void where nothing ends the column.
+     */
+    private void drawColumn(
+            Cell cell, BlockAppearance look, TexturedColorizer.Columns cols, int i, byte packed) {
+        int corner = i * 4;
+        int colShade = cols.shade[i];
+        if (cols.deepWater[i]) {
+            cell.fill(cols.waterColor[i], 1.0f);
+            return;
+        }
+        int count = cols.count[i];
+        if (count == 0) {
+            // Nothing known to draw: the classic color.
+            cell.fill(TexturedColorizer.multiply(SurfaceData.baseArgb(packed), colShade), 1.0f);
+            return;
+        }
+        int[] under = floorCorners;
+        int underOff = corner;
+        if (cols.underGlass[i]) {
+            // Glass blurs the relief of what lies under it.
+            for (int k = 0; k < 4; k++) {
+                glassCorners[k] =
+                        TexturedColorizer.throughGlass(floorCorners[corner + k], colShade & 0xFF);
+            }
+            under = glassCorners;
+            underOff = 0;
+        }
+        int base = i * TexturedColorizer.Columns.MAX_STEPS;
+        int from = 0;
+        for (int j = count - 1; j > 0; j--) {
+            int step = base + j;
+            if (cols.kind[step] == TexturedColorizer.BLOCK
+                    && look.coverage(cols.state[step]) >= 1.0f) {
+                from = j;
+                break;
+            }
+        }
+        if (from == 0 && cols.open[i]) cell.fill(TexturedColorizer.VOID, 1.0f);
+        for (int j = from; j < count; j++) {
+            int step = base + j;
+            int state = cols.state[step];
+            int tint = cols.tint[step];
+            boolean top = cols.surface[step];
+            int[] stepCorners = top ? corners : under;
+            int stepOff = top ? corner : underOff;
+            int stepShade = top ? colShade : cols.floorShade[i];
+            switch (cols.kind[step]) {
+                case TexturedColorizer.DECORATION ->
+                        cell.decoration(state, tint, stepShade, stepCorners, stepOff);
+                case TexturedColorizer.SUBMERGED ->
+                        cell.submerged(state, tint, stepShade, stepCorners, stepOff);
+                default ->
+                        cell.faces(
+                                look.topFaces(state, cell.bx, cell.bz), tint, stepCorners, stepOff);
+            }
+            if (cols.water[step] > 0.0f) cell.fill(cols.waterColor[i], cols.water[step]);
         }
     }
 

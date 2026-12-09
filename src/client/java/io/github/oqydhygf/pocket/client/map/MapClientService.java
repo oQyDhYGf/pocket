@@ -81,7 +81,8 @@ public final class MapClientService {
     private final byte[] scratchColors = new byte[SurfaceData.COLUMNS];
     private final short[] scratchHeights = new short[SurfaceData.COLUMNS];
     private final int[] scratchBlocks = new int[SurfaceData.COLUMNS];
-    private final int[] scratchFloors = new int[SurfaceData.COLUMNS];
+    private final int[] scratchColumns = new int[SurfaceData.COLUMNS];
+    private final SurfaceData.Column scratchColumn = new SurfaceData.Column();
     private final MapTileTextures textures = new MapTileTextures();
     private final Map3DStream voxelStream = new Map3DStream();
     private final MapSync sync = new MapSync(new SyncHost());
@@ -761,11 +762,14 @@ public final class MapClientService {
                     int idx = in.readUnsignedShort();
                     byte status = in.readByte();
                     long stamp = 0L;
+                    int[] layers = SurfaceData.NO_LAYERS;
                     if (status == SurfaceData.STATUS_PRESENT) {
                         stamp = in.readLong();
                         SurfaceData.readCompactChunk(in, scratchColors, 0, scratchHeights, 0);
                         SurfaceData.readBlockLayer(in, scratchBlocks, 0);
-                        SurfaceData.readBlockLayer(in, scratchFloors, 0);
+                        SurfaceData.readBlockLayer(in, scratchColumns, 0);
+                        SurfaceData.checkColumns(scratchColumns, 0);
+                        layers = SurfaceData.readLayers(in, scratchColumns, 0);
                     }
                     if (idx >= chunks.length) continue;
                     long packed = chunks[idx];
@@ -781,8 +785,9 @@ public final class MapClientService {
                                 scratchHeights,
                                 0,
                                 scratchBlocks,
-                                scratchFloors,
+                                scratchColumns,
                                 0,
+                                layers,
                                 stamp);
                         saved++;
                         markChecked(dim, packed, nowMillis);
@@ -1127,16 +1132,17 @@ public final class MapClientService {
     }
 
     private void recordSurface(LevelChunk chunk, String key, boolean underRoof) {
-        SurfaceData.sampleLoadedChunk(
-                chunk,
-                scratchColors,
-                0,
-                scratchHeights,
-                0,
-                scratchBlocks,
-                scratchFloors,
-                0,
-                underRoof);
+        int[] layers =
+                SurfaceData.sampleLoadedChunk(
+                        chunk,
+                        scratchColors,
+                        0,
+                        scratchHeights,
+                        0,
+                        scratchBlocks,
+                        scratchColumns,
+                        0,
+                        underRoof);
         ChunkPos pos = chunk.getPos();
         store.putChunk(
                 key,
@@ -1147,8 +1153,9 @@ public final class MapClientService {
                 scratchHeights,
                 0,
                 scratchBlocks,
-                scratchFloors,
+                scratchColumns,
                 0,
+                layers,
                 0L);
     }
 
@@ -1217,7 +1224,7 @@ public final class MapClientService {
                                 off,
                                 tile.heightsArray(),
                                 off,
-                                tile.floorsArray(),
+                                tile.columnsArray(),
                                 off);
             }
         }
@@ -1258,32 +1265,15 @@ public final class MapClientService {
         if (off < 0) return false;
         int beforeBytes = tile.estimatedBytes();
         boolean anyChanged = false;
-        byte[] tileColors = tile.colorsArray();
-        short[] tileHeights = tile.heightsArray();
-        int[] tileBlocks = tile.blocksArray();
-        int[] tileFloors = tile.floorsArray();
+        SurfaceData.Column sample = scratchColumn;
         for (int word = 0; word < 4; word++) {
             long bits = mask[word];
             while (bits != 0L) {
                 int bit = Long.numberOfTrailingZeros(bits);
                 bits &= bits - 1;
                 int idx = (word << 6) | bit;
-                int lx = idx & 15;
-                int lz = idx >>> 4;
-                if (SurfaceData.updateLoadedColumn(
-                        chunk,
-                        lx,
-                        lz,
-                        tileColors,
-                        off,
-                        tileHeights,
-                        off,
-                        tileBlocks,
-                        tileFloors,
-                        off,
-                        underRoof)) {
-                    anyChanged = true;
-                }
+                SurfaceData.sampleLoadedColumn(chunk, idx & 15, idx >>> 4, underRoof, sample);
+                anyChanged |= tile.updateColumn(localIdx, idx, sample);
             }
         }
         if (anyChanged) {

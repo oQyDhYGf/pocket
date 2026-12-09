@@ -29,19 +29,20 @@ final class SurfaceDataTest {
         }
         SurfaceData.applyShades(base, heights, 0, colors, 0);
 
-        byte[] canonical = new byte[SurfaceData.CANONICAL_BYTES];
-        SurfaceData.writeCanonical(colors, 0, heights, 0, null, null, 0, canonical);
-        long h1 = SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0);
-        long h2 = Hashing.farmHashFingerprint64().hashBytes(canonical).asLong();
+        byte[] canonical = new byte[SurfaceData.MAX_CANONICAL_BYTES];
+        int length =
+                SurfaceData.writeCanonical(colors, 0, heights, 0, null, null, 0, null, canonical);
+        long h1 = SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0, null);
+        long h2 = Hashing.farmHashFingerprint64().hashBytes(canonical, 0, length).asLong();
         assertEquals(h1, h2);
 
         heights[137] += 1;
-        long h3 = SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0);
+        long h3 = SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0, null);
         assertNotEquals(h1, h3);
 
         heights[137] -= 1;
         colors[200] ^= 1;
-        long h4 = SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0);
+        long h4 = SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0, null);
         assertNotEquals(h1, h4);
     }
 
@@ -153,7 +154,7 @@ final class SurfaceDataTest {
         }
         SurfaceData.applyShades(base, heights, 0, colors, 0);
 
-        byte[] encoded = encodeDeflated(colors, heights, null, null);
+        byte[] encoded = encodeDeflated(colors, heights, null, null, null);
         assertTrue(
                 encoded.length <= 250,
                 "Expected ~0.2 KB per chunk on typical terrain, got " + encoded.length + " bytes");
@@ -217,29 +218,43 @@ final class SurfaceDataTest {
         Arrays.fill(colors, (byte) 5);
         short[] heights = new short[SurfaceData.COLUMNS];
         Arrays.fill(heights, (short) 70);
-        int[] floors = new int[SurfaceData.COLUMNS];
-        for (int i = 0; i < floors.length; i += 3) floors[i] = SurfaceData.packFloor(i % 20, 42);
-        byte[] encoded = encodeDeflated(colors, heights, blocks, floors);
+        int[] columns = new int[SurfaceData.COLUMNS];
+        int total = 0;
+        for (int i = 0; i < columns.length; i += 3) {
+            columns[i] = SurfaceData.packColumn(i % 4, i % 16);
+            total += i % 4;
+        }
+        int[] layers = new int[total];
+        for (int k = 0; k < total; k++) layers[k] = SurfaceData.packLayer(1 + k % 300, 42 + k);
+        byte[] encoded = encodeDeflated(colors, heights, blocks, columns, layers);
         int[] decoded = new int[SurfaceData.COLUMNS];
-        int[] decodedFloors = new int[SurfaceData.COLUMNS];
-        decodeDeflated(
-                encoded,
-                new byte[SurfaceData.COLUMNS],
-                new short[SurfaceData.COLUMNS],
-                decoded,
-                decodedFloors);
+        int[] decodedColumns = new int[SurfaceData.COLUMNS];
+        int[] decodedLayers =
+                decodeDeflated(
+                        encoded,
+                        new byte[SurfaceData.COLUMNS],
+                        new short[SurfaceData.COLUMNS],
+                        decoded,
+                        decodedColumns);
         assertArrayEquals(blocks, decoded);
-        assertArrayEquals(floors, decodedFloors);
+        assertArrayEquals(columns, decodedColumns);
+        assertArrayEquals(layers, decodedLayers);
         assertNotEquals(
-                SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0),
-                SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, null, 0),
+                SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0, null),
+                SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, null, 0, null),
                 "Block words are part of the canonical hash");
         assertNotEquals(
-                SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, null, 0),
-                SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, floors, 0),
-                "Water floors are part of the canonical hash");
+                SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, null, 0, null),
+                SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, columns, 0, layers),
+                "Column words and layers are part of the canonical hash");
+        int[] deeper = layers.clone();
+        deeper[0] = SurfaceData.packLayer(SurfaceData.layerDepth(layers[0]) + 1, 42);
+        assertNotEquals(
+                SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, columns, 0, layers),
+                SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, columns, 0, deeper),
+                "A layer's depth is part of the canonical hash");
         assertEquals(
-                SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0),
+                SurfaceData.hashCanonical(colors, 0, heights, 0, null, null, 0, null),
                 SurfaceData.hashCanonical(
                         colors,
                         0,
@@ -247,8 +262,28 @@ final class SurfaceDataTest {
                         0,
                         new int[SurfaceData.COLUMNS],
                         new int[SurfaceData.COLUMNS],
-                        0),
+                        0,
+                        SurfaceData.NO_LAYERS),
                 "No blocks hashes like all-unknown blocks");
+    }
+
+    @Test
+    void layersMustMatchTheirColumns() throws Exception {
+        int[] columns = new int[SurfaceData.COLUMNS];
+        columns[3] = SurfaceData.packColumn(2, 0);
+        ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(raw)) {
+            SurfaceData.writeLayers(out, new int[] {SurfaceData.packLayer(1, 5)}, 1);
+        }
+        assertThrows(
+                java.io.IOException.class,
+                () ->
+                        SurfaceData.readLayers(
+                                new DataInputStream(new ByteArrayInputStream(raw.toByteArray())),
+                                columns,
+                                0));
+        columns[3] = SurfaceData.packColumn(1, 0) | 0x1000;
+        assertThrows(java.io.IOException.class, () -> SurfaceData.checkColumns(columns, 0));
     }
 
     @Test
@@ -323,25 +358,30 @@ final class SurfaceDataTest {
         assertEquals(64, heights[0]);
     }
 
-    private static byte[] encodeDeflated(byte[] colors, short[] heights, int[] blocks, int[] floors)
+    private static byte[] encodeDeflated(
+            byte[] colors, short[] heights, int[] blocks, int[] columns, int[] layers)
             throws Exception {
         ByteArrayOutputStream raw = new ByteArrayOutputStream(256);
         try (DataOutputStream out = new DataOutputStream(raw)) {
             SurfaceData.writeCompactChunk(out, colors, 0, heights, 0);
             SurfaceData.writeBlockLayer(out, blocks, 0);
-            SurfaceData.writeBlockLayer(out, floors, 0);
+            SurfaceData.writeBlockLayer(out, columns, 0);
+            SurfaceData.writeLayers(out, layers, layers == null ? 0 : layers.length);
         }
         return SurfaceData.deflate(raw.toByteArray(), raw.size());
     }
 
-    private static void decodeDeflated(
-            byte[] compressed, byte[] colors, short[] heights, int[] blocks, int[] floors)
+    private static int[] decodeDeflated(
+            byte[] compressed, byte[] colors, short[] heights, int[] blocks, int[] columns)
             throws Exception {
-        byte[] raw = SurfaceData.inflate(compressed, SurfaceData.CANONICAL_BYTES * 2);
+        if (columns == null) columns = new int[SurfaceData.COLUMNS];
+        byte[] raw = SurfaceData.inflate(compressed, SurfaceData.MAX_CANONICAL_BYTES * 2);
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(raw))) {
             SurfaceData.readCompactChunk(in, colors, 0, heights, 0);
             SurfaceData.readBlockLayer(in, blocks, 0);
-            SurfaceData.readBlockLayer(in, floors, 0);
+            SurfaceData.readBlockLayer(in, columns, 0);
+            SurfaceData.checkColumns(columns, 0);
+            return SurfaceData.readLayers(in, columns, 0);
         }
     }
 }

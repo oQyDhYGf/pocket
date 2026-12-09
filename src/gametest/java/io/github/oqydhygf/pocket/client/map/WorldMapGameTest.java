@@ -106,6 +106,15 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         }
     }
 
+    /** The layer words under one column of a recorded chunk, top first. */
+    private static int[] layers(MapTile tile, int localIdx, int column) {
+        int off = tile.chunkDataOffset(localIdx);
+        int[] columns = tile.columnsArray();
+        int start = SurfaceData.layerStart(columns, off, column);
+        int count = SurfaceData.layerCount(columns[off + column]);
+        return Arrays.copyOfRange(tile.layersOf(localIdx), start, start + count);
+    }
+
     /** How waypoints shared in chat look there. */
     private static void testSharedWaypointInChat(ClientGameTestContext context) {
         context.setScreen(() -> null);
@@ -201,10 +210,10 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     "Block change must record the surface block and its biome");
                             // The torch on the stone at (10, 8, 1) lights its column and, a
                             // level less, the stone beside it; the far corner stays dark.
-                            int[] floors = tile.floorsArray();
-                            int torch = SurfaceData.floorLight(floors[off + (1 << 4 | 10)]);
-                            int beside = SurfaceData.floorLight(floors[off + (1 << 4 | 11)]);
-                            int far = SurfaceData.floorLight(floors[off + (15 << 4)]);
+                            int[] columns = tile.columnsArray();
+                            int torch = SurfaceData.columnLight(columns[off + (1 << 4 | 10)]);
+                            int beside = SurfaceData.columnLight(columns[off + (1 << 4 | 11)]);
+                            int far = SurfaceData.columnLight(columns[off + (15 << 4)]);
                             check(
                                     torch == 14 && beside == 13 && far == 0,
                                     "Columns must record their block light: torch "
@@ -213,17 +222,19 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                             + beside
                                             + ", far "
                                             + far);
-                            byte[] canonical = new byte[SurfaceData.CANONICAL_BYTES];
-                            SurfaceData.writeCanonical(
-                                    tile.colorsArray(),
-                                    off,
-                                    tile.heightsArray(),
-                                    off,
-                                    tile.blocksArray(),
-                                    tile.floorsArray(),
-                                    off,
-                                    canonical);
-                            return canonical;
+                            byte[] canonical = new byte[SurfaceData.MAX_CANONICAL_BYTES];
+                            int length =
+                                    SurfaceData.writeCanonical(
+                                            tile.colorsArray(),
+                                            off,
+                                            tile.heightsArray(),
+                                            off,
+                                            tile.blocksArray(),
+                                            tile.columnsArray(),
+                                            off,
+                                            tile.layersOf(localIdx),
+                                            canonical);
+                            return Arrays.copyOf(canonical, length);
                         });
 
         // 2. Compare against server in-memory chunk AND server storage (after saving to disk).
@@ -237,12 +248,24 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     byte[] colors = new byte[SurfaceData.COLUMNS];
                                     short[] heights = new short[SurfaceData.COLUMNS];
                                     int[] blocks = new int[SurfaceData.COLUMNS];
-                                    int[] floors = new int[SurfaceData.COLUMNS];
-                                    SurfaceData.sampleLoadedChunk(
-                                            chunk, colors, 0, heights, 0, blocks, floors, 0, false);
-                                    byte[] memCanonical = new byte[SurfaceData.CANONICAL_BYTES];
-                                    SurfaceData.writeCanonical(
-                                            colors, 0, heights, 0, blocks, floors, 0, memCanonical);
+                                    int[] columns = new int[SurfaceData.COLUMNS];
+                                    int[] layers =
+                                            SurfaceData.sampleLoadedChunk(
+                                                    chunk, colors, 0, heights, 0, blocks, columns,
+                                                    0, false);
+                                    byte[] memCanonical = new byte[SurfaceData.MAX_CANONICAL_BYTES];
+                                    int length =
+                                            SurfaceData.writeCanonical(
+                                                    colors,
+                                                    0,
+                                                    heights,
+                                                    0,
+                                                    blocks,
+                                                    columns,
+                                                    0,
+                                                    layers,
+                                                    memCanonical);
+                                    memCanonical = Arrays.copyOf(memCanonical, length);
 
                                     // Flush to region storage and compute directly from storage.
                                     server.saveEverything(false, true, true);
@@ -1075,12 +1098,13 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     check(
                             paneState != 0 && Block.stateById(paneState).is(Blocks.GLASS_PANE),
                             "A glass pane must be recorded as its column's surface");
-                    int paneFloor = tile.floorsArray()[paneOff + paneColumn];
+                    int[] paneLayers = layers(tile, MapTile.localIndex(1, 0), paneColumn);
                     check(
-                            SurfaceData.floorDepth(paneFloor) == 1
-                                    && SurfaceData.floorState(paneFloor)
+                            paneLayers.length == 1
+                                    && SurfaceData.layerDepth(paneLayers[0]) == 1
+                                    && SurfaceData.layerState(paneLayers[0])
                                             == Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()),
-                            "A glass pane's floor must be the grass under it");
+                            "The grass under a glass pane must be recorded under it");
                     MapScreen screen = (MapScreen) client.gui.screen();
                     if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
                     screen.setViewImmediate(28, 12, 0.5);
@@ -1104,11 +1128,16 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     MapTile tile =
                             PocketClient.map().store().getLoadedTile("minecraft:overworld", 0, 0);
                     // The kelp at (18, 28) reaches the surface over more kelp: chunk (1, 1).
-                    int kelpOff = tile.chunkDataOffset(MapTile.localIndex(1, 1));
-                    int kelpFloor = tile.floorsArray()[kelpOff + ((28 & 15) << 4) + (18 & 15)];
+                    int[] kelpLayers =
+                            layers(tile, MapTile.localIndex(1, 1), ((28 & 15) << 4) + (18 & 15));
                     check(
-                            SurfaceData.isWaterPlant(SurfaceData.floorState(kelpFloor)),
-                            "Kelp under the surface must be recorded as the water's floor");
+                            kelpLayers.length >= 2
+                                    && SurfaceData.isWaterPlant(
+                                            SurfaceData.layerState(kelpLayers[0]))
+                                    && SurfaceData.endsColumn(
+                                            SurfaceData.layerState(
+                                                    kelpLayers[kelpLayers.length - 1])),
+                            "Kelp under the surface must be recorded over its seabed");
                     ((MapScreen) client.gui.screen()).setViewImmediate(19.5, 28, 4.5);
                 });
         context.waitTicks(4);
@@ -1434,6 +1463,19 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         server.runCommand("setblock -26 14 27 minecraft:tube_coral");
         server.runCommand("setblock -24 14 28 minecraft:oak_fence[waterlogged=true]");
         server.runCommand("setblock -26 14 29 minecraft:oak_slab[waterlogged=true]");
+
+        // Up in the sky (x -63..-41, z 39..45): glass a hundred blocks over the ground, glass over
+        // glass, stained glass over stained glass, and rails and redstone with glass over them.
+        server.runCommand("fill -63 120 39 -60 120 45 minecraft:yellow_stained_glass");
+        server.runCommand("fill -58 120 39 -55 120 45 minecraft:yellow_stained_glass");
+        server.runCommand("fill -58 100 39 -55 100 45 minecraft:glass");
+        server.runCommand("fill -53 120 39 -50 120 45 minecraft:lime_stained_glass");
+        server.runCommand("fill -53 110 39 -50 110 45 minecraft:orange_stained_glass");
+        server.runCommand("fill -48 21 40 -48 21 44 minecraft:rail");
+        server.runCommand("fill -48 23 39 -46 23 45 minecraft:glass");
+        server.runCommand("fill -44 22 39 -41 22 45 minecraft:orange_stained_glass");
+        server.runCommand("fill -44 23 39 -41 23 45 minecraft:glass");
+        server.runCommand("fill -43 24 40 -42 24 44 minecraft:redstone_wire");
         game.getConnection().waitForClientboundPackets();
         game.getConnection().waitForChunksRender();
         context.waitTicks(20);
@@ -1449,12 +1491,41 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     check(tile != null, "The gallery's tile must be loaded");
                     int off = tile.chunkDataOffset(MapTile.localIndex(-63 >> 4, 13 >> 4));
                     int bush = ((13 & 15) << 4) | (-63 & 15);
-                    int floor = tile.floorsArray()[off + bush];
+                    int[] bushLayers = layers(tile, MapTile.localIndex(-63 >> 4, 13 >> 4), bush);
                     check(
-                            SurfaceData.floorDepth(floor) == 2
-                                    && SurfaceData.floorState(floor)
+                            bushLayers.length == 1
+                                    && SurfaceData.layerDepth(bushLayers[0]) == 2
+                                    && SurfaceData.layerState(bushLayers[0])
                                             == Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()),
-                            "A rose bush's floor must be the grass two blocks under its top");
+                            "Under a rose bush must lie the grass two blocks under its top");
+                    // Up in the sky, every layer is recorded, however far down.
+                    int grass = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
+                    int skyChunk = MapTile.localIndex(-62 >> 4, 42 >> 4);
+                    int[] high = layers(tile, skyChunk, ((42 & 15) << 4) | (-62 & 15));
+                    check(
+                            Arrays.equals(high, new int[] {SurfaceData.packLayer(100, grass)}),
+                            "Glass must record the ground a hundred blocks under it: "
+                                    + Arrays.toString(high));
+                    int[] twice = layers(tile, skyChunk, ((42 & 15) << 4) | (-56 & 15));
+                    check(
+                            Arrays.equals(
+                                    twice,
+                                    new int[] {
+                                        SurfaceData.packLayer(
+                                                20, Block.getId(Blocks.GLASS.defaultBlockState())),
+                                        SurfaceData.packLayer(100, grass)
+                                    }),
+                            "Glass over glass must record both: " + Arrays.toString(twice));
+                    int[] rail =
+                            layers(
+                                    tile,
+                                    MapTile.localIndex(-48 >> 4, 42 >> 4),
+                                    ((42 & 15) << 4) | (-48 & 15));
+                    check(
+                            rail.length == 2
+                                    && Block.stateById(SurfaceData.layerState(rail[0]))
+                                            .is(Blocks.RAIL),
+                            "The rail under glass must be recorded: " + Arrays.toString(rail));
                     screen.setViewImmediate(-42, 23, 1.6);
                 });
         context.waitTicks(6);
@@ -1466,9 +1537,21 @@ public final class WorldMapGameTest implements FabricClientGameTest {
             {-25.5, 13, 4.3},
             {-57.5, 27, 4.0},
             {-44.5, 27, 4.3},
-            {-29.5, 30, 4.0}
+            {-29.5, 30, 4.0},
+            {-55, 42, 4.0},
+            {-45, 42, 4.3}
         };
-        String[] names = {"meadow", "greenhouse", "stained-glass", "built", "trees", "ice", "kelp"};
+        String[] names = {
+            "meadow",
+            "greenhouse",
+            "stained-glass",
+            "built",
+            "trees",
+            "ice",
+            "kelp",
+            "sky",
+            "sky-redstone"
+        };
         for (int i = 0; i < views.length; i++) {
             double[] v = views[i];
             context.runOnClient(
@@ -1532,15 +1615,16 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     int off = tile.chunkDataOffset(MapTile.localIndex(-63 >> 4, 70 >> 4));
                     check(off >= 0, "The yard's chunk must be recorded");
                     // Beside the jack o'lantern, and far from any light.
-                    int lit = tile.floorsArray()[off + (((70 & 15) << 4) | (-63 & 15))];
+                    int lit = tile.columnsArray()[off + (((70 & 15) << 4) | (-63 & 15))];
                     int farOff = tile.chunkDataOffset(MapTile.localIndex(-64 >> 4, 50 >> 4));
-                    int dark = tile.floorsArray()[farOff + (((50 & 15) << 4) | (-64 & 15))];
+                    int dark = tile.columnsArray()[farOff + (((50 & 15) << 4) | (-64 & 15))];
                     check(
-                            SurfaceData.floorLight(lit) == 14 && SurfaceData.floorLight(dark) == 0,
+                            SurfaceData.columnLight(lit) == 14
+                                    && SurfaceData.columnLight(dark) == 0,
                             "New light must reach the map: lit "
-                                    + SurfaceData.floorLight(lit)
+                                    + SurfaceData.columnLight(lit)
                                     + ", dark "
-                                    + SurfaceData.floorLight(dark));
+                                    + SurfaceData.columnLight(dark));
                     if (!(client.gui.screen() instanceof MapScreen)) MapScreen.open(client, null);
                     MapScreen screen = (MapScreen) client.gui.screen();
                     if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
@@ -1944,13 +2028,18 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     check(tile != null, "The pond's tile must be loaded");
                     int off = tile.chunkDataOffset(MapTile.localIndex(56 >> 4, -6 >> 4));
                     check(off >= 0, "The pond's chunk must be recorded");
-                    int floor = tile.floorsArray()[off + (((-6 & 15) << 4) | (56 & 15))];
+                    int[] pond =
+                            layers(
+                                    tile,
+                                    MapTile.localIndex(56 >> 4, -6 >> 4),
+                                    ((-6 & 15) << 4) | (56 & 15));
                     check(
-                            SurfaceData.floorDepth(floor) == 4
-                                    && SurfaceData.floorState(floor)
+                            pond.length == 1
+                                    && SurfaceData.layerDepth(pond[0]) == 4
+                                    && SurfaceData.layerState(pond[0])
                                             == Block.getId(Blocks.SAND.defaultBlockState()),
                             "The pond must record the sand 4 blocks under its surface, not "
-                                    + SurfaceData.floorDepth(floor));
+                                    + Arrays.toString(pond));
                     // Kelp reaching the surface is drawn as a plant just under the water: green,
                     // tinted by the water (a plant on grass would have far less blue).
                     int kelp = MapTile.localIndex(70 >> 4, -10 >> 4);
@@ -1963,8 +2052,9 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             tile.colorsArray(),
                             kelpOff,
                             tile.blocksArray(),
-                            tile.floorsArray(),
+                            tile.columnsArray(),
                             kelpOff,
+                            tile.layersOf(kelp),
                             surface,
                             floorWindow,
                             argb,

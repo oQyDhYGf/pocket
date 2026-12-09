@@ -86,14 +86,28 @@ final class MalformedMapDataTest {
         return blocks;
     }
 
-    /** Water floors under some columns: sand at depths from 1 to 9. */
-    private static int[] waterFloors() {
-        int[] floors = new int[SurfaceData.COLUMNS];
-        int sand = Block.getId(Blocks.SAND.defaultBlockState());
-        for (int i = 0; i < floors.length; i++) {
-            floors[i] = i % 4 == 0 ? SurfaceData.packFloor(1 + i % 9, sand) : 0;
+    /** Column words: some columns with one or two layers, under a little light. */
+    private static int[] someColumns() {
+        int[] columns = new int[SurfaceData.COLUMNS];
+        for (int i = 0; i < columns.length; i++) {
+            columns[i] = SurfaceData.packColumn(i % 4 == 0 ? 1 + i % 2 : 0, i % 5);
         }
-        return floors;
+        return columns;
+    }
+
+    /** The layers under {@link #someColumns}: glass and sand at depths from 1 to 9. */
+    private static int[] someLayers() {
+        int sand = Block.getId(Blocks.SAND.defaultBlockState());
+        int glass = Block.getId(Blocks.GLASS.defaultBlockState());
+        int[] columns = someColumns();
+        int[] layers = new int[SurfaceData.layerTotal(columns, 0)];
+        int at = 0;
+        for (int i = 0; i < columns.length; i++) {
+            for (int k = 0; k < SurfaceData.layerCount(columns[i]); k++) {
+                layers[at++] = SurfaceData.packLayer(1 + i % 9 + k, k == 0 ? glass : sand);
+            }
+        }
+        return layers;
     }
 
     private static byte[] compactChunk() throws IOException {
@@ -101,7 +115,9 @@ final class MalformedMapDataTest {
         try (DataOutputStream out = new DataOutputStream(raw)) {
             SurfaceData.writeCompactChunk(out, hillyColors(), 0, hillyHeights(), 0);
             SurfaceData.writeBlockLayer(out, mixedBlocks(), 0);
-            SurfaceData.writeBlockLayer(out, waterFloors(), 0);
+            SurfaceData.writeBlockLayer(out, someColumns(), 0);
+            int[] layers = someLayers();
+            SurfaceData.writeLayers(out, layers, layers.length);
         }
         return raw.toByteArray();
     }
@@ -111,7 +127,10 @@ final class MalformedMapDataTest {
             SurfaceData.readCompactChunk(
                     in, new byte[SurfaceData.COLUMNS], 0, new short[SurfaceData.COLUMNS], 0);
             SurfaceData.readBlockLayer(in, new int[SurfaceData.COLUMNS], 0);
-            SurfaceData.readBlockLayer(in, new int[SurfaceData.COLUMNS], 0);
+            int[] columns = new int[SurfaceData.COLUMNS];
+            SurfaceData.readBlockLayer(in, columns, 0);
+            SurfaceData.checkColumns(columns, 0);
+            SurfaceData.readLayers(in, columns, 0);
         }
     }
 
@@ -146,13 +165,15 @@ final class MalformedMapDataTest {
     }
 
     private static void decodeDeflatedChunk(
-            byte[] compressed, byte[] colors, short[] heights, int[] blocks, int[] floors)
+            byte[] compressed, byte[] colors, short[] heights, int[] blocks, int[] columns)
             throws IOException {
-        byte[] raw = SurfaceData.inflate(compressed, SurfaceData.CANONICAL_BYTES * 2);
+        byte[] raw = SurfaceData.inflate(compressed, SurfaceData.MAX_CANONICAL_BYTES * 2);
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(raw))) {
             SurfaceData.readCompactChunk(in, colors, 0, heights, 0);
             SurfaceData.readBlockLayer(in, blocks, 0);
-            SurfaceData.readBlockLayer(in, floors, 0);
+            SurfaceData.readBlockLayer(in, columns, 0);
+            SurfaceData.checkColumns(columns, 0);
+            SurfaceData.readLayers(in, columns, 0);
         }
     }
 
@@ -163,19 +184,19 @@ final class MalformedMapDataTest {
         byte[] colors = new byte[SurfaceData.COLUMNS];
         short[] heights = new short[SurfaceData.COLUMNS];
         int[] blocks = new int[SurfaceData.COLUMNS];
-        int[] floors = new int[SurfaceData.COLUMNS];
-        decodeDeflatedChunk(encoded, colors, heights, blocks, floors);
+        int[] columns = new int[SurfaceData.COLUMNS];
+        decodeDeflatedChunk(encoded, colors, heights, blocks, columns);
         assertArrayEquals(mixedBlocks(), blocks);
-        assertArrayEquals(waterFloors(), floors);
+        assertArrayEquals(someColumns(), columns);
         Random random = new Random(2);
         for (int round = 0; round < FUZZ_ROUNDS; round++) {
             byte[] badRaw = mutate(raw, random);
             byte[] reencoded = SurfaceData.deflate(badRaw, badRaw.length);
             assertOnlyIOException(
-                    () -> decodeDeflatedChunk(reencoded, colors, heights, blocks, floors), badRaw);
+                    () -> decodeDeflatedChunk(reencoded, colors, heights, blocks, columns), badRaw);
             byte[] badCompressed = mutate(encoded, random);
             assertOnlyIOException(
-                    () -> decodeDeflatedChunk(badCompressed, colors, heights, blocks, floors),
+                    () -> decodeDeflatedChunk(badCompressed, colors, heights, blocks, columns),
                     badCompressed);
         }
     }
@@ -221,8 +242,9 @@ final class MalformedMapDataTest {
                 hillyHeights(),
                 0,
                 mixedBlocks(),
-                waterFloors(),
+                someColumns(),
                 0,
+                someLayers(),
                 7L,
                 true);
         tile.putChunk(
@@ -234,6 +256,7 @@ final class MalformedMapDataTest {
                 null,
                 null,
                 0,
+                null,
                 0L,
                 true);
         Path file = tempDir.resolve("t.-1.2.umap");
@@ -330,7 +353,18 @@ final class MalformedMapDataTest {
         }
         MapTile tile = new MapTile(0, 0);
         int idx = MapTile.localIndex(3, 4);
-        tile.putChunk(idx, hillyColors(), 0, hillyHeights(), 0, blocks, waterFloors(), 0, 1L, true);
+        tile.putChunk(
+                idx,
+                hillyColors(),
+                0,
+                hillyHeights(),
+                0,
+                blocks,
+                someColumns(),
+                0,
+                someLayers(),
+                1L,
+                true);
         Path file = tempDir.resolve("t.0.0.umap");
         MapTile.writeFile(file, tile.snapshot(), biomes("minecraft:plains", 7));
 
@@ -342,10 +376,11 @@ final class MalformedMapDataTest {
             assertEquals(i % 2 == 0 ? stairs : water, SurfaceData.blockState(word));
             assertEquals(i % 4 < 2 ? 21 : -1, SurfaceData.blockBiome(word));
         }
-        int[] floors = waterFloors();
+        int[] columns = someColumns();
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-            assertEquals(floors[i], loaded.floorsArray()[off + i], "Water floor " + i);
+            assertEquals(columns[i], loaded.columnsArray()[off + i], "Column " + i);
         }
+        assertArrayEquals(someLayers(), loaded.layersOf(idx));
     }
 
     static SurfaceNames.Biomes biomes(String name, int id) {

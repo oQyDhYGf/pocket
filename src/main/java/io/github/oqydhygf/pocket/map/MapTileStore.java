@@ -113,7 +113,8 @@ public final class MapTileStore implements AutoCloseable {
             byte[] colors,
             short[] heights,
             int[] blocks,
-            int[] floors,
+            int[] columns,
+            int[] layers,
             long stamp,
             boolean remove) {}
 
@@ -639,10 +640,15 @@ public final class MapTileStore implements AutoCloseable {
             short[] heights,
             int hOff,
             long stamp) {
-        putChunk(dimension, chunkX, chunkZ, colors, colorOff, heights, hOff, null, null, 0, stamp);
+        putChunk(
+                dimension, chunkX, chunkZ, colors, colorOff, heights, hOff, null, null, 0, null,
+                stamp);
     }
 
-    /** Like the overload above, also recording the chunk's block and water floor words. */
+    /**
+     * Like the overload above, also recording the chunk's block and column words and the layer
+     * words under its columns.
+     */
     public void putChunk(
             String dimension,
             int chunkX,
@@ -652,8 +658,9 @@ public final class MapTileStore implements AutoCloseable {
             short[] heights,
             int hOff,
             int @Nullable [] blocks,
-            int @Nullable [] floors,
+            int @Nullable [] columns,
             int blockOff,
+            int @Nullable [] layers,
             long stamp) {
         if (closed) return;
         registerDimension(dimension);
@@ -666,8 +673,8 @@ public final class MapTileStore implements AutoCloseable {
         if (existing != null && existing.value instanceof MapTile tile) {
             int beforeBytes = tile.estimatedBytes();
             if (tile.putChunk(
-                    localIdx, colors, colorOff, heights, hOff, blocks, floors, blockOff, stamp,
-                    true)) {
+                    localIdx, colors, colorOff, heights, hOff, blocks, columns, blockOff, layers,
+                    stamp, true)) {
                 adjustBytes(existing, tile.estimatedBytes() - beforeBytes);
                 dirtyTiles.add(key);
                 evictIfNeeded();
@@ -691,7 +698,11 @@ public final class MapTileStore implements AutoCloseable {
                             cCopy,
                             hCopy,
                             copyWords(blocks, blockOff),
-                            copyWords(floors, blockOff),
+                            copyWords(columns, blockOff),
+                            columns == null || layers == null
+                                    ? SurfaceData.NO_LAYERS
+                                    : Arrays.copyOf(
+                                            layers, SurfaceData.layerTotal(columns, blockOff)),
                             stamp,
                             false));
             return;
@@ -700,7 +711,8 @@ public final class MapTileStore implements AutoCloseable {
         bumpGen(key);
         MapTile tile = new MapTile(tx, tz);
         tile.putChunk(
-                localIdx, colors, colorOff, heights, hOff, blocks, floors, blockOff, stamp, true);
+                localIdx, colors, colorOff, heights, hOff, blocks, columns, blockOff, layers, stamp,
+                true);
         putInLru(key, tile, tile.estimatedBytes());
         dirtyTiles.add(key);
         evictIfNeeded();
@@ -724,7 +736,7 @@ public final class MapTileStore implements AutoCloseable {
         if (!knownMissing.contains(key)
                 || loading.contains(key)
                 || inFlightWrites.containsKey(key)) {
-            stashOp(key, new PendingChunkOp(localIdx, null, null, null, null, 0, true));
+            stashOp(key, new PendingChunkOp(localIdx, null, null, null, null, null, 0, true));
         }
     }
 
@@ -838,8 +850,9 @@ public final class MapTileStore implements AutoCloseable {
                         op.heights,
                         0,
                         op.blocks,
-                        op.floors,
+                        op.columns,
                         0,
+                        op.layers,
                         op.stamp,
                         true);
             }

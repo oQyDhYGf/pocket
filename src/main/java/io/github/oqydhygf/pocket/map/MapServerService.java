@@ -413,16 +413,26 @@ public final class MapServerService {
             byte[] colors,
             short[] heights,
             int[] blocks,
-            int[] floors,
+            int[] columns,
+            int[] layers,
             boolean cacheable) {
         static LevelSurfaceResult of(byte status, long stamp) {
             return new LevelSurfaceResult(
-                    status, stamp, 0L, null, null, null, null, null, isDiskStamp(stamp));
+                    status, stamp, 0L, null, null, null, null, null, null, isDiskStamp(stamp));
         }
 
         static LevelSurfaceResult unavailable() {
             return new LevelSurfaceResult(
-                    SurfaceData.STATUS_UNAVAILABLE, 0L, 0L, null, null, null, null, null, false);
+                    SurfaceData.STATUS_UNAVAILABLE,
+                    0L,
+                    0L,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    false);
         }
     }
 
@@ -1521,9 +1531,10 @@ public final class MapServerService {
             byte[] colors = new byte[SurfaceData.COLUMNS];
             short[] heights = new short[SurfaceData.COLUMNS];
             int[] blocks = new int[SurfaceData.COLUMNS];
-            int[] floors = new int[SurfaceData.COLUMNS];
-            SurfaceData.sampleLoadedChunk(
-                    loaded, colors, 0, heights, 0, blocks, floors, 0, req.underRoof);
+            int[] columns = new int[SurfaceData.COLUMNS];
+            int[] layers =
+                    SurfaceData.sampleLoadedChunk(
+                            loaded, colors, 0, heights, 0, blocks, columns, 0, req.underRoof);
             submit(
                     req,
                     idx,
@@ -1532,9 +1543,9 @@ public final class MapServerService {
                                 new SurfaceCacheEntry(
                                         stamp,
                                         SurfaceData.hashCanonical(
-                                                colors, 0, heights, 0, blocks, floors, 0),
+                                                colors, 0, heights, 0, blocks, columns, 0, layers),
                                         SurfaceData.STATUS_PRESENT,
-                                        encodeCompactRaw(colors, heights, blocks, floors));
+                                        encodeCompactRaw(colors, heights, blocks, columns, layers));
                         surfaceCache.put(cacheKey, entry);
                         return answer(entry, clientHash, clientStamp);
                     });
@@ -1856,10 +1867,19 @@ public final class MapServerService {
         }
         LevelSurfaceResult res = decodeSurface(ctx, pos, raw, false);
         if (res.status != SurfaceData.STATUS_PRESENT || res.colors == null) return null;
-        byte[] canonical = new byte[SurfaceData.CANONICAL_BYTES];
-        SurfaceData.writeCanonical(
-                res.colors, 0, res.heights, 0, res.blocks, res.floors, 0, canonical);
-        return canonical;
+        byte[] canonical = new byte[SurfaceData.MAX_CANONICAL_BYTES];
+        int length =
+                SurfaceData.writeCanonical(
+                        res.colors,
+                        0,
+                        res.heights,
+                        0,
+                        res.blocks,
+                        res.columns,
+                        0,
+                        res.layers,
+                        canonical);
+        return Arrays.copyOf(canonical, length);
     }
 
     /** A stored chunk's surface: its top, or with {@code underRoof} a ceiling's caverns. */
@@ -1895,25 +1915,27 @@ public final class MapServerService {
             byte[] colors = new byte[SurfaceData.COLUMNS];
             short[] heights = new short[SurfaceData.COLUMNS];
             int[] blocks = new int[SurfaceData.COLUMNS];
-            int[] floors = new int[SurfaceData.COLUMNS];
-            SurfaceData.sampleFromStorage(
-                    ws,
-                    mb,
-                    mbnl,
-                    ctx.minY,
-                    ctx.levelHeight,
-                    caves,
-                    ctx.logicalHeight,
-                    sections,
-                    colors,
-                    0,
-                    heights,
-                    0,
-                    blocks,
-                    floors,
-                    0);
-            long hash = SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, floors, 0);
-            byte[] compact = encodeCompactRaw(colors, heights, blocks, floors);
+            int[] columns = new int[SurfaceData.COLUMNS];
+            int[] layers =
+                    SurfaceData.sampleFromStorage(
+                            ws,
+                            mb,
+                            mbnl,
+                            ctx.minY,
+                            ctx.levelHeight,
+                            caves,
+                            ctx.logicalHeight,
+                            sections,
+                            colors,
+                            0,
+                            heights,
+                            0,
+                            blocks,
+                            columns,
+                            0);
+            long hash =
+                    SurfaceData.hashCanonical(colors, 0, heights, 0, blocks, columns, 0, layers);
+            byte[] compact = encodeCompactRaw(colors, heights, blocks, columns, layers);
             return new LevelSurfaceResult(
                     SurfaceData.STATUS_PRESENT,
                     stamp,
@@ -1922,7 +1944,8 @@ public final class MapServerService {
                     colors,
                     heights,
                     blocks,
-                    floors,
+                    columns,
+                    layers,
                     isDiskStamp(stamp));
         } catch (Exception exception) {
             Pocket.LOGGER.debug(
@@ -1971,12 +1994,13 @@ public final class MapServerService {
     }
 
     private static byte[] encodeCompactRaw(
-            byte[] colors, short[] heights, int[] blocks, int[] floors) {
+            byte[] colors, short[] heights, int[] blocks, int[] columns, int[] layers) {
         ByteArrayOutputStream raw = new ByteArrayOutputStream(320);
         try (DataOutputStream out = new DataOutputStream(raw)) {
             SurfaceData.writeCompactChunk(out, colors, 0, heights, 0);
             SurfaceData.writeBlockLayer(out, blocks, 0);
-            SurfaceData.writeBlockLayer(out, floors, 0);
+            SurfaceData.writeBlockLayer(out, columns, 0);
+            SurfaceData.writeLayers(out, layers, layers.length);
         } catch (IOException impossible) {
             throw new AssertionError(impossible);
         }

@@ -30,13 +30,21 @@ final class SurfaceReliefTest {
         return heights;
     }
 
-    /** Shades one chunk with no neighbors known, its floor words in {@code floors}. */
-    private static int[] shade(short[] heights, int[] blocks, int[] floors, boolean underWater) {
+    /**
+     * Shades one chunk with no neighbors known, with one layer under each column when {@code
+     * layers} is not null.
+     */
+    private static int[] shade(short[] heights, int[] blocks, int[] layers, boolean underWater) {
         short[] surface = new short[SurfaceData.WINDOW_CELLS];
         short[] floor = new short[SurfaceData.WINDOW_CELLS];
         Arrays.fill(surface, SurfaceData.NO_HEIGHT);
         Arrays.fill(floor, SurfaceData.NO_HEIGHT);
-        SurfaceData.copyIntoWindows(heights, 0, blocks, floors, 0, 0, 0, surface, floor);
+        int[] columns = null;
+        if (layers != null) {
+            columns = new int[SurfaceData.COLUMNS];
+            Arrays.fill(columns, SurfaceData.packColumn(1, 0));
+        }
+        SurfaceData.copyIntoWindows(heights, 0, blocks, columns, 0, layers, 0, 0, surface, floor);
         int[] out = new int[SurfaceData.COLUMNS];
         SurfaceData.relief(underWater ? floor : surface, out);
         return out;
@@ -113,7 +121,7 @@ final class SurfaceReliefTest {
         short[] floor = new short[SurfaceData.WINDOW_CELLS];
         Arrays.fill(surface, SurfaceData.NO_HEIGHT);
         Arrays.fill(floor, SurfaceData.NO_HEIGHT);
-        SurfaceData.copyIntoWindows(stairs, 0, null, null, 0, 0, 0, surface, floor);
+        SurfaceData.copyIntoWindows(stairs, 0, null, null, 0, null, 0, 0, surface, floor);
         int[] corners = new int[SurfaceData.COLUMNS * 4];
         SurfaceData.reliefCorners(surface, corners);
         int[] columns = new int[SurfaceData.COLUMNS];
@@ -150,8 +158,8 @@ final class SurfaceReliefTest {
         short[] floor = new short[SurfaceData.WINDOW_CELLS];
         Arrays.fill(surface, SurfaceData.NO_HEIGHT);
         Arrays.fill(floor, SurfaceData.NO_HEIGHT);
-        SurfaceData.copyIntoWindows(chunk, 0, null, null, 0, 0, 0, surface, floor);
-        SurfaceData.copyIntoWindows(east, 0, null, null, 0, 1, 0, surface, floor);
+        SurfaceData.copyIntoWindows(chunk, 0, null, null, 0, null, 0, 0, surface, floor);
+        SurfaceData.copyIntoWindows(east, 0, null, null, 0, null, 1, 0, surface, floor);
         int[] out = new int[SurfaceData.COLUMNS];
         SurfaceData.relief(surface, out);
         assertTrue(out[at(15, 8)] < SurfaceData.FLAT_SHADE, "Foot of the step in the next chunk");
@@ -182,13 +190,13 @@ final class SurfaceReliefTest {
     void theFloorUnderWaterHasItsOwnRelief() {
         int sand = Block.getId(Blocks.SAND.defaultBlockState());
         short[] heights = flat();
-        int[] floors = new int[SurfaceData.COLUMNS];
-        for (int i = 0; i < floors.length; i++) {
+        int[] layers = new int[SurfaceData.COLUMNS];
+        for (int i = 0; i < layers.length; i++) {
             // A trench three blocks deeper than the rest across the middle of the chunk.
-            floors[i] = SurfaceData.packFloor((i & 15) >= 6 && (i & 15) <= 9 ? 6 : 3, sand);
+            layers[i] = SurfaceData.packLayer((i & 15) >= 6 && (i & 15) <= 9 ? 6 : 3, sand);
         }
-        assertEquals(SurfaceData.FLAT_SHADE, shade(heights, null, floors, false)[at(5, 8)]);
-        int[] floor = shade(heights, null, floors, true);
+        assertEquals(SurfaceData.FLAT_SHADE, shade(heights, null, layers, false)[at(5, 8)]);
+        int[] floor = shade(heights, null, layers, true);
         assertTrue(floor[at(6, 8)] < SurfaceData.FLAT_SHADE, "The trench's west wall shades it");
         assertEquals(SurfaceData.FLAT_SHADE, floor[at(2, 8)]);
     }
@@ -208,13 +216,13 @@ final class SurfaceReliefTest {
     }
 
     @Test
-    void floorWordsKeepDepthAndBlock() {
-        int word = SurfaceData.packFloor(12, 4321);
-        assertEquals(12, SurfaceData.floorDepth(word));
-        assertEquals(4321, SurfaceData.floorState(word));
+    void layerWordsKeepDepthAndBlock() {
+        int word = SurfaceData.packLayer(12, 4321);
+        assertEquals(12, SurfaceData.layerDepth(word));
+        assertEquals(4321, SurfaceData.layerState(word));
         assertEquals(
-                SurfaceData.MAX_FLOOR_DEPTH, SurfaceData.floorDepth(SurfaceData.packFloor(999, 1)));
-        assertEquals(1, SurfaceData.floorDepth(SurfaceData.packFloor(0, 1)));
+                SurfaceData.MAX_DEPTH, SurfaceData.layerDepth(SurfaceData.packLayer(99_999, 1)));
+        assertEquals(1, SurfaceData.layerDepth(SurfaceData.packLayer(0, 1)));
     }
 
     private static int red(int argb) {

@@ -4,7 +4,6 @@ import io.github.oqydhygf.pocket.map.SurfaceData;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.material.MapColor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -13,120 +12,121 @@ import org.jspecify.annotations.Nullable;
  * SurfaceData#relief} shading (never above 1, so the same multiplier works as a vertex color over
  * the texture itself). Where a chunk holds several biomes, tints are averaged over the columns
  * within two blocks in that chunk; each chunk is colored on its own, so tints still change in a
- * step at chunk borders between biomes (unlike the game's biome blend). Decorations (flowers,
- * petals, torches...) are mixed over the block under them (or, for data sampled without it, the
- * ground next to them) instead of showing their sprite's average alone, and grass and ferns take
- * the color of the ground they grow on. Built blocks fill their column with their own color,
- * however little of it they cover (fences, walls, iron bars), except glass-like ones (glass, panes,
- * ice), which show what lies under them through their color as much as their texture is
- * see-through, with only part of its relief. Water shows the ground and plants (kelp, seagrass)
- * under it, fading into the water's color as it deepens. Columns without a known block keep the
- * classic map color. Thread-safe: tile and LOD threads call it concurrently.
+ * step at chunk borders between biomes (unlike the game's biome blend).
+ *
+ * <p>A column is drawn from the bottom up, from the layers recorded under its surface ({@link
+ * SurfaceData#packLayer}) to the surface itself, each over the ones under it: built blocks fill
+ * their column with their own color, however little of it they cover (fences, walls, iron bars),
+ * glass-like ones (glass, panes, ice) let what lies under them show through as much as their
+ * texture is see-through, and decorations (flowers, petals, torches, rails...) mix their color over
+ * what they stand on, grass and ferns showing as the ground they grow on. Water between them covers
+ * what lies under it more the deeper it is, and darkens as it deepens. Nothing is guessed: what was
+ * not recorded is not drawn, and a column that ends in nothing (the void) is drawn over darkness.
+ * Columns without a known block keep the classic map color. Thread-safe: tile and LOD threads call
+ * it concurrently.
  */
 public final class TexturedColorizer implements SurfaceData.Colorizer {
     /** Bumped whenever columns are drawn differently from the same blocks. */
-    private static final int DRAWING_VERSION = 7;
+    private static final int DRAWING_VERSION = 8;
 
     /** How much of the relief of the ground under glass shows through it (0 to 1). */
     private static final float RELIEF_THROUGH_GLASS = 0.5f;
 
     private static final int WATER = Block.getId(Blocks.WATER.defaultBlockState());
 
-    private static final int SAND = Block.getId(Blocks.SAND.defaultBlockState());
+    /** What a column that ends in nothing (the void) shows under its layers. */
+    public static final int VOID = 0xFF101215;
 
     private static final int BLEND_RADIUS = 2;
 
-    /** How far (in columns) to look for the ground under a decoration. */
-    private static final int GROUND_RADIUS = 3;
-
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
-    /** What each column of a chunk draws, resolved by {@link #resolve}. */
+    /** A block filling its column with its own color, or seen through its gaps up close. */
+    public static final byte BLOCK = 0;
+
+    /** A glass-like block, letting what lies under it show through its texture. */
+    public static final byte GLASS = 1;
+
+    /** A decoration mixed over what it stands on (a flower, a torch, a rail...). */
+    public static final byte DECORATION = 2;
+
+    /** A plant or decoration under water (kelp, seagrass, a coral fan...). */
+    public static final byte SUBMERGED = 3;
+
+    /**
+     * What each column of a chunk draws, resolved by {@link #resolve}: its steps, bottom first,
+     * each drawn over the ones before it, with the water lying over it.
+     */
     public static final class Columns {
-        /** Block drawn as the column's ground (0: unknown, use the classic color). */
-        public final int[] ground = new int[SurfaceData.COLUMNS];
+        /** Most steps one column draws: its surface and every layer under it. */
+        public static final int MAX_STEPS = SurfaceData.MAX_LAYERS + 1;
 
-        /** Biome tint of the ground's tinted faces (opaque ARGB, white when untinted). */
-        public final int[] groundTint = new int[SurfaceData.COLUMNS];
-
-        /** Decoration drawn over the ground (a flower, torch, fence...), or 0. */
-        public final int[] top = new int[SurfaceData.COLUMNS];
-
-        /** Biome tint of the decoration's tinted faces. */
-        public final int[] topTint = new int[SurfaceData.COLUMNS];
+        /** How many steps each column draws, from {@code column * MAX_STEPS}; 0 for none. */
+        public final int[] count = new int[SurfaceData.COLUMNS];
 
         /**
-         * Relief shading as an opaque gray multiplier; for water over a known floor, how dark the
-         * water is at its depth.
+         * Whether a column's bottom step lies on nothing (the void, or deeper than was recorded),
+         * so {@link #VOID} is drawn under it.
          */
+        public final boolean[] open = new boolean[SurfaceData.COLUMNS];
+
+        /** Each step's block state. */
+        public final int[] state = new int[SurfaceData.COLUMNS * MAX_STEPS];
+
+        /**
+         * Each step's kind: {@link #BLOCK}, {@link #GLASS}, {@link #DECORATION} or {@link
+         * #SUBMERGED}.
+         */
+        public final byte[] kind = new byte[SurfaceData.COLUMNS * MAX_STEPS];
+
+        /** Biome tint of each step's tinted faces (opaque ARGB, white when untinted). */
+        public final int[] tint = new int[SurfaceData.COLUMNS * MAX_STEPS];
+
+        /** How much of each step's own color shows over what lies under it, zoomed out (0 to 1). */
+        public final float[] weight = new float[SurfaceData.COLUMNS * MAX_STEPS];
+
+        /**
+         * How much of the water's color covers each step and what lies under it (0 to 1): the water
+         * lying between it and the step above it (or the surface).
+         */
+        public final float[] water = new float[SurfaceData.COLUMNS * MAX_STEPS];
+
+        /**
+         * Whether a step is the column's surface, shaded by its relief rather than the ground's.
+         */
+        public final boolean[] surface = new boolean[SurfaceData.COLUMNS * MAX_STEPS];
+
+        /** The color of a column's water, darker the deeper it is (opaque ARGB). */
+        public final int[] waterColor = new int[SurfaceData.COLUMNS];
+
+        /** Relief shading of the surface as an opaque gray multiplier. */
         public final int[] shade = new int[SurfaceData.COLUMNS];
 
         /**
-         * The block a column's surface stands over, when known: the floor under water, or the block
-         * under a see-through surface (glass, a fence, a plant...); else 0.
-         */
-        public final int[] floor = new int[SurfaceData.COLUMNS];
-
-        /** Biome tint of the floor's tinted faces. */
-        public final int[] floorTint = new int[SurfaceData.COLUMNS];
-
-        /**
-         * A plant (kelp, seagrass, a flower under glass...) recorded as the floor, drawn over a
-         * {@link #floor} guessed from the columns around it; else 0. Under water, {@link
-         * #waterCover} is then the water over the plant, and {@link #seabedCover} the rest over the
-         * floor.
-         */
-        public final int[] floorTop = new int[SurfaceData.COLUMNS];
-
-        /**
-         * Under a plant under water, how much more of the water's color covers the floor under it
-         * (0 to 1), so the floor is as deep in the water as the seabed around it; else 0.
-         */
-        public final float[] seabedCover = new float[SurfaceData.COLUMNS];
-
-        /** Biome tint of the floor plant's tinted faces. */
-        public final int[] floorTopTint = new int[SurfaceData.COLUMNS];
-
-        /**
-         * Relief shading of the floor as an opaque gray multiplier, softened under glass ({@link
-         * #throughGlass}).
+         * Relief shading of what lies under the surface as an opaque gray multiplier, softened
+         * under glass ({@link #throughGlass}).
          */
         public final int[] floorShade = new int[SurfaceData.COLUMNS];
 
-        /** Out of water: the column's own surface block as it is in the world, else 0. */
-        public final int[] surface = new int[SurfaceData.COLUMNS];
-
-        /** Biome tint of the surface block's tinted faces. */
-        public final int[] surfaceTint = new int[SurfaceData.COLUMNS];
+        /** Whether a column's surface is glass-like, softening the relief of what lies under it. */
+        public final boolean[] underGlass = new boolean[SurfaceData.COLUMNS];
 
         /**
-         * For a glass-like surface (glass, panes, ice...), how much of its own color covers what
-         * lies under it (its texture's opacity, 0 to 1); else 0.
+         * Whether a column is water as deep as was recorded, with nothing under it to draw: drawn
+         * as its {@link #waterColor} alone.
          */
-        public final float[] glassCover = new float[SurfaceData.COLUMNS];
-
-        /**
-         * How much of the water's own color covers the floor (0 to 1), or 0 for columns drawn
-         * without a floor.
-         */
-        public final float[] waterCover = new float[SurfaceData.COLUMNS];
+        public final boolean[] deepWater = new boolean[SurfaceData.COLUMNS];
     }
 
     private static final class Scratch {
-        final int[] states = new int[SurfaceData.COLUMNS];
         final int[] biomes = new int[SurfaceData.COLUMNS];
-        // Water plants reaching the surface, else 0.
-        final int[] surfacePlants = new int[SurfaceData.COLUMNS];
-        // The recorded floor when it is ground, not a plant (to guess the ground under plants).
-        final int[] grounds = new int[SurfaceData.COLUMNS];
-        final int[] groundDepths = new int[SurfaceData.COLUMNS];
-        // Solid, non-decoration top blocks (to guess the ground under decorations), else 0.
-        final int[] solidTops = new int[SurfaceData.COLUMNS];
-        // Fluid top blocks (a lily pad out on a lake floats on water), else 0.
-        final int[] fluids = new int[SurfaceData.COLUMNS];
-        // The distinct values of the ring last searched by nearestRing, and how often each occurs.
-        final int[] candidates = new int[(GROUND_RADIUS * 2 + 1) * (GROUND_RADIUS * 2 + 1)];
-        final int[] counts = new int[candidates.length];
+        // One column's states and depths, top first: its surface, then its layers.
+        final int[] states = new int[Columns.MAX_STEPS];
+        final int[] depths = new int[Columns.MAX_STEPS];
+        // Water over each of them, in blocks.
+        final int[] waterOver = new int[Columns.MAX_STEPS];
+        // Water over each step, bottom first.
+        final int[] stepWater = new int[Columns.MAX_STEPS];
         final Columns columns = new Columns();
         final Long2IntOpenHashMap tints = new Long2IntOpenHashMap();
     }
@@ -151,7 +151,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     public void colorChunk(
             byte[] packed,
             int @Nullable [] blocks,
-            int @Nullable [] floors,
+            int @Nullable [] columns,
+            int @Nullable [] layers,
             int blockOff,
             int[] shade,
             int[] floorShade,
@@ -160,85 +161,69 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             int[] out) {
         if (blocks == null) {
             SurfaceData.MAP_COLORS.colorChunk(
-                    packed, null, floors, blockOff, shade, floorShade, originX, originZ, out);
+                    packed,
+                    null,
+                    columns,
+                    layers,
+                    blockOff,
+                    shade,
+                    floorShade,
+                    originX,
+                    originZ,
+                    out);
             return;
         }
         Columns c = SCRATCH.get().columns;
-        resolve(packed, blocks, floors, blockOff, shade, floorShade, originX, originZ, c);
+        resolve(packed, blocks, columns, layers, blockOff, shade, floorShade, originX, originZ, c);
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             byte p = packed[i];
             if (p == 0) {
                 out[i] = 0;
                 continue;
             }
-            int ground = c.ground[i];
-            int color =
-                    ground == 0
-                            ? multiply(SurfaceData.baseArgb(p), c.shade[i])
-                            : multiply(
-                                    look.topColor(ground), multiply(c.groundTint[i], c.shade[i]));
-            int top = c.top[i];
-            if (top != 0) {
-                int accent = multiply(look.accentColor(top), multiply(c.topTint[i], c.shade[i]));
-                color = mix(color, accent, look.decorationWeight(top));
+            int count = c.count[i];
+            if (c.deepWater[i]) {
+                out[i] = c.waterColor[i];
+                continue;
             }
-            float glass = c.glassCover[i];
-            if (glass > 0.0f) {
-                // Glass over what lies under it: its floor, else (clear glass over a floor too far
-                // down) the color the classic map gives it, which comes from below.
-                int surface = c.surface[i];
-                int own =
-                        multiply(look.glassColor(surface), multiply(c.surfaceTint[i], c.shade[i]));
-                int floor = c.floor[i];
-                int under =
-                        floor != 0
-                                ? multiply(
-                                        look.topColor(floor),
-                                        multiply(c.floorTint[i], c.floorShade[i]))
-                                : SurfaceData.isClear(surface)
-                                        ? multiply(SurfaceData.baseArgb(p), c.floorShade[i])
-                                        : own;
-                int plant = c.floorTop[i];
-                if (plant != 0) {
-                    int accent =
-                            multiply(
-                                    look.accentColor(plant),
-                                    multiply(c.floorTopTint[i], c.floorShade[i]));
-                    under = mix(under, accent, look.decorationWeight(plant));
-                }
-                color = mix(under, own, glass);
+            if (count == 0) {
+                // Nothing known to draw: the classic color.
+                out[i] = multiply(SurfaceData.baseArgb(p), c.shade[i]);
+                continue;
             }
-            float cover = c.waterCover[i];
-            if (cover > 0.0f) {
-                int floor = c.floor[i];
-                int floorColor =
-                        multiply(look.topColor(floor), multiply(c.floorTint[i], c.floorShade[i]));
-                int plant = c.floorTop[i];
-                if (plant != 0) {
-                    // Zoomed out, a plant under water fills its column: kelp forests and seagrass
-                    // meadows read as such, not as a faint tint of deep water.
-                    floorColor =
-                            multiply(
-                                    look.accentColor(plant),
-                                    multiply(c.floorTopTint[i], c.floorShade[i]));
-                }
-                color = mix(floorColor, color, cover);
+            int color = c.open[i] ? VOID : 0;
+            for (int k = i * Columns.MAX_STEPS, end = k + count; k < end; k++) {
+                int own = stepColor(c, i, k);
+                color = mix(color, own, c.weight[k]);
+                color = mix(color, c.waterColor[i], c.water[k]);
             }
             out[i] = color;
         }
     }
 
+    /** A step's own color zoomed out: its texture's (or petals') average, tinted and shaded. */
+    private int stepColor(Columns c, int column, int step) {
+        int state = c.state[step];
+        int shade = c.surface[step] ? c.shade[column] : c.floorShade[column];
+        int base =
+                switch (c.kind[step]) {
+                    case GLASS -> look.glassColor(state);
+                    case DECORATION, SUBMERGED -> look.accentColor(state);
+                    default -> look.topColor(state);
+                };
+        return multiply(base, multiply(c.tint[step], shade));
+    }
+
     /**
-     * Works out, per column, the ground block, the decoration over it, the surface block and the
-     * floor under it or under water, their biome tints and the shading ({@code shade} and {@code
-     * floorShade} from {@link SurfaceData#relief}). A decoration's ground is the block recorded
-     * under it, else (for data sampled without floors) the block it must grow on (farmland under
-     * crops), else the most common solid top block nearest to it in the chunk, else grass.
+     * Works out, per column, the steps to draw from its surface and the layers under it ({@link
+     * Columns}), their biome tints, the water over them and the shading ({@code shade} and {@code
+     * floorShade} from {@link SurfaceData#relief}).
      */
     public void resolve(
             byte[] packed,
             int[] blocks,
-            int @Nullable [] floors,
+            int @Nullable [] columns,
+            int @Nullable [] layers,
             int blockOff,
             int[] shade,
             int[] floorShade,
@@ -247,29 +232,11 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             Columns out) {
         Scratch s = SCRATCH.get();
         s.tints.clear();
-        int[] states = s.states;
         int[] biomes = s.biomes;
         int firstBiome = Integer.MIN_VALUE;
         boolean mixedBiomes = false;
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             int word = packed[i] == 0 ? 0 : blocks[blockOff + i];
-            states[i] = SurfaceData.blockState(word);
-            boolean water = (packed[i] & 0xFF) >> 2 == MapColor.WATER.id;
-            // Kelp, seagrass and bubble columns reaching the surface are drawn as the water
-            // around them, with plants just under it.
-            s.surfacePlants[i] = water && look.onGround(states[i]) ? states[i] : 0;
-            if (water && !look.isFluid(states[i])) states[i] = WATER;
-            int state = states[i];
-            boolean fluid = look.isFluid(state);
-            s.fluids[i] = fluid ? state : 0;
-            s.solidTops[i] =
-                    state == 0 || look.topColor(state) == 0 || look.onGround(state) || fluid
-                            ? 0
-                            : state;
-            int floor = floors == null ? 0 : SurfaceData.floorState(floors[blockOff + i]);
-            s.grounds[i] = look.topColor(floor) == 0 || standsOver(floor) ? 0 : floor;
-            s.groundDepths[i] =
-                    s.grounds[i] == 0 ? 0 : SurfaceData.floorDepth(floors[blockOff + i]);
             biomes[i] = word == 0 ? -1 : SurfaceData.blockBiome(word);
             if (biomes[i] >= 0) {
                 if (firstBiome == Integer.MIN_VALUE) firstBiome = biomes[i];
@@ -278,110 +245,123 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         }
         int cx = originX + 8;
         int cz = originZ + 8;
+        int at = 0;
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-            byte p = packed[i];
-            int state = states[i];
+            int layerCount =
+                    columns == null || layers == null
+                            ? 0
+                            : SurfaceData.layerCount(columns[blockOff + i]);
+            int first = at;
+            at += layerCount;
+            out.count[i] = 0;
+            out.open[i] = false;
             out.shade[i] = gray(shade[i]);
-            out.ground[i] = 0;
-            out.top[i] = 0;
-            out.groundTint[i] = 0xFFFFFFFF;
-            out.topTint[i] = 0xFFFFFFFF;
-            out.floor[i] = 0;
-            out.floorTint[i] = 0xFFFFFFFF;
-            out.floorTop[i] = 0;
-            out.seabedCover[i] = 0.0f;
-            out.floorTopTint[i] = 0xFFFFFFFF;
             out.floorShade[i] = gray(floorShade[i]);
-            out.waterCover[i] = 0.0f;
-            out.surface[i] = 0;
-            out.surfaceTint[i] = 0xFFFFFFFF;
-            out.glassCover[i] = 0.0f;
-            if (p == 0) continue;
-            boolean water = (p & 0xFF) >> 2 == MapColor.WATER.id;
-            int floorWord = floors == null ? 0 : floors[blockOff + i];
-            if (!water) {
-                if (look.topColor(state) != 0) {
-                    out.surface[i] = state;
-                    out.surfaceTint[i] = tintAt(s, state, i, cx, cz, mixedBiomes);
-                }
-                int under = SurfaceData.floorState(floorWord);
-                if (standsOver(under)) {
-                    // A plant, a fence... under glass or a pane: drawn over the ground around it.
-                    out.floorTop[i] = under;
-                    out.floorTopTint[i] = tintAt(s, under, i, cx, cz, mixedBiomes);
-                    under = mostCommonNear(s, s.grounds, i);
-                    if (under == 0) under = BlockAppearance.fallbackGround();
-                }
-                if (look.topColor(under) != 0) {
-                    out.floor[i] = under;
-                    out.floorTint[i] = tintAt(s, under, i, cx, cz, mixedBiomes);
+            out.underGlass[i] = false;
+            out.deepWater[i] = false;
+            out.waterColor[i] = 0;
+            int surface = SurfaceData.blockState(blocks[blockOff + i]);
+            if (packed[i] == 0 || surface == 0) continue;
+            // The column top first: its surface, then each layer under it.
+            int n = 0;
+            s.states[n] = surface;
+            s.depths[n++] = 0;
+            for (int k = first; k < first + layerCount; k++) {
+                s.states[n] = SurfaceData.layerState(layers[k]);
+                s.depths[n++] = SurfaceData.layerDepth(layers[k]);
+            }
+            boolean open = !SurfaceData.endsColumn(s.states[n - 1]);
+            // The water over each of them: the runs of water, and of what holds water, above it.
+            // Water deeper than was recorded is as deep as it looks.
+            int water = 0;
+            for (int k = 0; k < n; k++) {
+                // A water plant lies under the water of its own block, even at the surface.
+                s.waterOver[k] = water == 0 && SurfaceData.isWaterPlant(s.states[k]) ? 1 : water;
+                if (SurfaceData.holdsWater(s.states[k]) && (k + 1 < n || open)) {
+                    int below =
+                            k + 1 < n ? s.depths[k + 1] : s.depths[k] + SurfaceData.MAX_WATER_DEPTH;
+                    water += below - s.depths[k];
                 }
             }
-            if (state == 0 || look.topColor(state) == 0) continue;
-            int ground = state;
-            if (look.onGround(state)) {
-                if (!growsLikeGrass(state)) {
-                    out.top[i] = state;
-                    out.topTint[i] = tintAt(s, state, i, cx, cz, mixedBiomes);
-                }
-                // The block it stands on, else a guess: what it must grow on, or what is near.
-                ground = out.floorTop[i] == 0 ? out.floor[i] : 0;
-                if (ground == 0) ground = look.requiredGround(state);
-                if (ground == 0) ground = mostCommonNear(s, s.solidTops, i);
-                if (ground == 0) ground = mostCommonNear(s, s.fluids, i);
-                if (ground == 0) ground = BlockAppearance.fallbackGround();
-            } else if (!water && look.isGlass(state)) {
-                out.glassCover[i] = look.glassAlpha(state);
-                out.floorShade[i] = gray(throughGlass(floorShade[i], shade[i]));
+            if (water > 0) {
+                int waterTint = tintAt(s, WATER, i, cx, cz, mixedBiomes);
+                out.waterColor[i] =
+                        multiply(
+                                look.topColor(WATER),
+                                multiply(
+                                        waterTint,
+                                        gray(Math.round(SurfaceData.waterShade(water) * 255))));
             }
-            out.ground[i] = ground;
-            out.groundTint[i] = tintAt(s, ground, i, cx, cz, mixedBiomes);
-            if (!water) continue;
-            int depth = SurfaceData.floorDepth(floorWord);
-            int floor = SurfaceData.floorState(floorWord);
-            int plant = s.surfacePlants[i];
-            if (plant == 0 && standsOver(floor)) plant = floor;
-            if (plant == 0 && depth == 0) continue;
-            // Water: darker as it deepens, over its floor when that is known. A plant reaching the
-            // surface is seen through almost no water; one deeper down is the recorded floor, over
-            // a seabed guessed from the water around it.
-            int seen = s.surfacePlants[i] != 0 ? 0 : depth;
-            int seabedDepth = depth;
-            if (plant != 0) {
-                out.floorTop[i] = plant;
-                out.floorTopTint[i] = tintAt(s, plant, i, cx, cz, mixedBiomes);
-                if (s.grounds[i] == 0) {
-                    // The seabed around it, as deep as it lies there on average.
-                    floor = mostCommonNear(s, s.grounds, i);
-                    seabedDepth = averageNear(s, s.groundDepths, i);
-                    if (floor == 0) floor = SAND;
-                }
-                seabedDepth = Math.max(seabedDepth, seen + 1);
+            boolean underGlass = look.isGlass(surface);
+            out.underGlass[i] = underGlass;
+            if (underGlass) out.floorShade[i] = gray(throughGlass(floorShade[i], shade[i]));
+            // Bottom first: the steps that draw something, the deepest first. Water itself is not
+            // one: it lies over the steps under it.
+            int base = i * Columns.MAX_STEPS;
+            int count = 0;
+            for (int k = n - 1; k >= 0; k--) {
+                int state = s.states[k];
+                if (isWater(state)) continue;
+                byte kind = kind(state, s.waterOver[k] > 0 || SurfaceData.holdsWater(state));
+                float weight = weight(state, kind);
+                if (weight <= 0.0f) continue;
+                int step = base + count++;
+                out.state[step] = state;
+                out.kind[step] = kind;
+                out.tint[step] = tintAt(s, state, i, cx, cz, mixedBiomes);
+                // The block that ends the column hides what lies under it.
+                out.weight[step] = k == n - 1 && !open ? 1.0f : weight;
+                out.surface[step] = k == 0;
+                s.stepWater[count - 1] = s.waterOver[k];
             }
-            // The water is as dark as it is deep down to its seabed, plants or not.
-            out.shade[i] = gray(Math.round(SurfaceData.waterShade(seabedDepth) * 255));
-            if (floor == 0 || look.topColor(floor) == 0) continue;
-            out.floor[i] = floor;
-            out.floorTint[i] = tintAt(s, floor, i, cx, cz, mixedBiomes);
-            float cover = SurfaceData.waterCover(seen);
-            out.waterCover[i] = cover;
-            if (plant != 0) {
-                // Water layers multiply: what lies under the plant shows through both.
-                float total = SurfaceData.waterCover(seabedDepth);
-                out.seabedCover[i] = Math.clamp(1.0f - (1.0f - total) / (1.0f - cover), 0, 1);
+            out.count[i] = count;
+            // Under its deepest step a column shows the void, unless that step hides it.
+            out.open[i] = count == 0 || out.weight[base] < 1.0f;
+            out.deepWater[i] = count == 0 && water > 0;
+            // The water over each step: a step is seen through all the water above it, so each
+            // step's share takes over from the share over the step above it.
+            for (int j = 0; j < count; j++) {
+                float total = coverOf(s.stepWater[j]);
+                float above = j + 1 < count ? coverOf(s.stepWater[j + 1]) : 0.0f;
+                out.water[base + j] =
+                        total <= above ? 0.0f : 1.0f - (1.0f - total) / (1.0f - above);
             }
         }
     }
 
+    /** How much of the water's color covers what lies under {@code depth} blocks of it. */
+    private static float coverOf(int depth) {
+        return depth <= 0 ? 0.0f : SurfaceData.waterCover(depth);
+    }
+
+    private boolean isWater(int state) {
+        return look.isFluid(state) && SurfaceData.holdsWater(state);
+    }
+
     /**
-     * Whether a recorded floor block only partly fills its block (a plant, kelp, a sea pickle, a
-     * coral fan, a waterlogged fence...), so the ground under it is guessed from the columns around
-     * it and it is drawn over that.
+     * How a state draws in a column: glass-like, a decoration (under water when {@code wet}), or a
+     * built block.
      */
-    private boolean standsOver(int floor) {
-        return floor != 0
-                && !look.isFluid(floor)
-                && (look.onGround(floor) || SurfaceData.seesThrough(floor));
+    private byte kind(int state, boolean wet) {
+        if (look.isGlass(state)) return GLASS;
+        if (look.onGround(state) || SurfaceData.isWaterPlant(state)) {
+            return wet ? SUBMERGED : DECORATION;
+        }
+        return BLOCK;
+    }
+
+    /** How much of a state's own color shows over what lies under it, zoomed out (0 to 1). */
+    private float weight(int state, byte kind) {
+        if (look.topColor(state) == 0) return 0.0f;
+        return switch (kind) {
+            case GLASS -> look.glassAlpha(state);
+            // Zoomed out, a plant under water fills its column: kelp forests and seagrass meadows
+            // read as such, not as a faint tint of deep water.
+            case SUBMERGED -> SurfaceData.isWaterPlant(state) ? 1.0f : look.decorationWeight(state);
+            // Grass and ferns show as the ground they grow on, so the two read as one color.
+            case DECORATION -> growsLikeGrass(state) ? 0.0f : look.decorationWeight(state);
+            default -> 1.0f;
+        };
     }
 
     /**
@@ -393,62 +373,6 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 && look.coverage(state) == 0.0f
                 && !look.petals(state)
                 && look.requiredGround(state) == 0;
-    }
-
-    /**
-     * The most common non-zero value of {@code values} in the nearest ring of columns around {@code
-     * column} that holds any (within {@link #GROUND_RADIUS}, in this chunk), else 0.
-     */
-    private static int mostCommonNear(Scratch s, int[] values, int column) {
-        int n = nearestRing(s, values, column);
-        if (n == 0) return 0;
-        int best = 0;
-        for (int k = 1; k < n; k++) {
-            if (s.counts[k] > s.counts[best]) best = k;
-        }
-        return s.candidates[best];
-    }
-
-    /** Like {@link #mostCommonNear}, but the rounded average of the ring's non-zero values. */
-    private static int averageNear(Scratch s, int[] values, int column) {
-        int n = nearestRing(s, values, column);
-        long sum = 0;
-        int count = 0;
-        for (int k = 0; k < n; k++) {
-            sum += (long) s.candidates[k] * s.counts[k];
-            count += s.counts[k];
-        }
-        return count == 0 ? 0 : Math.round((float) sum / count);
-    }
-
-    /**
-     * Gathers the distinct non-zero values of {@code values} in the nearest ring of columns around
-     * {@code column} that holds any into {@code s.candidates}, each counted in {@code s.counts},
-     * and returns how many there are (0 when none lie within {@link #GROUND_RADIUS}).
-     */
-    private static int nearestRing(Scratch s, int[] values, int column) {
-        int lx = column & 15;
-        int lz = column >>> 4;
-        for (int r = 1; r <= GROUND_RADIUS; r++) {
-            int n = 0;
-            for (int z = Math.max(0, lz - r); z <= Math.min(15, lz + r); z++) {
-                for (int x = Math.max(0, lx - r); x <= Math.min(15, lx + r); x++) {
-                    if (Math.max(Math.abs(x - lx), Math.abs(z - lz)) != r) continue;
-                    int value = values[(z << 4) | x];
-                    if (value == 0) continue;
-                    int k = 0;
-                    while (k < n && s.candidates[k] != value) k++;
-                    if (k == n) {
-                        s.candidates[n] = value;
-                        s.counts[n] = 0;
-                        n++;
-                    }
-                    s.counts[k]++;
-                }
-            }
-            if (n > 0) return n;
-        }
-        return 0;
     }
 
     private int tintAt(Scratch s, int state, int column, int cx, int cz, boolean mixedBiomes) {
@@ -498,6 +422,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     }
 
     static int mix(int a, int b, float t) {
+        if (t <= 0.0f) return a;
+        if (t >= 1.0f) return b | 0xFF000000;
         float u = 1.0f - t;
         int r = Math.round(((a >>> 16) & 0xFF) * u + ((b >>> 16) & 0xFF) * t);
         int g = Math.round(((a >>> 8) & 0xFF) * u + ((b >>> 8) & 0xFF) * t);

@@ -377,7 +377,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     }
 
     /**
-     * Whether a state is glass-like, so the 2D map shows its floor through it: {@link
+     * Whether a state is glass-like, so the 2D map shows what lies under it through it: {@link
      * SurfaceData#isGlassy} (the rule the relief shading uses too), or anything else the game draws
      * in its translucent layer (modded stained glass...).
      */

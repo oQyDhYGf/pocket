@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -152,7 +153,7 @@ final class MapTileStoreRecoveryTest {
         Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
         SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
         try (MapTileStore store = new MapTileStore(tempDir, "decode", CAP, warnings::add, named)) {
-            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, blocks, null, 0, 1L);
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
             store.flush();
         }
         // A biome lookup that throws stands in for any unchecked failure while decoding.
@@ -358,38 +359,110 @@ final class MapTileStoreRecoveryTest {
     @Test
     void tilesSampledWithAnotherFormatAreReadWithNoServerStamp() throws Exception {
         int sand = Block.getId(Blocks.SAND.defaultBlockState());
-        int[] floors = new int[SurfaceData.COLUMNS];
-        Arrays.fill(floors, SurfaceData.packFloor(5, sand));
-        // Pocket 1.0.0 (layout 1), layout 5, a previous format, and the current one.
-        int[][] headers = {{1, -1}, {5, -1}, {6, SurfaceData.FORMAT - 1}, {6, SurfaceData.FORMAT}};
-        for (int[] header : headers) {
-            String world = "format-" + header[0] + "-" + header[1];
+        int[] columns = new int[SurfaceData.COLUMNS];
+        Arrays.fill(columns, SurfaceData.packColumn(1, 0));
+        int[] layers = new int[SurfaceData.COLUMNS];
+        Arrays.fill(layers, SurfaceData.packLayer(5, sand));
+        // A previous format, and the current one.
+        for (int format : new int[] {SurfaceData.FORMAT - 1, SurfaceData.FORMAT}) {
+            String world = "format-" + format;
             Path file;
             try (MapTileStore store = open(world)) {
-                store.putChunk(DIM, 3, 4, GRASS, 0, H64, 0, null, floors, 0, 42L);
+                store.putChunk(DIM, 3, 4, GRASS, 0, H64, 0, null, columns, 0, layers, 42L);
                 store.flush();
                 file = store.tilePath(DIM, 0, 0);
             }
-            rewriteTileHeader(file, header[0], header[1]);
+            setFormat(file, format);
             try (MapTileStore store = open(world)) {
                 MapTile tile = awaitTile(store, 0, 0);
                 assertNotNull(tile, world);
                 int idx = MapTile.localIndex(3, 4);
                 assertEquals(SurfaceData.STATUS_PRESENT, tile.status(idx));
-                // Checked by hash on a server when it was sampled another way (layouts 1 and 5
-                // were sampled with formats 1 and 5).
-                int format = header[1] >= 0 ? header[1] : header[0];
-                long stamp = format == SurfaceData.FORMAT ? 42L : 0L;
-                assertEquals(stamp, tile.stamp(idx), world);
+                // Checked by hash on a server when it was sampled another way.
+                assertEquals(format == SurfaceData.FORMAT ? 42L : 0L, tile.stamp(idx), world);
                 assertEquals(GRASS[7], tile.colorAt(idx, 7, 0));
-                int floor = tile.floorsArray()[tile.chunkDataOffset(idx)];
-                assertEquals(5, SurfaceData.floorDepth(floor));
-                assertEquals(sand, SurfaceData.floorState(floor));
-                assertEquals(0, SurfaceData.floorLight(floor));
+                assertArrayEquals(layers, tile.layersOf(idx));
             }
             assertEquals(List.of(), backups(file), world);
         }
         assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    void tilesOfOlderLayoutsReadTheirFloorAsALayer() throws Exception {
+        int sand = Block.getId(Blocks.SAND.defaultBlockState());
+        // Pocket 1.0.0 (layout 1), layout 5 and Pocket 1.1.0 (layout 6, format 5).
+        int[][] headers = {{1, -1}, {5, -1}, {6, 5}};
+        for (int[] header : headers) {
+            String world = "layout-" + header[0];
+            Path file;
+            try (MapTileStore store = open(world)) {
+                store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+                store.flush();
+                file = store.tilePath(DIM, 0, 0);
+            }
+            writeFloorTile(file, header[0], header[1], MapTile.localIndex(3, 4), 5, sand, 9);
+            try (MapTileStore store = open(world)) {
+                MapTile tile = awaitTile(store, 0, 0);
+                assertNotNull(tile, world);
+                int idx = MapTile.localIndex(3, 4);
+                assertEquals(SurfaceData.STATUS_PRESENT, tile.status(idx));
+                assertEquals(0L, tile.stamp(idx), "Sampled another way: checked by hash");
+                assertEquals(GRASS[7], tile.colorAt(idx, 7, 0));
+                int column = tile.columnsArray()[tile.chunkDataOffset(idx)];
+                assertEquals(1, SurfaceData.layerCount(column));
+                assertEquals(9, SurfaceData.columnLight(column));
+                int layer = tile.layersOf(idx)[0];
+                assertEquals(5, SurfaceData.layerDepth(layer));
+                assertEquals(sand, SurfaceData.layerState(layer));
+            }
+            assertEquals(List.of(), backups(file), world);
+        }
+        assertEquals(List.of(), warnings);
+    }
+
+    /**
+     * Writes a tile file as older layouts did (no format field before layout 6): one chunk at
+     * {@code idx} whose every column has a floor of {@code floorState}, {@code depth} blocks down,
+     * under light {@code light}.
+     */
+    private static void writeFloorTile(
+            Path file, int layout, int format, int idx, int depth, int floorState, int light)
+            throws IOException {
+        try (DataOutputStream out =
+                new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(file)))) {
+            out.writeInt(0x554D4150);
+            out.writeInt(layout);
+            if (format >= 0) out.writeInt(format);
+            out.writeInt(0);
+            out.writeInt(0);
+            out.writeInt(1);
+            out.writeUTF(SurfaceNames.stateName(floorState));
+            out.writeUTF("");
+            out.writeInt(1);
+            out.writeShort(idx);
+            out.writeLong(42L);
+            SurfaceData.writeCompactChunk(out, GRASS, 0, H64, 0);
+            SurfaceData.writeBlockLayer(out, new int[SurfaceData.COLUMNS], 0);
+            int[] depthsAndLight = new int[SurfaceData.COLUMNS];
+            Arrays.fill(depthsAndLight, light << 8 | depth);
+            SurfaceData.writeBlockLayer(out, depthsAndLight, 0);
+            int[] floorWords = new int[SurfaceData.COLUMNS];
+            Arrays.fill(floorWords, 1);
+            SurfaceData.writeBlockLayer(out, floorWords, 0);
+        }
+    }
+
+    /** Rewrites the sampling format in a saved tile's header. */
+    private static void setFormat(Path file, int format) throws IOException {
+        byte[] raw;
+        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+            raw = in.readAllBytes();
+        }
+        ByteBuffer.wrap(raw).putInt(8, format);
+        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
+            out.write(raw);
+        }
     }
 
     @Test
@@ -417,24 +490,6 @@ final class MapTileStoreRecoveryTest {
                 MapTileStore.lodMarker(SurfaceData.MAP_COLORS.signature()),
                 Files.readString(marker).trim());
         assertEquals(List.of(), warnings);
-    }
-
-    /**
-     * Rewrites a saved tile's header with {@code layout}, followed by {@code format} unless it is
-     * negative (older layouts had no format field).
-     */
-    private static void rewriteTileHeader(Path file, int layout, int format) throws IOException {
-        byte[] raw;
-        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
-            raw = in.readAllBytes();
-        }
-        ByteBuffer header =
-                ByteBuffer.allocate(12).putInt(ByteBuffer.wrap(raw).getInt(0)).putInt(layout);
-        if (format >= 0) header.putInt(format);
-        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
-            out.write(header.array(), 0, header.position());
-            out.write(raw, 12, raw.length - 12);
-        }
     }
 
     /** Rewrites the version in a saved LOD image's header. */

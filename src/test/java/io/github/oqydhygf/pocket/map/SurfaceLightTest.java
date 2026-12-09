@@ -3,8 +3,10 @@ package io.github.oqydhygf.pocket.map;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
@@ -36,27 +38,32 @@ final class SurfaceLightTest {
     }
 
     @Test
-    void lightRidesAlongsideTheFloor() {
-        int floor = SurfaceData.packFloor(12, id(Blocks.SAND));
-        int lit = SurfaceData.withLight(floor, 14);
-        assertEquals(12, SurfaceData.floorDepth(lit));
-        assertEquals(id(Blocks.SAND), SurfaceData.floorState(lit));
-        assertEquals(14, SurfaceData.floorLight(lit));
-        assertEquals(floor, SurfaceData.withLight(lit, 0), "Unlit, the word is the plain floor");
+    void lightRidesAlongsideTheLayerCount() {
+        int column = SurfaceData.packColumn(3, 0);
+        int lit = SurfaceData.withLight(column, 14);
+        assertEquals(3, SurfaceData.layerCount(lit));
+        assertEquals(14, SurfaceData.columnLight(lit));
+        assertEquals(column, SurfaceData.withLight(lit, 0), "Unlit, the word is the plain count");
 
-        int deepest = SurfaceData.withLight(SurfaceData.packFloor(64, 0), 15);
-        assertEquals(64, SurfaceData.floorDepth(deepest));
-        assertEquals(15, SurfaceData.floorLight(deepest));
+        int full = SurfaceData.packColumn(SurfaceData.MAX_LAYERS, 15);
+        assertEquals(SurfaceData.MAX_LAYERS, SurfaceData.layerCount(full));
+        assertEquals(15, SurfaceData.columnLight(full));
 
-        int noFloor = SurfaceData.withLight(0, 7);
-        assertEquals(0, SurfaceData.floorDepth(noFloor), "Light alone is no floor");
-        assertEquals(0, SurfaceData.floorState(noFloor));
-        assertEquals(7, SurfaceData.floorLight(noFloor));
-        assertEquals(15, SurfaceData.floorLight(SurfaceData.withLight(0, 99)));
+        int none = SurfaceData.withLight(0, 7);
+        assertEquals(0, SurfaceData.layerCount(none), "Light alone is no layer");
+        assertEquals(7, SurfaceData.columnLight(none));
+        assertEquals(15, SurfaceData.columnLight(SurfaceData.withLight(0, 99)));
+
+        int layer = SurfaceData.packLayer(SurfaceData.MAX_DEPTH, id(Blocks.SAND));
+        assertEquals(SurfaceData.MAX_DEPTH, SurfaceData.layerDepth(layer));
+        assertEquals(id(Blocks.SAND), SurfaceData.layerState(layer));
+        assertTrue(SurfaceData.MAX_DEPTH >= 4064, "Deeper than any world is tall");
     }
 
-    /** One chunk whose columns along z = 0 hold {@code blocks} and {@code light} by (x, y). */
-    private static int[] sampleFloors(Map<Long, BlockState> blocks, Map<Long, Integer> light) {
+    /**
+     * One chunk's column words, whose columns along z = 0 hold {@code blocks} and {@code light}.
+     */
+    private static int[] sampleColumns(Map<Long, BlockState> blocks, Map<Long, Integer> light) {
         SimpleBitStorage ws = new SimpleBitStorage(Mth.ceillog2(HEIGHT + 1), 256);
         for (long key : blocks.keySet()) {
             int x = (int) (key >> 32);
@@ -90,7 +97,7 @@ final class SurfaceLightTest {
         byte[] colors = new byte[SurfaceData.COLUMNS];
         short[] heights = new short[SurfaceData.COLUMNS];
         int[] blockWords = new int[SurfaceData.COLUMNS];
-        int[] floors = new int[SurfaceData.COLUMNS];
+        int[] columns = new int[SurfaceData.COLUMNS];
         SurfaceData.sampleFromStorage(
                 ws.getRaw(),
                 ws.getRaw(),
@@ -105,9 +112,9 @@ final class SurfaceLightTest {
                 heights,
                 0,
                 blockWords,
-                floors,
+                columns,
                 0);
-        return floors;
+        return columns;
     }
 
     private static long xy(int x, int y) {
@@ -134,15 +141,14 @@ final class SurfaceLightTest {
         blocks.put(xy(3, 64), Blocks.GRASS_BLOCK.defaultBlockState());
         light.put(xy(3, 40), 15);
 
-        int[] floors = sampleFloors(blocks, light);
-        assertEquals(13, SurfaceData.floorLight(floors[0]));
-        assertEquals(0, SurfaceData.floorDepth(floors[0]));
-        assertEquals(15, SurfaceData.floorLight(floors[1]));
-        assertEquals(10, SurfaceData.floorLight(floors[2]));
-        assertEquals(2, SurfaceData.floorDepth(floors[2]));
-        assertEquals(id(Blocks.SAND), SurfaceData.floorState(floors[2]));
-        assertEquals(0, floors[3]);
-        assertEquals(0, floors[4], "Empty columns record nothing");
+        int[] columns = sampleColumns(blocks, light);
+        assertEquals(13, SurfaceData.columnLight(columns[0]));
+        assertEquals(0, SurfaceData.layerCount(columns[0]));
+        assertEquals(15, SurfaceData.columnLight(columns[1]));
+        assertEquals(10, SurfaceData.columnLight(columns[2]));
+        assertEquals(1, SurfaceData.layerCount(columns[2]));
+        assertEquals(0, columns[3]);
+        assertEquals(0, columns[4], "Empty columns record nothing");
     }
 
     @Test
@@ -150,23 +156,31 @@ final class SurfaceLightTest {
         byte[] colors = new byte[SurfaceData.COLUMNS];
         short[] heights = new short[SurfaceData.COLUMNS];
         int[] blocks = new int[SurfaceData.COLUMNS];
-        int[] floors = new int[SurfaceData.COLUMNS];
+        int[] columns = new int[SurfaceData.COLUMNS];
+        List<Integer> layers = new ArrayList<>();
         Arrays.fill(colors, SurfaceData.packColor(MapColor.STONE.id, (short) 64, (short) 64));
         Arrays.fill(heights, (short) 64);
-        Arrays.fill(blocks, SurfaceData.packBlock(id(Blocks.STONE), -1));
+        Arrays.fill(blocks, SurfaceData.packBlock(id(Blocks.GLASS), -1));
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-            int floor = i % 3 == 0 ? SurfaceData.packFloor(1 + i % 64, id(Blocks.SAND)) : 0;
-            floors[i] = SurfaceData.withLight(floor, i % 16);
+            int count = i % 3;
+            for (int k = 0; k < count; k++) {
+                layers.add(
+                        SurfaceData.packLayer(
+                                1 + k + i % 64, id(k == 0 ? Blocks.RAIL : Blocks.SAND)));
+            }
+            columns[i] = SurfaceData.packColumn(count, i % 16);
         }
+        int[] layerWords = layers.stream().mapToInt(Integer::intValue).toArray();
         MapTile tile = new MapTile(0, 0);
-        tile.putChunk(0, colors, 0, heights, 0, blocks, floors, 0, 5L, true);
+        tile.putChunk(0, colors, 0, heights, 0, blocks, columns, 0, layerWords, 5L, true);
         Path file = dir.resolve("tile.umap");
         MapTile.writeFile(file, tile.snapshot());
 
         MapTile loaded = MapTile.readFile(file, 0, 0);
         int off = loaded.chunkDataOffset(0);
         assertArrayEquals(
-                floors, Arrays.copyOfRange(loaded.floorsArray(), off, off + SurfaceData.COLUMNS));
+                columns, Arrays.copyOfRange(loaded.columnsArray(), off, off + SurfaceData.COLUMNS));
+        assertArrayEquals(layerWords, loaded.layersOf(0));
         assertEquals(tile.hash(0), loaded.hash(0));
     }
 
@@ -185,25 +199,26 @@ final class SurfaceLightTest {
     void drawnImagesKeepTheLightInTheirAlpha() {
         byte[] colors = new byte[SurfaceData.COLUMNS];
         short[] heights = new short[SurfaceData.COLUMNS];
-        int[] floors = new int[SurfaceData.COLUMNS];
+        int[] columns = new int[SurfaceData.COLUMNS];
         Arrays.fill(colors, SurfaceData.packColor(MapColor.GRASS.id, (short) 64, (short) 64));
         Arrays.fill(heights, (short) 64);
-        floors[5] = SurfaceData.withLight(0, 15);
-        floors[6] = SurfaceData.withLight(0, 8);
+        columns[5] = SurfaceData.withLight(0, 15);
+        columns[6] = SurfaceData.withLight(0, 8);
         colors[7] = 0;
         heights[7] = SurfaceData.NO_HEIGHT;
         short[] surface = new short[SurfaceData.WINDOW_CELLS];
         short[] floor = new short[SurfaceData.WINDOW_CELLS];
         Arrays.fill(surface, SurfaceData.NO_HEIGHT);
         Arrays.fill(floor, SurfaceData.NO_HEIGHT);
-        SurfaceData.copyIntoWindows(heights, 0, null, floors, 0, 0, 0, surface, floor);
+        SurfaceData.copyIntoWindows(heights, 0, null, columns, 0, null, 0, 0, surface, floor);
         int[] out = new int[SurfaceData.COLUMNS];
         SurfaceData.rasterizeChunkArgb(
                 colors,
                 0,
                 null,
-                floors,
+                columns,
                 0,
+                null,
                 surface,
                 floor,
                 out,
