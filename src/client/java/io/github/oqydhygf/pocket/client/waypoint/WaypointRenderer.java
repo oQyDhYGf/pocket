@@ -253,9 +253,7 @@ public final class WaypointRenderer {
             int plateTop = ty - 3;
             int plateBottom = ty + (tag.position ? TAG_LINE : 0) + 10;
             int plate = ARGB.color(Math.round(PLATE_ALPHA * a / 255.0F), PLATE_RGB);
-            graphics.fill(plateLeft + 1, plateTop, plateRight - 1, plateTop + 1, plate);
-            graphics.fill(plateLeft, plateTop + 1, plateRight, plateBottom - 1, plate);
-            graphics.fill(plateLeft + 1, plateBottom - 1, plateRight - 1, plateBottom, plate);
+            MarkerIcons.cutBox(graphics, plateLeft, plateTop, plateRight, plateBottom, plate);
             graphics.text(font, tag.name, tx, ty, ARGB.color(a, TEXT_RGB), true);
             if (tag.detail != null) {
                 graphics.text(

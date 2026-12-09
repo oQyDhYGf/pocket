@@ -106,27 +106,41 @@ public final class MarkerIcons {
         if (hover) {
             // White ring inside a dark one, so it shows on light and dark ground alike.
             int edge = ARGB.color(a, OUTLINE_DARK_RGB);
-            graphics.fill(left, top - 2, right, top - 1, edge);
-            graphics.fill(left, bottom + 1, right, bottom + 2, edge);
-            graphics.fill(left - 2, top, left - 1, bottom, edge);
-            graphics.fill(right + 1, top, right + 2, bottom, edge);
-            graphics.fill(left - 1, top - 1, left, top, edge);
-            graphics.fill(right, top - 1, right + 1, top, edge);
-            graphics.fill(left - 1, bottom, left, bottom + 1, edge);
-            graphics.fill(right, bottom, right + 1, bottom + 1, edge);
-            int ring = ARGB.color(a, OUTLINE_HOVER_RGB);
-            graphics.fill(left, top - 1, right, top, ring);
-            graphics.fill(left, bottom, right, bottom + 1, ring);
-            graphics.fill(left - 1, top, left, bottom, ring);
-            graphics.fill(right, top, right + 1, bottom, ring);
+            sides(graphics, left, top, right, bottom, 2, edge);
+            // The dark ring's corners round off the white one's.
+            for (int cx : new int[] {left - 1, right}) {
+                for (int cy : new int[] {top - 1, bottom})
+                    graphics.fill(cx, cy, cx + 1, cy + 1, edge);
+            }
+            sides(graphics, left, top, right, bottom, 1, ARGB.color(a, OUTLINE_HOVER_RGB));
         }
-        int fill = ARGB.color(a, rgb);
-        graphics.fill(left + 1, top, right - 1, top + 1, fill);
-        graphics.fill(left, top + 1, right, bottom - 1, fill);
-        graphics.fill(left + 1, bottom - 1, right - 1, bottom, fill);
+        cutBox(graphics, left, top, right, bottom, ARGB.color(a, rgb));
         graphics.text(
                 font, bold(symbol), left + PAD, top + PAD, ARGB.color(a, textColor(rgb)), false);
         pose.popMatrix();
+    }
+
+    /** A box with its corners cut by a pixel, like the mod's other plates. */
+    public static void cutBox(
+            GuiGraphicsExtractor graphics, int left, int top, int right, int bottom, int color) {
+        graphics.fill(left + 1, top, right - 1, top + 1, color);
+        graphics.fill(left, top + 1, right, bottom - 1, color);
+        graphics.fill(left + 1, bottom - 1, right - 1, bottom, color);
+    }
+
+    /** The four sides, without corners, of a one-pixel ring {@code out} pixels around a box. */
+    private static void sides(
+            GuiGraphicsExtractor graphics,
+            int left,
+            int top,
+            int right,
+            int bottom,
+            int out,
+            int color) {
+        graphics.fill(left, top - out, right, top - out + 1, color);
+        graphics.fill(left, bottom + out - 1, right, bottom + out, color);
+        graphics.fill(left - out, top, left - out + 1, bottom, color);
+        graphics.fill(right + out - 1, top, right + out, bottom, color);
     }
 
     /** Dark or white text, whichever stands out more on this color. */
