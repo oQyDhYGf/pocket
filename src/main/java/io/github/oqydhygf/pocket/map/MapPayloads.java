@@ -25,6 +25,12 @@ public final class MapPayloads {
     public static final int MAX_CLIENTBOUND_BLOB = 512 * 1024;
     public static final int MAX_DIMENSIONS = 64;
 
+    /** Most regions one sync lists, nearest to the player first. */
+    public static final int MAX_SYNC_REGIONS = 65_536;
+
+    /** Most region headers one sync request asks for. */
+    public static final int MAX_SYNC_HEADER_REGIONS = 16;
+
     public static final byte DENY_NONE = 0;
     public static final byte DENY_DISABLED = 1;
     public static final byte DENY_OPS_ONLY = 2;
@@ -33,6 +39,9 @@ public final class MapPayloads {
     public static final byte CANCEL_SURFACE = 1;
 
     public static final byte CANCEL_VOXEL = 2;
+
+    /** Cancels a map sync: its queued surface batches and the regions or headers it awaits. */
+    public static final byte CANCEL_SYNC = 3;
 
     private MapPayloads() {}
 
@@ -319,6 +328,208 @@ public final class MapPayloads {
         }
     }
 
+    /**
+     * Starts a map sync: asks which regions the server has saved for a dimension. Sync requests
+     * share the surface request ID sequence, but are cancelled on their own ({@link #CANCEL_SYNC}).
+     */
+    public record SyncRegionsRequest(Identifier dimension, int requestId)
+            implements CustomPacketPayload {
+        public static final Type<SyncRegionsRequest> TYPE = new Type<>(channel("sync_regions_req"));
+        static final StreamCodec<FriendlyByteBuf, SyncRegionsRequest> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeVarInt(p.requestId);
+                        },
+                        buf ->
+                                new SyncRegionsRequest(
+                                        Identifier.STREAM_CODEC.decode(buf), buf.readVarInt()));
+
+        @Override
+        public Type<SyncRegionsRequest> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * The regions saved for a dimension, nearest to the player first; or, with {@code deny} other
+     * than {@link #DENY_NONE}, why the player may not sync (also sent to stop a sync in progress
+     * when the permission is lost, with no regions).
+     */
+    public record SyncRegions(Identifier dimension, int requestId, byte deny, long[] regions)
+            implements CustomPacketPayload {
+        public static final Type<SyncRegions> TYPE = new Type<>(channel("sync_regions"));
+        static final StreamCodec<FriendlyByteBuf, SyncRegions> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeVarInt(p.requestId);
+                            buf.writeByte(p.deny);
+                            int n = Math.min(p.regions.length, MAX_SYNC_REGIONS);
+                            buf.writeVarInt(n);
+                            writeDeltas(buf, p.regions, n);
+                        },
+                        buf -> {
+                            Identifier dim = Identifier.STREAM_CODEC.decode(buf);
+                            int reqId = buf.readVarInt();
+                            byte deny = buf.readByte();
+                            int n = Math.clamp(buf.readVarInt(), 0, MAX_SYNC_REGIONS);
+                            return new SyncRegions(dim, reqId, deny, readDeltas(buf, n));
+                        });
+
+        @Override
+        public Type<SyncRegions> type() {
+            return TYPE;
+        }
+    }
+
+    /** Asks for the chunk stamps in the headers of some of a dimension's regions. */
+    public record SyncHeadersRequest(Identifier dimension, int requestId, long[] regions)
+            implements CustomPacketPayload {
+        public static final Type<SyncHeadersRequest> TYPE = new Type<>(channel("sync_headers_req"));
+        static final StreamCodec<FriendlyByteBuf, SyncHeadersRequest> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeVarInt(p.requestId);
+                            int n = Math.min(p.regions.length, MAX_SYNC_HEADER_REGIONS);
+                            buf.writeVarInt(n);
+                            writeDeltas(buf, p.regions, n);
+                        },
+                        buf -> {
+                            Identifier dim = Identifier.STREAM_CODEC.decode(buf);
+                            int reqId = buf.readVarInt();
+                            int n = Math.clamp(buf.readVarInt(), 0, MAX_SYNC_HEADER_REGIONS);
+                            return new SyncHeadersRequest(dim, reqId, readDeltas(buf, n));
+                        });
+
+        @Override
+        public Type<SyncHeadersRequest> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * The chunk stamps of the asked regions: {@code stamps[i]} holds {@link MapRegions#CHUNKS}
+     * stamps for {@code regions[i]} in header order ({@link MapStorageAccess#STAMP_ABSENT} where
+     * nothing is saved, {@link MapStorageAccess#STAMP_PENDING} for an unsaved write), or is {@code
+     * null} when the region could not be read.
+     *
+     * <p>Wire format per region: its position, whether it was read, then two 1024-bit sets (saved,
+     * pending) and the stamp of each saved chunk.
+     */
+    public record SyncHeaders(Identifier dimension, int requestId, long[] regions, long[][] stamps)
+            implements CustomPacketPayload {
+        public static final Type<SyncHeaders> TYPE = new Type<>(channel("sync_headers"));
+        static final StreamCodec<FriendlyByteBuf, SyncHeaders> CODEC =
+                StreamCodec.of(
+                        (buf, p) -> {
+                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeVarInt(p.requestId);
+                            int n = Math.min(p.regions.length, MAX_SYNC_HEADER_REGIONS);
+                            buf.writeVarInt(n);
+                            for (int i = 0; i < n; i++) {
+                                buf.writeLong(p.regions[i]);
+                                long[] stamps = p.stamps[i];
+                                buf.writeBoolean(stamps != null);
+                                if (stamps == null) continue;
+                                BitSet saved = new BitSet(MapRegions.CHUNKS);
+                                BitSet pending = new BitSet(MapRegions.CHUNKS);
+                                for (int c = 0; c < MapRegions.CHUNKS; c++) {
+                                    if (stamps[c] == MapStorageAccess.STAMP_PENDING) {
+                                        pending.set(c);
+                                    } else if (stamps[c] != MapStorageAccess.STAMP_ABSENT) {
+                                        saved.set(c);
+                                    }
+                                }
+                                buf.writeFixedBitSet(saved, MapRegions.CHUNKS);
+                                buf.writeFixedBitSet(pending, MapRegions.CHUNKS);
+                                for (int c = saved.nextSetBit(0);
+                                        c >= 0;
+                                        c = saved.nextSetBit(c + 1)) {
+                                    buf.writeLong(stamps[c]);
+                                }
+                            }
+                        },
+                        buf -> {
+                            Identifier dim = Identifier.STREAM_CODEC.decode(buf);
+                            int reqId = buf.readVarInt();
+                            int n = Math.clamp(buf.readVarInt(), 0, MAX_SYNC_HEADER_REGIONS);
+                            long[] regions = new long[n];
+                            long[][] stamps = new long[n][];
+                            for (int i = 0; i < n; i++) {
+                                regions[i] = buf.readLong();
+                                if (!buf.readBoolean()) continue;
+                                BitSet saved = buf.readFixedBitSet(MapRegions.CHUNKS);
+                                BitSet pending = buf.readFixedBitSet(MapRegions.CHUNKS);
+                                long[] out = new long[MapRegions.CHUNKS];
+                                for (int c = pending.nextSetBit(0);
+                                        c >= 0;
+                                        c = pending.nextSetBit(c + 1)) {
+                                    out[c] = MapStorageAccess.STAMP_PENDING;
+                                }
+                                for (int c = saved.nextSetBit(0);
+                                        c >= 0;
+                                        c = saved.nextSetBit(c + 1)) {
+                                    long stamp = buf.readLong();
+                                    // A stamp that collides with a marker still means "saved".
+                                    out[c] =
+                                            stamp == MapStorageAccess.STAMP_ABSENT
+                                                    ? MapStorageAccess.STAMP_PENDING
+                                                    : stamp;
+                                }
+                                stamps[i] = out;
+                            }
+                            return new SyncHeaders(dim, reqId, regions, stamps);
+                        });
+
+        @Override
+        public Type<SyncHeaders> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * A {@link SurfaceRequest} made by a map sync: answered with a {@link SurfaceResponse} after
+     * the player's map view requests, and only while the player may sync.
+     */
+    public record SyncSurfaceRequest(SurfaceRequest request) implements CustomPacketPayload {
+        public static final Type<SyncSurfaceRequest> TYPE = new Type<>(channel("sync_surface_req"));
+        static final StreamCodec<FriendlyByteBuf, SyncSurfaceRequest> CODEC =
+                SurfaceRequest.CODEC.map(SyncSurfaceRequest::new, SyncSurfaceRequest::request);
+
+        @Override
+        public Type<SyncSurfaceRequest> type() {
+            return TYPE;
+        }
+    }
+
+    /** Writes {@code n} packed positions as zigzag deltas from the previous one. */
+    private static void writeDeltas(FriendlyByteBuf buf, long[] positions, int n) {
+        int prevX = 0;
+        int prevZ = 0;
+        for (int i = 0; i < n; i++) {
+            int x = ChunkPos.getX(positions[i]);
+            int z = ChunkPos.getZ(positions[i]);
+            buf.writeVarInt(zigzag(x - prevX));
+            buf.writeVarInt(zigzag(z - prevZ));
+            prevX = x;
+            prevZ = z;
+        }
+    }
+
+    private static long[] readDeltas(FriendlyByteBuf buf, int n) {
+        long[] positions = new long[n];
+        int x = 0;
+        int z = 0;
+        for (int i = 0; i < n; i++) {
+            x += unzigzag(buf.readVarInt());
+            z += unzigzag(buf.readVarInt());
+            positions[i] = ChunkPos.pack(x, z);
+        }
+        return positions;
+    }
+
     public static void register() {
         PayloadTypeRegistry.clientboundPlay().register(Capabilities.TYPE, Capabilities.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(SurfaceRequest.TYPE, SurfaceRequest.CODEC);
@@ -326,5 +537,13 @@ public final class MapPayloads {
         PayloadTypeRegistry.serverboundPlay().register(VoxelRequest.TYPE, VoxelRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(VoxelResponse.TYPE, VoxelResponse.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(CancelRequest.TYPE, CancelRequest.CODEC);
+        PayloadTypeRegistry.serverboundPlay()
+                .register(SyncRegionsRequest.TYPE, SyncRegionsRequest.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SyncRegions.TYPE, SyncRegions.CODEC);
+        PayloadTypeRegistry.serverboundPlay()
+                .register(SyncHeadersRequest.TYPE, SyncHeadersRequest.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(SyncHeaders.TYPE, SyncHeaders.CODEC);
+        PayloadTypeRegistry.serverboundPlay()
+                .register(SyncSurfaceRequest.TYPE, SyncSurfaceRequest.CODEC);
     }
 }

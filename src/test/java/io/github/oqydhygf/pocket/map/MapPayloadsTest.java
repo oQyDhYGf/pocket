@@ -62,4 +62,87 @@ final class MapPayloadsTest {
         assertTrue(decoded.unavailableBits().get(1));
         assertFalse(decoded.unavailableBits().get(0));
     }
+
+    @Test
+    void syncRegionsRoundTripCompactly() {
+        long[] regions = {ChunkPos.pack(0, 0), ChunkPos.pack(-1, 0), ChunkPos.pack(-1, -1)};
+        MapPayloads.SyncRegions sent =
+                new MapPayloads.SyncRegions(
+                        Identifier.parse("minecraft:the_nether"),
+                        9,
+                        MapPayloads.DENY_NONE,
+                        regions);
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayloads.SyncRegions.CODEC.encode(buf, sent);
+        int bytes = buf.readableBytes();
+        MapPayloads.SyncRegions decoded = MapPayloads.SyncRegions.CODEC.decode(buf);
+
+        assertEquals(9, decoded.requestId());
+        assertEquals(MapPayloads.DENY_NONE, decoded.deny());
+        assertArrayEquals(regions, decoded.regions());
+        // Neighbouring regions take two bytes each, not eight.
+        assertTrue(bytes < 40, "Region list not compact: " + bytes + " bytes");
+    }
+
+    @Test
+    void syncHeadersKeepSavedPendingAndUnreadableRegionsApart() {
+        long[] saved = new long[MapRegions.CHUNKS];
+        saved[0] = MapStorageAccess.diskStamp((2 << 8) | 1, 1_700_000_000);
+        saved[33] = MapStorageAccess.STAMP_PENDING;
+        saved[1023] = MapStorageAccess.diskStamp((9 << 8) | 3, 1_700_000_500);
+        long[] regions = {ChunkPos.pack(3, -4), ChunkPos.pack(4, -4)};
+        MapPayloads.SyncHeaders sent =
+                new MapPayloads.SyncHeaders(
+                        Identifier.parse("minecraft:overworld"),
+                        11,
+                        regions,
+                        new long[][] {saved, null});
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayloads.SyncHeaders.CODEC.encode(buf, sent);
+        MapPayloads.SyncHeaders decoded = MapPayloads.SyncHeaders.CODEC.decode(buf);
+
+        assertEquals(11, decoded.requestId());
+        assertArrayEquals(regions, decoded.regions());
+        assertArrayEquals(saved, decoded.stamps()[0]);
+        assertNull(decoded.stamps()[1], "An unreadable region stays unreadable");
+    }
+
+    @Test
+    void syncHeaderRequestsAreCapped() {
+        long[] regions = new long[MapPayloads.MAX_SYNC_HEADER_REGIONS + 5];
+        for (int i = 0; i < regions.length; i++) regions[i] = ChunkPos.pack(i, -i);
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayloads.SyncHeadersRequest.CODEC.encode(
+                buf,
+                new MapPayloads.SyncHeadersRequest(
+                        Identifier.parse("minecraft:overworld"), 3, regions));
+        MapPayloads.SyncHeadersRequest decoded = MapPayloads.SyncHeadersRequest.CODEC.decode(buf);
+        assertEquals(MapPayloads.MAX_SYNC_HEADER_REGIONS, decoded.regions().length);
+        assertEquals(ChunkPos.pack(15, -15), decoded.regions()[15]);
+    }
+
+    @Test
+    void syncSurfaceRequestsCarryASurfaceRequest() {
+        MapPayloads.SurfaceRequest request =
+                new MapPayloads.SurfaceRequest(
+                        Identifier.parse("minecraft:overworld"),
+                        5,
+                        new long[] {ChunkPos.pack(1, 2)},
+                        new long[] {77L},
+                        new long[] {(1L << 62) | 4L},
+                        false);
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        MapPayloads.SyncSurfaceRequest.CODEC.encode(
+                buf, new MapPayloads.SyncSurfaceRequest(request));
+        MapPayloads.SurfaceRequest decoded =
+                MapPayloads.SyncSurfaceRequest.CODEC.decode(buf).request();
+        assertEquals(5, decoded.requestId());
+        assertArrayEquals(request.chunks(), decoded.chunks());
+        assertArrayEquals(request.hashes(), decoded.hashes());
+        assertArrayEquals(request.stamps(), decoded.stamps());
+        assertNotEquals(
+                MapPayloads.SurfaceRequest.TYPE.id(),
+                MapPayloads.SyncSurfaceRequest.TYPE.id(),
+                "The server tells sync requests apart by their channel");
+    }
 }

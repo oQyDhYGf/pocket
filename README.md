@@ -66,14 +66,15 @@ Pocket works client-side on vanilla servers using client estimates and local 2D 
 - Server-streamed unseen and updated map chunks, and the **3D map view**.
 - Mob drop chances in the entity encyclopedia, read from the server's loot tables (including data-pack changes).
 
-On first start, the server creates `config/pocket/server.json`, and edits apply live. If the file cannot be read when the server starts, the map features stay off until it is fixed; a broken edit while the server runs keeps the settings in use. Both map features are limited to operators by default (the host of a singleplayer or LAN world counts as one):
+On first start, the server creates `config/pocket/server.json`, and edits apply live. If the file cannot be read when the server starts, the map features stay off until it is fixed; a broken edit while the server runs keeps the settings in use. The map features are limited to operators by default (the host of a singleplayer or LAN world counts as one):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `allowMapFill` / `mapFillOperatorsOnly` | `true` / `true` | Send map chunks a player has not explored, and updates of explored ones. Reveals unexplored terrain. |
+| `allowMapSync` / `mapSyncOperatorsOnly` | `true` / `true` | Let players who may fill the map sync a whole dimension at once. Reveals how far the world was explored and, from save times, roughly where players were recently. |
 | `allow3DView` / `view3DOperatorsOnly` | `true` / `true` | Stream blocks for the 3D view, underground included (works like x-ray). |
 | `max3DAreaChunks` | `256` | Largest area, in chunks, the 3D view may show at once (1–1024). |
-| `mapFillChunksPerSecond` | `64` | Per-player rate for map chunks; checking an unchanged chunk costs ⅛ (1–2048). |
+| `mapFillChunksPerSecond` | `64` | Per-player rate for map chunks, shared with map sync (which only gets what the map view leaves); checking an unchanged chunk costs ⅛, reading a region's header for a sync costs 1 (1–2048). |
 | `view3DChunksPerSecond` | `16` | Per-player rate for 3D chunks (1–512). |
 
 ## Development

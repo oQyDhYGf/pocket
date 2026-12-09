@@ -19,15 +19,19 @@ final class MapServerConfigTest {
     void configRoundTripsAndClampsBounds() {
         Path file = tempDir.resolve("pocket-server.json");
         MapServerConfig cfg = MapServerConfig.load(file, msg -> fail(msg));
-        // Both features default to operators only; the singleplayer host counts as one.
+        // Every feature defaults to operators only; the singleplayer host counts as one.
         assertTrue(cfg.allowMapFill);
+        assertTrue(cfg.allowMapSync);
         assertTrue(cfg.allow3DView);
         assertTrue(cfg.mapFillOperatorsOnly);
+        assertTrue(cfg.mapSyncOperatorsOnly);
         assertTrue(cfg.view3DOperatorsOnly);
         assertEquals(256, cfg.max3DAreaChunks);
 
         cfg.allow3DView = false;
         cfg.mapFillOperatorsOnly = false;
+        cfg.allowMapSync = false;
+        cfg.mapSyncOperatorsOnly = false;
         cfg.max3DAreaChunks = 999_999; // clamped to 1024
         cfg.mapFillChunksPerSecond = 0; // clamped to 1
         cfg.save(file, msg -> fail(msg));
@@ -35,6 +39,8 @@ final class MapServerConfigTest {
         MapServerConfig reloaded = MapServerConfig.load(file, msg -> fail(msg));
         assertFalse(reloaded.allow3DView);
         assertFalse(reloaded.mapFillOperatorsOnly);
+        assertFalse(reloaded.allowMapSync);
+        assertFalse(reloaded.mapSyncOperatorsOnly);
         assertEquals(1024, reloaded.max3DAreaChunks);
         assertEquals(1, reloaded.mapFillChunksPerSecond);
     }
@@ -52,6 +58,7 @@ final class MapServerConfigTest {
 
         MapServerConfig cfg = new MapServerConfig.Watcher(file, warnings::add).loadInitial();
         assertFalse(cfg.allowMapFill);
+        assertFalse(cfg.allowMapSync);
         assertFalse(cfg.allow3DView);
         assertEquals(2, warnings.size());
         assertTrue(warnings.get(1).contains("disabled"), warnings.get(1));

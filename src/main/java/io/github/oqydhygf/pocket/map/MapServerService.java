@@ -120,6 +120,12 @@ public final class MapServerService {
 
     private static final long VOXEL_WINDOW_NANOS = 2_000_000_000L;
 
+    /** Least time between two of a player's region listings, which each read a whole folder. */
+    private static final long SYNC_LISTING_INTERVAL_NANOS = 5_000_000_000L;
+
+    /** Surface tokens one region header read costs. */
+    private static final double SYNC_HEADER_COST = 1.0;
+
     private static volatile MapServerConfig config = new MapServerConfig();
     private static volatile MinecraftServer activeServer;
     private static volatile MapServerConfig.Watcher configWatcher;
@@ -190,11 +196,21 @@ public final class MapServerService {
     private static final class PlayerState {
         final ServerGamePacketListenerImpl conn;
         final ArrayDeque<SurfaceBatch> surfaces = new ArrayDeque<>();
+        // A map sync's batches, served only while the map view has none waiting.
+        final ArrayDeque<SurfaceBatch> syncSurfaces = new ArrayDeque<>();
         final ArrayDeque<VoxelBatch> voxels = new ArrayDeque<>();
         // Per-dimension rolling window of recently accepted 3D chunks for cross-request area cap.
         final Map<Identifier, LinkedHashMap<Long, Long>> recentVoxels = new HashMap<>();
         volatile int minKeepSurfaceId;
         volatile int minKeepVoxelId;
+        volatile int minKeepSyncId;
+        // A sync's latest region listing and header requests, waiting for their turn.
+        MapPayloads.SyncRegionsRequest pendingListing;
+        MapPayloads.SyncHeadersRequest pendingHeaders;
+        long lastListingNanos;
+        boolean listedBefore;
+        final AtomicBoolean listingRunning = new AtomicBoolean();
+        final AtomicBoolean headersRunning = new AtomicBoolean();
         int capsSignature = -1;
         final MapTokenBucket surfaceTokens;
         final MapTokenBucket voxelTokens;
@@ -207,7 +223,11 @@ public final class MapServerService {
         }
 
         boolean hasWork() {
-            return !surfaces.isEmpty() || !voxels.isEmpty();
+            return !surfaces.isEmpty()
+                    || !voxels.isEmpty()
+                    || !syncSurfaces.isEmpty()
+                    || pendingListing != null
+                    || pendingHeaders != null;
         }
 
         void refill(long now, MapServerConfig cfg) {
@@ -252,11 +272,15 @@ public final class MapServerService {
         abstract void assemble();
     }
 
-    /** Surface chunks, each unseen ({@code hash == 0}) or known by its hash and stamp. */
+    /**
+     * Surface chunks, each unseen ({@code hash == 0}) or known by its hash and stamp; {@code sync}
+     * for a map sync's, which has its own cancel watermark.
+     */
     private static final class SurfaceBatch extends Batch<SurfaceResult> {
         final long[] hashes;
         final long[] stamps;
         final boolean underRoof;
+        final boolean sync;
 
         SurfaceBatch(
                 PlayerState owner,
@@ -265,21 +289,27 @@ public final class MapServerService {
                 long[] chunks,
                 long[] hashes,
                 long[] stamps,
-                boolean underRoof) {
+                boolean underRoof,
+                boolean sync) {
             super(owner, dimension, requestId, chunks, new SurfaceResult[chunks.length]);
             this.hashes = hashes;
             this.stamps = stamps;
             this.underRoof = underRoof;
+            this.sync = sync;
         }
 
         @Override
         boolean cancelled() {
-            return requestId < owner.minKeepSurfaceId;
+            return requestId < (sync ? owner.minKeepSyncId : owner.minKeepSurfaceId);
         }
 
         @Override
         void cancel() {
-            owner.minKeepSurfaceId = Math.max(owner.minKeepSurfaceId, requestId + 1);
+            if (sync) {
+                owner.minKeepSyncId = Math.max(owner.minKeepSyncId, requestId + 1);
+            } else {
+                owner.minKeepSurfaceId = Math.max(owner.minKeepSurfaceId, requestId + 1);
+            }
         }
 
         @Override
@@ -411,7 +441,17 @@ public final class MapServerService {
 
         ServerPlayNetworking.registerGlobalReceiver(
                 MapPayloads.SurfaceRequest.TYPE,
-                (payload, context) -> handleSurfaceRequest(context.player(), payload));
+                (payload, context) -> handleSurfaceRequest(context.player(), payload, false));
+        ServerPlayNetworking.registerGlobalReceiver(
+                MapPayloads.SyncSurfaceRequest.TYPE,
+                (payload, context) ->
+                        handleSurfaceRequest(context.player(), payload.request(), true));
+        ServerPlayNetworking.registerGlobalReceiver(
+                MapPayloads.SyncRegionsRequest.TYPE,
+                (payload, context) -> handleSyncRegionsRequest(context.player(), payload));
+        ServerPlayNetworking.registerGlobalReceiver(
+                MapPayloads.SyncHeadersRequest.TYPE,
+                (payload, context) -> handleSyncHeadersRequest(context.player(), payload));
         ServerPlayNetworking.registerGlobalReceiver(
                 MapPayloads.VoxelRequest.TYPE,
                 (payload, context) -> handleVoxelRequest(context.player(), payload));
@@ -521,6 +561,32 @@ public final class MapServerService {
                 && (!cfg.mapFillOperatorsOnly || Operators.isOperator(player));
     }
 
+    /** Syncing reveals everything filling can, all at once, so it needs both permissions. */
+    private static boolean canSync(ServerPlayer player) {
+        MapServerConfig cfg = config;
+        return canFill(player)
+                && cfg.allowMapSync
+                && (!cfg.mapSyncOperatorsOnly || Operators.isOperator(player));
+    }
+
+    private static byte syncDenial(ServerPlayer player) {
+        if (canSync(player)) return MapPayloads.DENY_NONE;
+        MapServerConfig cfg = config;
+        return !cfg.allowMapFill || !cfg.allowMapSync
+                ? MapPayloads.DENY_DISABLED
+                : MapPayloads.DENY_OPS_ONLY;
+    }
+
+    /** Tells a client its map sync is not allowed, so it stops instead of waiting. */
+    private static void denySync(ServerPlayer player, Identifier dimension, int requestId) {
+        if (player == null || !ServerPlayNetworking.canSend(player, MapPayloads.SyncRegions.TYPE)) {
+            return;
+        }
+        ServerPlayNetworking.send(
+                player,
+                new MapPayloads.SyncRegions(dimension, requestId, syncDenial(player), new long[0]));
+    }
+
     private static boolean can3D(ServerPlayer player) {
         MapServerConfig cfg = config;
         return player != null
@@ -575,6 +641,15 @@ public final class MapServerService {
         } else if (payload.kind() == MapPayloads.CANCEL_VOXEL) {
             state.minKeepVoxelId = Math.max(state.minKeepVoxelId, keep);
             state.voxels.removeIf(Batch::cancelled);
+        } else if (payload.kind() == MapPayloads.CANCEL_SYNC) {
+            state.minKeepSyncId = Math.max(state.minKeepSyncId, keep);
+            state.syncSurfaces.removeIf(Batch::cancelled);
+            if (state.pendingListing != null && state.pendingListing.requestId() < keep) {
+                state.pendingListing = null;
+            }
+            if (state.pendingHeaders != null && state.pendingHeaders.requestId() < keep) {
+                state.pendingHeaders = null;
+            }
         }
     }
 
@@ -591,11 +666,16 @@ public final class MapServerService {
     }
 
     private static void handleSurfaceRequest(
-            ServerPlayer player, MapPayloads.SurfaceRequest payload) {
+            ServerPlayer player, MapPayloads.SurfaceRequest payload, boolean sync) {
         if (!canFill(player)
                 || !ServerPlayNetworking.canSend(player, MapPayloads.SurfaceResponse.TYPE)) return;
+        if (sync && !canSync(player)) {
+            denySync(player, payload.dimension(), payload.requestId());
+            return;
+        }
         PlayerState state = playerState(player);
-        if (payload.requestId() < state.minKeepSurfaceId) return;
+        int minKeep = sync ? state.minKeepSyncId : state.minKeepSurfaceId;
+        if (payload.requestId() < minKeep) return;
         // Deduplicate chunk positions so a single request cannot trigger repeated storage reads.
         int[] unique = firstOccurrences(payload.chunks(), payload.chunks().length);
         if (unique.length == 0) return;
@@ -608,7 +688,7 @@ public final class MapServerService {
             stamps[i] = payload.stamps()[unique[i]];
         }
         enqueue(
-                state.surfaces,
+                sync ? state.syncSurfaces : state.surfaces,
                 new SurfaceBatch(
                         state,
                         payload.dimension(),
@@ -616,7 +696,179 @@ public final class MapServerService {
                         chunks,
                         hashes,
                         stamps,
-                        payload.underRoof()));
+                        payload.underRoof(),
+                        sync));
+    }
+
+    private static void handleSyncRegionsRequest(
+            ServerPlayer player, MapPayloads.SyncRegionsRequest payload) {
+        if (!ServerPlayNetworking.canSend(player, MapPayloads.SyncRegions.TYPE)) return;
+        if (!canSync(player)) {
+            denySync(player, payload.dimension(), payload.requestId());
+            return;
+        }
+        PlayerState state = playerState(player);
+        if (payload.requestId() < state.minKeepSyncId) return;
+        state.pendingListing = payload;
+    }
+
+    private static void handleSyncHeadersRequest(
+            ServerPlayer player, MapPayloads.SyncHeadersRequest payload) {
+        if (!ServerPlayNetworking.canSend(player, MapPayloads.SyncHeaders.TYPE)) return;
+        if (!canSync(player)) {
+            denySync(player, payload.dimension(), payload.requestId());
+            return;
+        }
+        PlayerState state = playerState(player);
+        if (payload.requestId() < state.minKeepSyncId) return;
+        long[] regions = payload.regions();
+        int[] unique = firstOccurrences(regions, MapPayloads.MAX_SYNC_HEADER_REGIONS);
+        long[] deduped = new long[unique.length];
+        for (int i = 0; i < unique.length; i++) deduped[i] = regions[unique[i]];
+        // A client awaits one answer at a time; a newer request replaces one not started yet.
+        state.pendingHeaders =
+                new MapPayloads.SyncHeadersRequest(
+                        payload.dimension(), payload.requestId(), deduped);
+    }
+
+    /**
+     * Starts a player's waiting region listing (at most one at a time, and one per {@value
+     * #SYNC_LISTING_INTERVAL_NANOS} ns) and header read (one at a time, paid with surface tokens),
+     * both off the server thread.
+     */
+    private static void startSyncWork(MinecraftServer server, PlayerState ps, long now) {
+        ServerPlayer player = ps.conn.player;
+        if (ps.pendingListing == null && ps.pendingHeaders == null) return;
+        if (player == null || !canSync(player)) {
+            MapPayloads.SyncRegionsRequest listing = ps.pendingListing;
+            MapPayloads.SyncHeadersRequest headers = ps.pendingHeaders;
+            ps.pendingListing = null;
+            ps.pendingHeaders = null;
+            if (listing != null) denySync(player, listing.dimension(), listing.requestId());
+            else denySync(player, headers.dimension(), headers.requestId());
+            return;
+        }
+        ExecutorService pool = workers;
+        if (pool == null) return;
+
+        MapPayloads.SyncRegionsRequest listing = ps.pendingListing;
+        if (listing != null
+                && !ps.listingRunning.get()
+                && (!ps.listedBefore || now - ps.lastListingNanos >= SYNC_LISTING_INTERVAL_NANOS)) {
+            ps.pendingListing = null;
+            ServerLevel level = findLevel(server, listing.dimension());
+            if (level == null) {
+                // Nothing is saved for a dimension the server does not have.
+                readyPackets.add(
+                        new ReadyPacket(
+                                ps.conn,
+                                new MapPayloads.SyncRegions(
+                                        listing.dimension(),
+                                        listing.requestId(),
+                                        MapPayloads.DENY_NONE,
+                                        new long[0])));
+            } else {
+                ps.listedBefore = true;
+                ps.lastListingNanos = now;
+                ps.listingRunning.set(true);
+                Path folder = regionStorage(level).pocket$regionFolder();
+                // Nearest to the player first, when they are in that dimension.
+                boolean here = player.level() == level;
+                int centerX = here ? player.chunkPosition().getRegionX() : 0;
+                int centerZ = here ? player.chunkPosition().getRegionZ() : 0;
+                try {
+                    pool.execute(
+                            () -> {
+                                try {
+                                    long[] regions =
+                                            MapRegions.list(
+                                                    folder,
+                                                    centerX,
+                                                    centerZ,
+                                                    MapPayloads.MAX_SYNC_REGIONS);
+                                    readyPackets.add(
+                                            new ReadyPacket(
+                                                    ps.conn,
+                                                    new MapPayloads.SyncRegions(
+                                                            listing.dimension(),
+                                                            listing.requestId(),
+                                                            MapPayloads.DENY_NONE,
+                                                            regions)));
+                                } catch (IOException | RuntimeException exception) {
+                                    Pocket.LOGGER.warn(
+                                            "Could not list the regions of {}: {}",
+                                            listing.dimension(),
+                                            exception.toString());
+                                } finally {
+                                    ps.listingRunning.set(false);
+                                }
+                            });
+                } catch (RejectedExecutionException exception) {
+                    ps.listingRunning.set(false);
+                }
+            }
+        }
+
+        MapPayloads.SyncHeadersRequest headers = ps.pendingHeaders;
+        if (headers != null && !ps.headersRunning.get()) {
+            // Never more than the bucket holds, or a low configured rate would stall it forever.
+            double cost =
+                    Math.min(
+                            SYNC_HEADER_COST * Math.max(1, headers.regions().length),
+                            config.mapFillChunksPerSecond * MapTokenBucket.BURST_SECONDS);
+            if (!ps.surfaceTokens.has(cost)) return;
+            ps.pendingHeaders = null;
+            ServerLevel level = findLevel(server, headers.dimension());
+            if (level == null || headers.regions().length == 0) {
+                readyPackets.add(
+                        new ReadyPacket(
+                                ps.conn,
+                                new MapPayloads.SyncHeaders(
+                                        headers.dimension(),
+                                        headers.requestId(),
+                                        headers.regions(),
+                                        new long[headers.regions().length][])));
+                return;
+            }
+            ps.surfaceTokens.take(cost);
+            ps.headersRunning.set(true);
+            try {
+                regionStorage(level)
+                        .pocket$readRegionStampsBackground(headers.regions())
+                        .whenComplete(
+                                (stamps, error) -> {
+                                    ps.headersRunning.set(false);
+                                    if (error != null) {
+                                        Pocket.LOGGER.debug(
+                                                "Could not read region headers of {}: {}",
+                                                headers.dimension(),
+                                                error.toString());
+                                    }
+                                    readyPackets.add(
+                                            new ReadyPacket(
+                                                    ps.conn,
+                                                    new MapPayloads.SyncHeaders(
+                                                            headers.dimension(),
+                                                            headers.requestId(),
+                                                            headers.regions(),
+                                                            stamps != null
+                                                                    ? stamps
+                                                                    : new long
+                                                                            [headers.regions()
+                                                                                    .length]
+                                                                            [])));
+                                });
+            } catch (RuntimeException exception) {
+                ps.headersRunning.set(false);
+            }
+        }
+    }
+
+    private static MapStorageAccess regionStorage(ServerLevel level) {
+        IOWorker worker =
+                ((SimpleRegionStorageAccessor) (Object) level.getChunkSource().chunkMap)
+                        .pocket$worker();
+        return (MapStorageAccess) (Object) worker;
     }
 
     private static void handleVoxelRequest(ServerPlayer player, MapPayloads.VoxelRequest payload) {
@@ -816,7 +1068,9 @@ public final class MapServerService {
         long now = System.nanoTime();
         long deadline = now + TICK_BUDGET_NANOS;
         for (PlayerState ps : players.values()) {
-            if (ps.hasWork()) ps.refill(now, cfg);
+            if (!ps.hasWork()) continue;
+            ps.refill(now, cfg);
+            startSyncWork(server, ps, now);
         }
 
         // Round-robin across players within the shared per-tick time budget.
@@ -871,6 +1125,10 @@ public final class MapServerService {
      */
     private static boolean mayReceive(ServerPlayer player, CustomPacketPayload payload) {
         if (payload instanceof MapPayloads.SurfaceResponse) return canFill(player);
+        if (payload instanceof MapPayloads.SyncHeaders) return canSync(player);
+        if (payload instanceof MapPayloads.SyncRegions regions) {
+            return regions.deny() != MapPayloads.DENY_NONE || canSync(player);
+        }
         if (payload instanceof MapPayloads.VoxelResponse) return can3D(player);
         return true;
     }
@@ -1172,25 +1430,39 @@ public final class MapServerService {
      * ({@link SurfaceBatch#count}), so unchanged checks are cheap and surfaces all cost the same.
      */
     private static boolean processOneSurfaceChunk(MinecraftServer server, PlayerState ps) {
-        SurfaceBatch peek = ps.surfaces.peekFirst();
-        boolean fastHit =
-                peek != null && peek.cursor < peek.chunks.length && hasLiveSurfaceHit(server, peek);
-        SurfaceBatch req =
-                claimSlot(
-                        ps.surfaces,
-                        canFill(ps.conn.player),
-                        ps.surfaceTokens,
-                        MapTokenBucket.CHECK_COST,
-                        fastHit);
+        ServerPlayer player = ps.conn.player;
+        ArrayDeque<SurfaceBatch> queue = ps.surfaces;
+        SurfaceBatch req = claimSurfaceSlot(server, ps, queue, canFill(player));
+        // A sync only gets what the map view leaves.
+        if (req == null && ps.surfaces.isEmpty() && !ps.syncSurfaces.isEmpty()) {
+            queue = ps.syncSurfaces;
+            boolean allowed = canSync(player);
+            if (!allowed) {
+                SurfaceBatch first = queue.peekFirst();
+                denySync(player, first.dimension, first.requestId);
+            }
+            req = claimSurfaceSlot(server, ps, queue, allowed);
+        }
         if (req == null) return false;
         int idx = req.cursor - 1;
         ServerLevel level = findLevel(server, req.dimension);
         if (level == null) {
-            failUnknownDimension(ps.surfaces, req, idx);
+            failUnknownDimension(queue, req, idx);
         } else {
             serveSurface(level, req, idx);
         }
         return true;
+    }
+
+    private static SurfaceBatch claimSurfaceSlot(
+            MinecraftServer server,
+            PlayerState ps,
+            ArrayDeque<SurfaceBatch> queue,
+            boolean allowed) {
+        SurfaceBatch peek = queue.peekFirst();
+        boolean fastHit =
+                peek != null && peek.cursor < peek.chunks.length && hasLiveSurfaceHit(server, peek);
+        return claimSlot(queue, allowed, ps.surfaceTokens, MapTokenBucket.CHECK_COST, fastHit);
     }
 
     /** Whether the batch's next chunk is in memory and answerable without new work. */

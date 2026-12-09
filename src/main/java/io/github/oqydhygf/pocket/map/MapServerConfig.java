@@ -27,10 +27,14 @@ import java.util.function.Consumer;
  * <ul>
  *   <li>{@code allowMapFill}: sends map chunks a player has not explored, and updates of explored
  *       ones. It reveals unexplored terrain.
+ *   <li>{@code allowMapSync}: lets a player who may fill the map download every saved chunk of a
+ *       dimension at once, and so learn where the world was explored and, from the save times,
+ *       roughly where players were recently.
  *   <li>{@code allow3DView}: streams underground blocks as simplified voxels and works like x-ray.
  * </ul>
  *
- * Both are limited to operators by default; the host of a singleplayer or LAN world counts as one.
+ * All three are limited to operators by default; the host of a singleplayer or LAN world counts as
+ * one.
  *
  * <p>A file that cannot be parsed, or holds a value of the wrong type, never falls back to the
  * defaults: at startup every map feature is disabled, and on a live reload the current settings are
@@ -42,6 +46,8 @@ public final class MapServerConfig implements Cloneable {
             Set.of(
                     "allowMapFill",
                     "mapFillOperatorsOnly",
+                    "allowMapSync",
+                    "mapSyncOperatorsOnly",
                     "allow3DView",
                     "view3DOperatorsOnly",
                     "max3DAreaChunks",
@@ -50,6 +56,8 @@ public final class MapServerConfig implements Cloneable {
 
     public boolean allowMapFill = true;
     public boolean mapFillOperatorsOnly = true;
+    public boolean allowMapSync = true;
+    public boolean mapSyncOperatorsOnly = true;
     public boolean allow3DView = true;
     public boolean view3DOperatorsOnly = true;
 
@@ -80,6 +88,7 @@ public final class MapServerConfig implements Cloneable {
     public static MapServerConfig disabled() {
         MapServerConfig cfg = new MapServerConfig();
         cfg.allowMapFill = false;
+        cfg.allowMapSync = false;
         cfg.allow3DView = false;
         return cfg;
     }
@@ -102,6 +111,8 @@ public final class MapServerConfig implements Cloneable {
             MapServerConfig cfg = new MapServerConfig();
             cfg.allowMapFill = bool(obj, "allowMapFill", cfg.allowMapFill);
             cfg.mapFillOperatorsOnly = bool(obj, "mapFillOperatorsOnly", cfg.mapFillOperatorsOnly);
+            cfg.allowMapSync = bool(obj, "allowMapSync", cfg.allowMapSync);
+            cfg.mapSyncOperatorsOnly = bool(obj, "mapSyncOperatorsOnly", cfg.mapSyncOperatorsOnly);
             cfg.allow3DView = bool(obj, "allow3DView", cfg.allow3DView);
             cfg.view3DOperatorsOnly = bool(obj, "view3DOperatorsOnly", cfg.view3DOperatorsOnly);
             cfg.max3DAreaChunks = integer(obj, "max3DAreaChunks", cfg.max3DAreaChunks);
