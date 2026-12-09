@@ -40,6 +40,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.GrowingPlantBlock;
 import net.minecraft.world.level.block.HalfTransparentBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.NetherWartBlock;
@@ -467,10 +468,16 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     private static final float TILT = 0.4f;
 
     /**
-     * All faces of a state's model seen from above and a little to the south, squeezed into its
-     * block (its bottom to the south, its top to the north), farthest first. For plants made of
-     * upright planes that show no faces from straight above (kelp, seagrass), so the 2D close-up
-     * can still draw their leaves.
+     * Like {@link #TILT}, for plants growing out of more of themselves (kelp): from nearer straight
+     * above, since leaning, their top would look like a piece floating with nothing under it.
+     */
+    private static final float STACKED_TILT = 0.2f;
+
+    /**
+     * All faces of a state's model seen from above and a little to the south (kelp from nearly
+     * straight above), squeezed into its block (its bottom to the south, its top to the north),
+     * farthest first. For plants made of upright planes that show no faces from straight above
+     * (kelp, seagrass), so the 2D close-up can still draw their leaves.
      */
     public TopFace[] tiltedFaces(int stateId) {
         if (stateId <= 0 || stateId >= stateCount || topColor[stateId] == 0) return NO_FACES;
@@ -494,9 +501,10 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             blockFailed(state, "2D model", error);
             return NO_FACES;
         }
+        float tilt = state.getBlock() instanceof GrowingPlantBlock ? STACKED_TILT : TILT;
         // Toward the viewer: points along this line land on the same spot.
-        float vy = 1.0f - TILT;
-        float vz = TILT;
+        float vy = 1.0f - tilt;
+        float vz = tilt;
         List<TopFace> faces = new ArrayList<>();
         for (BlockStateModelPart part : parts) {
             for (int d = 0; d <= DIRECTIONS.length; d++) {
@@ -517,7 +525,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
                         Vector3fc p = quad.position(v);
                         long uv = quad.packedUV(v);
                         corners[v * 4] = p.x();
-                        corners[v * 4 + 1] = (1.0f - TILT) * p.z() + TILT * (1.0f - p.y());
+                        corners[v * 4 + 1] = (1.0f - tilt) * p.z() + tilt * (1.0f - p.y());
                         corners[v * 4 + 2] = UVPair.unpackU(uv);
                         corners[v * 4 + 3] = UVPair.unpackV(uv);
                         nearness += p.y() * vy + p.z() * vz;
