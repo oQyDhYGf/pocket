@@ -1,0 +1,641 @@
+package io.github.oqydhygf.pocket.client.map;
+
+import io.github.oqydhygf.pocket.map.MapPayloads;
+import io.github.oqydhygf.pocket.map.MapRegions;
+import io.github.oqydhygf.pocket.map.MapStorageAccess;
+import io.github.oqydhygf.pocket.map.MapTile;
+import io.github.oqydhygf.pocket.map.MapTileStore;
+import io.github.oqydhygf.pocket.map.SurfaceData;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.ChunkPos;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Brings one map (a dimension, or its caverns) up to date with every chunk the server has saved, in
+ * the background, whether the map screen is open or not.
+ *
+ * <p>It lists the dimension's regions, reads their headers a few regions at a time, and compares
+ * each saved chunk's stamp with the one the map keeps: a chunk the map lacks is asked for, one
+ * whose stamp differs is checked by its hash, and one whose stamp matches costs nothing. Running it
+ * again therefore skips what an earlier sync (or the map view) already brought up to date, so a
+ * stopped sync resumes for free. Chunks the client has loaded are recorded live and skipped.
+ *
+ * <p>Regions are worked through one at a time, nearest to the player first, which keeps the
+ * server's reads within one region file. A map tile covers exactly one region, so a region's header
+ * is compared with one tile. Client thread only.
+ */
+public final class MapSync {
+    public enum Phase {
+        IDLE,
+        LISTING,
+        SYNCING,
+        DONE,
+        CANCELLED,
+        FAILED
+    }
+
+    public enum Failure {
+        NONE,
+        /** The server does not allow map sync. */
+        DISABLED,
+        /** The server allows map sync for operators only. */
+        OPERATORS_ONLY,
+        /** The server stopped answering. */
+        NO_ANSWER
+    }
+
+    /** What a sync needs from the map service. */
+    interface Host {
+        @Nullable MapTileStore store();
+
+        int nextRequestId();
+
+        void send(CustomPacketPayload payload);
+
+        /** Chunks the client has loaded are recorded live, so a sync never asks about them. */
+        boolean loadedByClient(String key, int chunkX, int chunkZ);
+
+        /** The sync ended by itself: done, or failed. */
+        void finished(MapSync sync);
+    }
+
+    /** A surface request the sync awaits. */
+    record Sent(
+            Region region,
+            String key,
+            long[] chunks,
+            long[] hashes,
+            long[] stamps,
+            boolean unseen,
+            long sentNanos) {}
+
+    /** What a region's header asks of the map. */
+    record Plan(long[] unseen, long[] checks, long[] hashes, long[] stamps, int upToDate) {}
+
+    /** A chunk filter by position. */
+    interface ChunkFilter {
+        boolean test(int chunkX, int chunkZ);
+    }
+
+    static final int UNSEEN_BATCH = 32;
+    static final int CHECK_BATCH = MapPayloads.MAX_SURFACE_CHUNKS;
+    static final int MAX_IN_FLIGHT = 2;
+    static final int MAX_ATTEMPTS = 4;
+    static final long ANSWER_TIMEOUT_NANOS = 30_000_000_000L;
+    static final long RETRY_DELAY_NANOS = 3_000_000_000L;
+    private static final int MAX_HEADER_ATTEMPTS = 3;
+
+    /** Regions read ahead of the work, so the next one is ready when one ends. */
+    private static final int MAX_OPEN_REGIONS = 32;
+
+    /** Fewer chunks than this waiting to be asked about lets the next headers be read. */
+    private static final int LOOKAHEAD_CHUNKS = 2 * MapRegions.CHUNKS;
+
+    private static final long ETA_MIN_NANOS = 10_000_000_000L;
+
+    private final Host host;
+
+    private Phase phase = Phase.IDLE;
+    private Failure failure = Failure.NONE;
+    private String key;
+    private Identifier dimension;
+    private boolean underRoof;
+    private int firstRequestId;
+    private int listingId;
+    private long listingSentNanos;
+    private long syncStartNanos;
+
+    private long[] regions = new long[0];
+    private int nextRegion;
+    private int headersId = -1;
+    private long[] headersRegions;
+    private long headersSentNanos;
+    private int headerAttempts;
+
+    private final ArrayDeque<Region> waiting = new ArrayDeque<>();
+    private final List<Region> working = new ArrayList<>();
+    private final Map<Integer, Sent> inFlight = new HashMap<>();
+
+    private int regionsDone;
+    private int failedRegions;
+    private long newChunks;
+    private long updatedChunks;
+    private long unchangedChunks;
+    private long failedChunks;
+
+    MapSync(Host host) {
+        this.host = host;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Control
+    // ---------------------------------------------------------------------------------------
+
+    /**
+     * Starts syncing the map {@code key} (a dimension, or its {@link MapTileStore#cavesKey
+     * caverns}) unless a sync is already running.
+     */
+    boolean start(String key, Identifier dimension, boolean underRoof, long nowNanos) {
+        if (running()) return false;
+        clear();
+        this.key = key;
+        this.dimension = dimension;
+        this.underRoof = underRoof;
+        phase = Phase.LISTING;
+        failure = Failure.NONE;
+        listingId = host.nextRequestId();
+        firstRequestId = listingId;
+        listingSentNanos = nowNanos;
+        host.send(new MapPayloads.SyncRegionsRequest(dimension, listingId));
+        return true;
+    }
+
+    /** Stops a running sync at the user's request and tells the server to drop its work. */
+    void cancel() {
+        if (!running()) return;
+        host.send(new MapPayloads.CancelRequest(MapPayloads.CANCEL_SYNC, host.nextRequestId()));
+        clearWork();
+        phase = Phase.CANCELLED;
+    }
+
+    /** Forgets any sync, without a word to the server (the world was left). */
+    void reset() {
+        clear();
+        phase = Phase.IDLE;
+        failure = Failure.NONE;
+        key = null;
+    }
+
+    /** The server no longer lets this player fill the map. */
+    void permissionLost() {
+        if (running()) fail(Failure.DISABLED);
+    }
+
+    private void fail(Failure reason) {
+        clearWork();
+        failure = reason;
+        phase = Phase.FAILED;
+        host.finished(this);
+    }
+
+    private void clear() {
+        clearWork();
+        regions = new long[0];
+        regionsDone = 0;
+        failedRegions = 0;
+        newChunks = 0;
+        updatedChunks = 0;
+        unchangedChunks = 0;
+        failedChunks = 0;
+    }
+
+    private void clearWork() {
+        nextRegion = regions.length;
+        headersId = -1;
+        headersRegions = null;
+        waiting.clear();
+        working.clear();
+        inFlight.clear();
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Answers
+    // ---------------------------------------------------------------------------------------
+
+    void onRegions(MapPayloads.SyncRegions payload) {
+        if (!running() || payload.requestId() < firstRequestId) return;
+        if (payload.deny() != MapPayloads.DENY_NONE) {
+            fail(
+                    payload.deny() == MapPayloads.DENY_OPS_ONLY
+                            ? Failure.OPERATORS_ONLY
+                            : Failure.DISABLED);
+            return;
+        }
+        if (phase != Phase.LISTING || payload.requestId() != listingId) return;
+        regions = payload.regions();
+        nextRegion = 0;
+        phase = Phase.SYNCING;
+        syncStartNanos = listingSentNanos;
+    }
+
+    void onHeaders(MapPayloads.SyncHeaders payload, long nowNanos) {
+        if (phase != Phase.SYNCING || payload.requestId() != headersId) return;
+        long[] asked = headersRegions;
+        headersId = -1;
+        headersRegions = null;
+        // Only the regions asked about count, whatever else the answer holds.
+        Map<Long, long[]> answered = new HashMap<>();
+        for (int i = 0; i < payload.regions().length; i++) {
+            long[] stamps = payload.stamps()[i];
+            if (stamps != null && stamps.length == MapRegions.CHUNKS) {
+                answered.putIfAbsent(payload.regions()[i], stamps);
+            }
+        }
+        for (long region : asked) {
+            long[] stamps = answered.get(region);
+            if (stamps == null) {
+                failedRegions++;
+                regionsDone++;
+            } else {
+                waiting.add(new Region(ChunkPos.getX(region), ChunkPos.getZ(region), stamps));
+            }
+        }
+    }
+
+    /** Takes the awaited surface request with this ID, or {@code null} if it is not the sync's. */
+    @Nullable Sent claim(int requestId) {
+        return phase == Phase.SYNCING ? inFlight.remove(requestId) : null;
+    }
+
+    /**
+     * Counts an answer the map service has applied; {@code surfaces} is how many chunk surfaces it
+     * saved from it. Chunks the server could not read are asked again later, a few times.
+     */
+    void answered(Sent sent, MapPayloads.SurfaceResponse payload, int surfaces, long nowNanos) {
+        Region region = sent.region;
+        region.inFlight -= sent.chunks.length;
+        for (int i = 0; i < sent.chunks.length; i++) {
+            if (i >= payload.checkedCount() || payload.unavailableBits().get(i)) {
+                retry(region, sent.chunks[i], sent.hashes[i], sent.stamps[i], nowNanos);
+            } else {
+                region.answered++;
+            }
+        }
+        if (sent.unseen) newChunks += surfaces;
+        else updatedChunks += surfaces;
+        unchangedChunks += payload.unchangedBits().cardinality();
+        if (region.done()) completeRegion(region);
+    }
+
+    private void retry(Region region, long chunk, long hash, long stamp, long nowNanos) {
+        int attempts = region.attempts.addTo(chunk, 1) + 1;
+        if (attempts >= MAX_ATTEMPTS) {
+            failedChunks++;
+            region.answered++;
+            return;
+        }
+        region.retries.add(new Retry(chunk, hash, stamp, nowNanos + RETRY_DELAY_NANOS * attempts));
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Work
+    // ---------------------------------------------------------------------------------------
+
+    void tick(long nowNanos) {
+        if (phase == Phase.LISTING) {
+            if (nowNanos - listingSentNanos > ANSWER_TIMEOUT_NANOS) fail(Failure.NO_ANSWER);
+            return;
+        }
+        if (phase != Phase.SYNCING) return;
+        MapTileStore store = host.store();
+        if (store == null) return;
+        expire(nowNanos);
+        if (phase != Phase.SYNCING) return;
+        requestHeaders(nowNanos);
+        planWaiting(store);
+        keepTilesLoaded(store);
+        promoteRetries(nowNanos);
+        sendBatches(nowNanos);
+        if (nextRegion >= regions.length
+                && headersId == -1
+                && waiting.isEmpty()
+                && working.isEmpty()
+                && inFlight.isEmpty()) {
+            phase = Phase.DONE;
+            host.finished(this);
+        }
+    }
+
+    /** Asks again about what the server did not answer in time (dropped packets, restarts). */
+    private void expire(long nowNanos) {
+        Iterator<Sent> it = inFlight.values().iterator();
+        while (it.hasNext()) {
+            Sent sent = it.next();
+            if (nowNanos - sent.sentNanos < ANSWER_TIMEOUT_NANOS) continue;
+            it.remove();
+            sent.region.inFlight -= sent.chunks.length;
+            for (int i = 0; i < sent.chunks.length; i++) {
+                retry(sent.region, sent.chunks[i], sent.hashes[i], sent.stamps[i], nowNanos);
+            }
+            if (sent.region.done()) completeRegion(sent.region);
+        }
+        if (headersId != -1 && nowNanos - headersSentNanos >= ANSWER_TIMEOUT_NANOS) {
+            if (++headerAttempts >= MAX_HEADER_ATTEMPTS) {
+                fail(Failure.NO_ANSWER);
+                return;
+            }
+            sendHeaders(headersRegions, nowNanos);
+        }
+    }
+
+    private void requestHeaders(long nowNanos) {
+        if (headersId != -1 || nextRegion >= regions.length) return;
+        if (waiting.size() + working.size() >= MAX_OPEN_REGIONS) return;
+        if (queuedChunks() >= LOOKAHEAD_CHUNKS) return;
+        int n = Math.min(MapPayloads.MAX_SYNC_HEADER_REGIONS, regions.length - nextRegion);
+        long[] batch = new long[n];
+        System.arraycopy(regions, nextRegion, batch, 0, n);
+        nextRegion += n;
+        headerAttempts = 0;
+        sendHeaders(batch, nowNanos);
+    }
+
+    private void sendHeaders(long[] batch, long nowNanos) {
+        headersRegions = batch;
+        headersId = host.nextRequestId();
+        headersSentNanos = nowNanos;
+        host.send(new MapPayloads.SyncHeadersRequest(dimension, headersId, batch));
+    }
+
+    private int queuedChunks() {
+        int queued = 0;
+        for (Region region : working) queued += region.queued();
+        return queued;
+    }
+
+    /** Compares each read region with the map once its tile has loaded (or has no file). */
+    private void planWaiting(MapTileStore store) {
+        Iterator<Region> it = waiting.iterator();
+        while (it.hasNext()) {
+            Region region = it.next();
+            MapTile tile = store.getLoadedTile(key, region.x, region.z);
+            if (tile == null && !store.isKnownMissing(key, 0, region.x, region.z)) {
+                store.requestTileAsync(key, 0, region.x, region.z);
+                continue;
+            }
+            it.remove();
+            Plan plan =
+                    plan(
+                            region.x,
+                            region.z,
+                            region.stamps,
+                            tile,
+                            (cx, cz) -> host.loadedByClient(key, cx, cz));
+            region.fill(plan);
+            unchangedChunks += plan.upToDate;
+            if (region.done()) completeRegion(region);
+            else working.add(region);
+        }
+    }
+
+    /** Keeps the tiles being synced in memory, so stamps of unchanged chunks are recorded. */
+    private void keepTilesLoaded(MapTileStore store) {
+        for (Region region : working) {
+            if (store.getLoadedTile(key, region.x, region.z) == null) {
+                store.requestTileAsync(key, 0, region.x, region.z);
+            }
+        }
+    }
+
+    private void promoteRetries(long nowNanos) {
+        for (Region region : working) {
+            Iterator<Retry> it = region.retries.iterator();
+            while (it.hasNext()) {
+                Retry retry = it.next();
+                if (nowNanos - retry.readyNanos < 0) continue;
+                it.remove();
+                region.queue(retry.chunk, retry.hash, retry.stamp);
+            }
+        }
+    }
+
+    private void sendBatches(long nowNanos) {
+        while (inFlight.size() < MAX_IN_FLIGHT) {
+            Region region = null;
+            for (Region candidate : working) {
+                if (!candidate.unseen.isEmpty() || !candidate.checks.isEmpty()) {
+                    region = candidate;
+                    break;
+                }
+            }
+            if (region == null) return;
+            boolean unseen = !region.unseen.isEmpty();
+            long[] chunks;
+            long[] hashes;
+            long[] stamps;
+            if (unseen) {
+                chunks = take(region.unseen, UNSEEN_BATCH);
+                hashes = new long[chunks.length];
+                stamps = new long[chunks.length];
+            } else {
+                int n = Math.min(CHECK_BATCH, region.checks.size());
+                hashes = take(region.checkHashes, n);
+                stamps = take(region.checkStamps, n);
+                chunks = take(region.checks, n);
+            }
+            region.inFlight += chunks.length;
+            int requestId = host.nextRequestId();
+            inFlight.put(
+                    requestId, new Sent(region, key, chunks, hashes, stamps, unseen, nowNanos));
+            host.send(
+                    new MapPayloads.SyncSurfaceRequest(
+                            new MapPayloads.SurfaceRequest(
+                                    dimension, requestId, chunks, hashes, stamps, underRoof)));
+        }
+    }
+
+    /** Removes and returns the first {@code n} values of {@code list}. */
+    private static long[] take(LongArrayList list, int n) {
+        n = Math.min(n, list.size());
+        long[] out = new long[n];
+        list.getElements(0, out, 0, n);
+        list.removeElements(0, n);
+        return out;
+    }
+
+    private void completeRegion(Region region) {
+        working.remove(region);
+        regionsDone++;
+    }
+
+    /**
+     * What the header of region ({@code regionX}, {@code regionZ}) asks of the map, given the map's
+     * {@code tile} of it ({@code null} when it has none): saved chunks the map lacks are unseen,
+     * and those whose stamp differs (or whose save is still pending) are checked. Chunks {@code
+     * skip} accepts are left out.
+     */
+    static Plan plan(
+            int regionX,
+            int regionZ,
+            long[] serverStamps,
+            @Nullable MapTile tile,
+            ChunkFilter skip) {
+        LongArrayList unseen = new LongArrayList();
+        LongArrayList checks = new LongArrayList();
+        LongArrayList hashes = new LongArrayList();
+        LongArrayList stamps = new LongArrayList();
+        int upToDate = 0;
+        for (int i = 0; i < MapRegions.CHUNKS; i++) {
+            long serverStamp = serverStamps[i];
+            if (serverStamp == MapStorageAccess.STAMP_ABSENT) continue;
+            int cx = (regionX << MapTile.TILE_SHIFT) + (i & MapTile.TILE_MASK);
+            int cz = (regionZ << MapTile.TILE_SHIFT) + (i >> MapTile.TILE_SHIFT);
+            if (skip.test(cx, cz)) continue;
+            long packed = ChunkPos.pack(cx, cz);
+            int local = MapTile.localIndex(cx, cz);
+            if (tile == null || tile.status(local) != SurfaceData.STATUS_PRESENT) {
+                unseen.add(packed);
+                continue;
+            }
+            long stamp = tile.stamp(local);
+            if (serverStamp != MapStorageAccess.STAMP_PENDING && stamp == serverStamp) {
+                upToDate++;
+                continue;
+            }
+            checks.add(packed);
+            hashes.add(tile.hash(local));
+            stamps.add(stamp);
+        }
+        return new Plan(
+                unseen.toLongArray(),
+                checks.toLongArray(),
+                hashes.toLongArray(),
+                stamps.toLongArray(),
+                upToDate);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // State
+    // ---------------------------------------------------------------------------------------
+
+    public Phase phase() {
+        return phase;
+    }
+
+    public Failure failure() {
+        return failure;
+    }
+
+    public boolean running() {
+        return phase == Phase.LISTING || phase == Phase.SYNCING;
+    }
+
+    /** The map being synced (or last synced): a dimension, or its caverns. */
+    public @Nullable String key() {
+        return key;
+    }
+
+    /** How far the sync is, from 0 to 1: regions done, and the share answered of those open. */
+    public double progress() {
+        if (phase == Phase.DONE) return 1.0;
+        if (regions.length == 0) return 0.0;
+        double partial = 0.0;
+        for (Region region : working) {
+            if (region.plannedChunks > 0) {
+                partial += (double) region.answered / region.plannedChunks;
+            }
+        }
+        return Math.min(1.0, (regionsDone + partial) / regions.length);
+    }
+
+    /** A rough estimate of the seconds left, or -1 until there is enough to go on. */
+    public long secondsLeft(long nowNanos) {
+        if (phase != Phase.SYNCING) return -1;
+        double done = progress();
+        long elapsed = nowNanos - syncStartNanos;
+        if (done < 0.01 || elapsed < ETA_MIN_NANOS) return -1;
+        return Math.round(elapsed / 1e9 * (1.0 - done) / done);
+    }
+
+    public int regionsDone() {
+        return regionsDone;
+    }
+
+    public int regionsTotal() {
+        return regions.length;
+    }
+
+    /** Regions whose header the server could not read. */
+    public int failedRegions() {
+        return failedRegions;
+    }
+
+    /** Chunks the map did not have and now does. */
+    public long newChunks() {
+        return newChunks;
+    }
+
+    /** Chunks the map had and the server sent again, changed. */
+    public long updatedChunks() {
+        return updatedChunks;
+    }
+
+    /** Chunks already up to date, by stamp or by hash. */
+    public long unchangedChunks() {
+        return unchangedChunks;
+    }
+
+    /** Chunks the server could not read after several tries. */
+    public long failedChunks() {
+        return failedChunks;
+    }
+
+    int inFlightCount() {
+        return inFlight.size();
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Regions
+    // ---------------------------------------------------------------------------------------
+
+    private record Retry(long chunk, long hash, long stamp, long readyNanos) {}
+
+    static final class Region {
+        final int x;
+        final int z;
+        final long[] stamps;
+        final LongArrayList unseen = new LongArrayList();
+        final LongArrayList checks = new LongArrayList();
+        final LongArrayList checkHashes = new LongArrayList();
+        final LongArrayList checkStamps = new LongArrayList();
+        final ArrayDeque<Retry> retries = new ArrayDeque<>();
+        final Long2IntOpenHashMap attempts = new Long2IntOpenHashMap();
+        boolean planned;
+        int plannedChunks;
+        int answered;
+        int inFlight;
+
+        Region(int x, int z, long[] stamps) {
+            this.x = x;
+            this.z = z;
+            this.stamps = stamps;
+        }
+
+        void fill(Plan plan) {
+            planned = true;
+            unseen.addElements(0, plan.unseen);
+            checks.addElements(0, plan.checks);
+            checkHashes.addElements(0, plan.hashes);
+            checkStamps.addElements(0, plan.stamps);
+            plannedChunks = plan.unseen.length + plan.checks.length;
+        }
+
+        /** Queues a chunk again: unseen when the map had no hash for it. */
+        void queue(long chunk, long hash, long stamp) {
+            if (hash == 0L) {
+                unseen.add(chunk);
+            } else {
+                checks.add(chunk);
+                checkHashes.add(hash);
+                checkStamps.add(stamp);
+            }
+        }
+
+        int queued() {
+            return unseen.size() + checks.size() + retries.size();
+        }
+
+        boolean done() {
+            return planned && queued() == 0 && inFlight == 0;
+        }
+    }
+}

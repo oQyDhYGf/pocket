@@ -28,12 +28,14 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.level.ChunkPos;
@@ -45,7 +47,8 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
  * Owns client-side world map surface recording, per-world tile storage, batched incremental block
  * updates, server fill requests for unseen chunks, and low-priority saved-chunk refresh checks.
  *
- * <p>Does zero per-frame work and sends zero network traffic while the map screen is closed.
+ * <p>Does zero per-frame work and sends zero network traffic while the map screen is closed, except
+ * for a {@link MapSync map sync} the player started, which runs in the background.
  */
 public final class MapClientService {
     private static final int AUTOSAVE_INTERVAL_TICKS = 100;
@@ -78,6 +81,8 @@ public final class MapClientService {
     private final int[] scratchFloors = new int[SurfaceData.COLUMNS];
     private final MapTileTextures textures = new MapTileTextures();
     private final Map3DStream voxelStream = new Map3DStream();
+    private final MapSync sync = new MapSync(new SyncHost());
+    private Consumer<MapSync> syncFinished = ignored -> {};
 
     // How blocks look with the current resource packs (rebuilt after a resource reload).
     private BlockAppearance appearance;
@@ -130,6 +135,80 @@ public final class MapClientService {
         ClientPlayNetworking.registerGlobalReceiver(
                 MapPayloads.VoxelResponse.TYPE,
                 (payload, context) -> voxelStream.onVoxelResponse(payload));
+        ClientPlayNetworking.registerGlobalReceiver(
+                MapPayloads.SyncRegions.TYPE, (payload, context) -> sync.onRegions(payload));
+        ClientPlayNetworking.registerGlobalReceiver(
+                MapPayloads.SyncHeaders.TYPE,
+                (payload, context) -> sync.onHeaders(payload, System.nanoTime()));
+    }
+
+    /** The background sync of a whole map with the server. */
+    public MapSync sync() {
+        return sync;
+    }
+
+    /** Runs {@code listener} when a sync ends by itself (done or failed), not when cancelled. */
+    public void onSyncFinished(Consumer<MapSync> listener) {
+        syncFinished = listener;
+    }
+
+    /** Whether the server can sync the map: it runs Pocket with map sync, and lets you fill. */
+    public boolean syncAvailable() {
+        if (store == null || !serverModActive() || !serverCaps.canFill()) return false;
+        try {
+            return ClientPlayNetworking.canSend(MapPayloads.SyncRegionsRequest.TYPE);
+        } catch (IllegalStateException exception) {
+            return false;
+        }
+    }
+
+    /**
+     * Starts syncing the map {@code key} (a dimension, or its caverns) with the server in the
+     * background; does nothing while a sync runs or when the server cannot sync.
+     */
+    public boolean startSync(String key) {
+        if (key == null || !syncAvailable()) return false;
+        Identifier dimId = Identifier.tryParse(MapTileStore.dimensionOf(key));
+        if (dimId == null) return false;
+        return sync.start(key, dimId, MapTileStore.isCavesKey(key), System.nanoTime());
+    }
+
+    public void cancelSync() {
+        sync.cancel();
+    }
+
+    private final class SyncHost implements MapSync.Host {
+        @Override
+        public MapTileStore store() {
+            return store;
+        }
+
+        @Override
+        public int nextRequestId() {
+            return nextRequestId++;
+        }
+
+        @Override
+        public void send(CustomPacketPayload payload) {
+            try {
+                ClientPlayNetworking.send(payload);
+            } catch (IllegalStateException disconnected) {
+                // The sync times out and stops, or the world closes and resets it.
+            }
+        }
+
+        @Override
+        public boolean loadedByClient(String key, int chunkX, int chunkZ) {
+            return level != null
+                    && MapTileStore.dimensionOf(key).equals(currentDimension)
+                    && level.getChunkSource().getChunk(chunkX, chunkZ, ChunkStatus.FULL, false)
+                            != null;
+        }
+
+        @Override
+        public void finished(MapSync finished) {
+            syncFinished.accept(finished);
+        }
     }
 
     public MapTileStore store() {
@@ -348,6 +427,7 @@ public final class MapClientService {
 
         store.drainCompleted();
         processDirtyColumns(System.nanoTime() + DIRTY_COLUMN_BUDGET_NS);
+        sync.tick(System.nanoTime());
 
         if (++autosaveTicks >= AUTOSAVE_INTERVAL_TICKS) {
             autosaveTicks = 0;
@@ -602,6 +682,7 @@ public final class MapClientService {
         if (!payload.canFill()) {
             inFlight.clear();
             inFlightChunks.clear();
+            sync.permissionLost();
         }
         if (!payload.can3D()) voxelStream.cancelRequests();
         serverCaps = payload;
@@ -621,12 +702,26 @@ public final class MapClientService {
      */
     void onSurfaceResponse(MapPayloads.SurfaceResponse payload) {
         SentRequest sent = inFlight.remove(payload.requestId());
-        if (sent == null) return;
-        for (long p : sent.chunks) inFlightChunks.remove(p);
-        if (store == null) return;
-        String dim = sent.dimension;
-        long[] chunks = sent.chunks;
+        if (sent != null) {
+            for (long p : sent.chunks) inFlightChunks.remove(p);
+            applySurfaces(sent.dimension, sent.chunks, payload);
+            return;
+        }
+        MapSync.Sent synced = sync.claim(payload.requestId());
+        if (synced == null) return;
+        int surfaces = applySurfaces(synced.key(), synced.chunks(), payload);
+        sync.answered(synced, payload, surfaces, System.nanoTime());
+    }
+
+    /**
+     * Applies an answer about {@code chunks} of map {@code dim} to the store.
+     *
+     * @return how many chunk surfaces it saved
+     */
+    private int applySurfaces(String dim, long[] chunks, MapPayloads.SurfaceResponse payload) {
+        if (store == null) return 0;
         long nowMillis = System.currentTimeMillis();
+        int saved = 0;
 
         for (int i = 0; i < chunks.length; i++) {
             if (payload.unavailableBits().get(i)) {
@@ -647,12 +742,12 @@ public final class MapClientService {
                         payload.stampedValues()[i]);
             }
         }
-        if (payload.changedCompressedBatch().length == 0) return;
+        if (payload.changedCompressedBatch().length == 0) return saved;
         try {
             byte[] raw = SurfaceData.inflate(payload.changedCompressedBatch(), 2 * 1024 * 1024);
             try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(raw))) {
                 int count = in.readInt();
-                if (count < 0 || count > chunks.length) return;
+                if (count < 0 || count > chunks.length) return saved;
                 for (int i = 0; i < count; i++) {
                     int idx = in.readUnsignedShort();
                     byte status = in.readByte();
@@ -680,6 +775,7 @@ public final class MapClientService {
                                 scratchFloors,
                                 0,
                                 stamp);
+                        saved++;
                         markChecked(dim, packed, nowMillis);
                     } else if (status == SurfaceData.STATUS_NOT_GENERATED) {
                         // Not saved (and forgotten if it was: a reset or trimmed world), only not
@@ -696,6 +792,7 @@ public final class MapClientService {
         } catch (IOException exception) {
             Pocket.LOGGER.warn("Could not decode map surfaces: {}", exception.getMessage());
         }
+        return saved;
     }
 
     private void markChecked(String dim, long packedPos, long nowMillis) {
@@ -860,6 +957,7 @@ public final class MapClientService {
         processDirtyColumns(Long.MAX_VALUE);
         dirtyColumns.clear();
         clearInFlightNetwork();
+        sync.reset();
         checkedAtMillis.clear();
         textures.closeAll();
         voxelStream.clearAll();
