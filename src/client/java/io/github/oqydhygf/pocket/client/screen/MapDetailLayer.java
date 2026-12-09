@@ -315,15 +315,15 @@ final class MapDetailLayer {
                                 cols.floorTint[i],
                                 floorCorners,
                                 i * 4);
+                        int water =
+                                TexturedColorizer.multiply(
+                                        look.topColor(ground),
+                                        TexturedColorizer.multiply(cols.groundTint[i], colShade));
                         int plant = cols.floorTop[i];
-                        if (plant != 0 && look.coverage(plant) == 0.0f) {
-                            // Kelp, seagrass: a tint over the seabed, like plants on land.
-                            int color =
-                                    TexturedColorizer.multiply(
-                                            look.accentColor(plant),
-                                            TexturedColorizer.multiply(
-                                                    cols.floorTopTint[i], cols.floorShade[i]));
-                            int pa = Math.round(alpha * look.decorationWeight(plant));
+                        if (plant != 0) {
+                            // Kelp, seagrass: the water between them and the seabed, then their
+                            // texture laid flat.
+                            int sa = Math.round(alpha * cols.seabedCover[i]);
                             batch.rect(
                                     (float) ox,
                                     (float) oy,
@@ -333,11 +333,12 @@ final class MapDetailLayer {
                                     plain[1],
                                     plain[2],
                                     plain[3],
-                                    (pa << 24) | (color & 0xFFFFFF));
-                        } else if (plant != 0) {
+                                    (sa << 24) | (water & 0xFFFFFF));
                             addFaces(
                                     batch,
-                                    look.topFaces(plant, bx, bz),
+                                    look.coverage(plant) == 0.0f
+                                            ? look.flatFaces(plant)
+                                            : look.topFaces(plant, bx, bz),
                                     ox,
                                     oy,
                                     ppb,
@@ -346,10 +347,6 @@ final class MapDetailLayer {
                                     floorCorners,
                                     i * 4);
                         }
-                        int water =
-                                TexturedColorizer.multiply(
-                                        look.topColor(ground),
-                                        TexturedColorizer.multiply(cols.groundTint[i], colShade));
                         int a = Math.round(alpha * cover);
                         batch.rect(
                                 (float) ox,

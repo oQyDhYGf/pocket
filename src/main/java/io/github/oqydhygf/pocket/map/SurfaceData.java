@@ -1187,8 +1187,13 @@ public final class SurfaceData {
                 int depth = floors == null ? 0 : floorDepth(floors[blockOff + i]);
                 surface[row + lx] = (short) ground;
                 // A floor's depth counts from the surface block itself, not the ground it stands
-                // on.
-                floor[row + lx] = (short) (depth == 0 ? ground : h - depth);
+                // on. A plant under water (kelp, seagrass) stands somewhere above its unseen
+                // seabed, so it shades as level with the seabed around it.
+                int floorState = depth == 0 ? 0 : floorState(floors[blockOff + i]);
+                floor[row + lx] =
+                        depth == 0
+                                ? (short) ground
+                                : isWaterPlant(floorState) ? NO_HEIGHT : (short) (h - depth);
             }
         }
     }

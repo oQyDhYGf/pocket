@@ -67,8 +67,17 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         /** Biome tint of the floor's tinted faces. */
         public final int[] floorTint = new int[SurfaceData.COLUMNS];
 
-        /** Under water: a plant (kelp, seagrass...) over the floor, else 0. */
+        /**
+         * Under water: a plant (kelp, seagrass...) over the floor, else 0. {@link #waterCover} is
+         * then the water over the plant, and {@link #seabedCover} the rest over the floor.
+         */
         public final int[] floorTop = new int[SurfaceData.COLUMNS];
+
+        /**
+         * Under a plant under water, how much more of the water's color covers the floor under it
+         * (0 to 1), so the floor is as deep in the water as the seabed around it; else 0.
+         */
+        public final float[] seabedCover = new float[SurfaceData.COLUMNS];
 
         /** Biome tint of the underwater plant's tinted faces. */
         public final int[] floorTopTint = new int[SurfaceData.COLUMNS];
@@ -102,6 +111,9 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         final int[] surfacePlants = new int[SurfaceData.COLUMNS];
         // Under water: the floor when it is not a plant (to guess the seabed under plants), else 0.
         final int[] seabeds = new int[SurfaceData.COLUMNS];
+        final int[] seabedDepths = new int[SurfaceData.COLUMNS];
+        // The average depth of the seabed last found by seabedNear, 0 when none was.
+        int nearDepth;
         final int[] candidates = new int[(GROUND_RADIUS * 2 + 1) * (GROUND_RADIUS * 2 + 1)];
         final int[] counts = new int[candidates.length];
         final Columns columns = new Columns();
@@ -184,11 +196,12 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                         multiply(look.topColor(floor), multiply(c.floorTint[i], c.floorShade[i]));
                 int plant = c.floorTop[i];
                 if (plant != 0) {
-                    int accent =
+                    // Zoomed out, a plant under water fills its column: kelp forests and seagrass
+                    // meadows read as such, not as a faint tint of deep water.
+                    floorColor =
                             multiply(
                                     look.accentColor(plant),
                                     multiply(c.floorTopTint[i], c.floorShade[i]));
-                    floorColor = mix(floorColor, accent, look.decorationWeight(plant));
                 }
                 color = mix(floorColor, color, cover);
             }
@@ -232,6 +245,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                     look.topColor(floor) == 0 || look.onGround(floor) || look.isFluid(floor)
                             ? 0
                             : floor;
+            s.seabedDepths[i] =
+                    s.seabeds[i] == 0 ? 0 : SurfaceData.floorDepth(floors[blockOff + i]);
             biomes[i] = word == 0 ? -1 : SurfaceData.blockBiome(word);
             if (biomes[i] >= 0) {
                 if (firstBiome == Integer.MIN_VALUE) firstBiome = biomes[i];
@@ -251,6 +266,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             out.floor[i] = 0;
             out.floorTint[i] = 0xFFFFFFFF;
             out.floorTop[i] = 0;
+            out.seabedCover[i] = 0.0f;
             out.floorTopTint[i] = 0xFFFFFFFF;
             out.floorShade[i] = gray(floorShade[i]);
             out.waterCover[i] = 0.0f;
@@ -299,15 +315,26 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             // a seabed guessed from the water around it.
             int seen = s.surfacePlants[i] != 0 ? 0 : depth;
             out.shade[i] = gray(Math.round(SurfaceData.waterShade(seen) * 255));
+            int seabedDepth = depth;
             if (plant != 0) {
                 out.floorTop[i] = plant;
                 out.floorTopTint[i] = tintAt(s, plant, i, cx, cz, mixedBiomes);
-                floor = s.seabeds[i] != 0 ? s.seabeds[i] : seabedNear(s, i);
+                if (s.seabeds[i] == 0) {
+                    floor = seabedNear(s, i);
+                    seabedDepth = s.nearDepth;
+                }
+                seabedDepth = Math.max(seabedDepth, seen + 1);
             }
             if (floor == 0 || look.topColor(floor) == 0) continue;
             out.floor[i] = floor;
             out.floorTint[i] = tintAt(s, floor, i, cx, cz, mixedBiomes);
-            out.waterCover[i] = SurfaceData.waterCover(seen);
+            float cover = SurfaceData.waterCover(seen);
+            out.waterCover[i] = cover;
+            if (plant != 0) {
+                // Water layers multiply: what lies under the plant shows through both.
+                float total = SurfaceData.waterCover(seabedDepth);
+                out.seabedCover[i] = Math.clamp(1.0f - (1.0f - total) / (1.0f - cover), 0, 1);
+            }
         }
     }
 
@@ -368,17 +395,24 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
         return fluid;
     }
 
-    /** The most common seabed under the nearest water around a column, else sand. */
+    /**
+     * The most common seabed under the nearest water around a column, else sand; its average depth
+     * goes in {@code s.nearDepth} (0 when none was found).
+     */
     private static int seabedNear(Scratch s, int column) {
         int lx = column & 15;
         int lz = column >>> 4;
+        s.nearDepth = 0;
         for (int r = 1; r <= GROUND_RADIUS; r++) {
             int n = 0;
+            int depths = 0, found = 0;
             for (int z = Math.max(0, lz - r); z <= Math.min(15, lz + r); z++) {
                 for (int x = Math.max(0, lx - r); x <= Math.min(15, lx + r); x++) {
                     if (Math.max(Math.abs(x - lx), Math.abs(z - lz)) != r) continue;
                     int seabed = s.seabeds[(z << 4) | x];
                     if (seabed == 0) continue;
+                    depths += s.seabedDepths[(z << 4) | x];
+                    found++;
                     int k = 0;
                     while (k < n && s.candidates[k] != seabed) k++;
                     if (k == n) {
@@ -394,6 +428,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 for (int k = 1; k < n; k++) {
                     if (s.counts[k] > s.counts[best]) best = k;
                 }
+                s.nearDepth = Math.round((float) depths / found);
                 return s.candidates[best];
             }
         }

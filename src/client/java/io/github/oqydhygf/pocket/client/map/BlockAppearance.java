@@ -127,6 +127,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     // Decorations that only grow on one block (crops on farmland...): that block, else 0.
     private final int[] requiredGround;
     private final AtomicReferenceArray<TopFace[][]> topViews;
+    private final AtomicReferenceArray<TopFace[]> flatViews;
     private final AtomicReferenceArray<VoxelMeshBuilder.Quad[][]> quads;
     private final AtomicReferenceArray<float[][]> faceUvs;
     // 3D: models baked from block entity renderers (render thread), null until prepared.
@@ -172,6 +173,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         int farmland = Block.BLOCK_STATE_REGISTRY.getId(Blocks.FARMLAND.defaultBlockState());
         int soulSand = Block.BLOCK_STATE_REGISTRY.getId(Blocks.SOUL_SAND.defaultBlockState());
         this.topViews = new AtomicReferenceArray<>(stateCount);
+        this.flatViews = new AtomicReferenceArray<>(stateCount);
         this.quads = new AtomicReferenceArray<>(stateCount);
         this.faceUvs = new AtomicReferenceArray<>(stateCount);
         this.entityQuads = new AtomicReferenceArray<>(stateCount);
@@ -464,6 +466,22 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             float[] corners, int tintIndex, float height, @Nullable TextureAtlasSprite sprite) {}
 
     private static final TopFace[] NO_FACES = new TopFace[0];
+
+    /**
+     * A plant's own texture laid flat over its block, for plants made of upright planes that show
+     * no faces from straight above (kelp, seagrass): how the 2D close-up draws them.
+     */
+    public TopFace[] flatFaces(int stateId) {
+        TextureAtlasSprite sprite = topSprite(stateId);
+        if (sprite == null) return NO_FACES;
+        TopFace[] faces = flatViews.get(stateId);
+        if (faces == null) {
+            faces = new TopFace[] {square(0, 0, 1, 1, sprite, topTintIndex(stateId), 1.0f)};
+            flatViews.compareAndSet(stateId, null, faces);
+            faces = flatViews.get(stateId);
+        }
+        return faces;
+    }
 
     /**
      * The up faces of a state at a position, using the same kind of per-position random model
