@@ -1245,26 +1245,35 @@ public final class SurfaceData {
      * are a little lighter and darker. Unknown neighbors count as level with the column.
      */
     public static void relief(short[] window, int[] out) {
+        int[] steps = new int[8];
         for (int lz = 0; lz < CHUNK_SIDE; lz++) {
             for (int lx = 0; lx < CHUNK_SIDE; lx++) {
-                out[(lz << 4) | lx] = level(columnShade(window, (lz + 1) * WINDOW + lx + 1));
+                int c = (lz + 1) * WINDOW + lx + 1;
+                int h = window[c];
+                out[(lz << 4) | lx] =
+                        h == NO_HEIGHT ? FLAT_SHADE : level(columnShade(window, c, h, steps));
             }
         }
     }
 
-    /** The {@link #relief} of window cell {@code c}, as a brightness multiplier. */
-    private static float columnShade(short[] window, int c) {
-        int h = window[c];
-        if (h == NO_HEIGHT) return FLAT_SHADE / 255.0f;
-        int n = step(window[c - WINDOW], h);
-        int s = step(window[c + WINDOW], h);
-        int w = step(window[c - 1], h);
-        int e = step(window[c + 1], h);
-        int diagonals =
-                step(window[c - WINDOW - 1], h)
-                        + step(window[c - WINDOW + 1], h)
-                        + step(window[c + WINDOW - 1], h)
-                        + step(window[c + WINDOW + 1], h);
+    // Order of a column's neighbors in its steps (see columnShade).
+    private static final int N = 0, S = 1, W = 2, E = 3, NW = 4, NE = 5, SW = 6, SE = 7;
+
+    /**
+     * The {@link #relief} of window cell {@code c} at height {@code h}, as a brightness multiplier,
+     * leaving its height steps to its neighbors ({@link #step}) in {@code steps}.
+     */
+    private static float columnShade(short[] window, int c, int h, int[] steps) {
+        steps[N] = step(window[c - WINDOW], h);
+        steps[S] = step(window[c + WINDOW], h);
+        steps[W] = step(window[c - 1], h);
+        steps[E] = step(window[c + 1], h);
+        steps[NW] = step(window[c - WINDOW - 1], h);
+        steps[NE] = step(window[c - WINDOW + 1], h);
+        steps[SW] = step(window[c + WINDOW - 1], h);
+        steps[SE] = step(window[c + WINDOW + 1], h);
+        int n = steps[N], s = steps[S], w = steps[W], e = steps[E];
+        int diagonals = steps[NW] + steps[NE] + steps[SW] + steps[SE];
         // Positive at the foot of a step (higher ground around), negative along its top.
         float around = n + s + w + e + 0.5f * diagonals;
         // Positive where the ground rises to the south-east, so it faces the light.
@@ -1290,25 +1299,22 @@ public final class SurfaceData {
      * four corners average to the column's {@link #relief} (unless they reach full brightness).
      */
     public static void reliefCorners(short[] window, int[] out) {
+        int[] steps = new int[8];
         for (int lz = 0; lz < CHUNK_SIDE; lz++) {
             for (int lx = 0; lx < CHUNK_SIDE; lx++) {
                 int c = (lz + 1) * WINDOW + lx + 1;
                 int o = ((lz << 4) | lx) * 4;
-                float shade = columnShade(window, c);
                 int h = window[c];
                 if (h == NO_HEIGHT) {
-                    Arrays.fill(out, o, o + 4, level(shade));
+                    Arrays.fill(out, o, o + 4, FLAT_SHADE);
                     continue;
                 }
-                int n = step(window[c - WINDOW], h);
-                int s = step(window[c + WINDOW], h);
-                int w = step(window[c - 1], h);
-                int e = step(window[c + 1], h);
+                float shade = columnShade(window, c, h, steps);
                 // How much higher the ground around each corner is.
-                int nw = n + w + step(window[c - WINDOW - 1], h);
-                int ne = n + e + step(window[c - WINDOW + 1], h);
-                int sw = s + w + step(window[c + WINDOW - 1], h);
-                int se = s + e + step(window[c + WINDOW + 1], h);
+                int nw = steps[N] + steps[W] + steps[NW];
+                int ne = steps[N] + steps[E] + steps[NE];
+                int sw = steps[S] + steps[W] + steps[SW];
+                int se = steps[S] + steps[E] + steps[SE];
                 float mean = (nw + ne + sw + se) * 0.25f;
                 out[o] = level(shade - FOOT_PER_BLOCK * (nw - mean));
                 out[o + 1] = level(shade - FOOT_PER_BLOCK * (ne - mean));
