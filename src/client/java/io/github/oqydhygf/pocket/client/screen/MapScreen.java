@@ -51,6 +51,7 @@ import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -2923,9 +2924,22 @@ public final class MapScreen extends Screen {
     /** The legend's box: x, y, width, height (bottom left, above the coordinates). */
     private int[] legendBounds() {
         boolean empty = heatmap.view() == null && !legendHasPicker;
-        int h = empty ? 40 : (legendHasPicker ? LEGEND_PICKER_Y + 22 : 18) + 20;
+        int w = Math.min(LEGEND_WIDTH, width - 16);
+        // Empty, it grows to fit its message however many lines it wraps to.
+        int h =
+                empty
+                        ? 18 + emptyLegendLines(w).size() * 10 + 4
+                        : (legendHasPicker ? LEGEND_PICKER_Y + 22 : 18) + 20;
         int y = height - 8 - READOUT_HEIGHT - 4 - h;
-        return new int[] {8, y, Math.min(LEGEND_WIDTH, width - 16), h};
+        return new int[] {8, y, w, h};
+    }
+
+    /** The empty legend's message, wrapped to a legend this wide. */
+    private List<FormattedCharSequence> emptyLegendLines(int legendWidth) {
+        return font.split(
+                UiText.component(
+                        "No scan results in this dimension. Run a scan from the Scans tab."),
+                legendWidth - LEGEND_PAD * 2);
     }
 
     /**
@@ -2940,11 +2954,7 @@ public final class MapScreen extends Screen {
                 font, UiText.text("Scan heatmap"), x + LEGEND_PAD, y + 5, PocketStyle.TEXT, false);
         if (heatmap.view() == null && !legendHasPicker) {
             int lineY = y + 18;
-            for (var line :
-                    font.split(
-                            UiText.component(
-                                    "No scan results in this dimension. Run a scan from the Scans tab."),
-                            w - LEGEND_PAD * 2)) {
+            for (var line : emptyLegendLines(w)) {
                 graphics.text(font, line, x + LEGEND_PAD, lineY, PocketStyle.MUTED, false);
                 lineY += 10;
             }
