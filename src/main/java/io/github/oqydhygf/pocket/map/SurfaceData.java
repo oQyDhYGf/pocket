@@ -95,7 +95,7 @@ public final class SurfaceData {
      * Bumped whenever the same surface data draws differently ({@link #relief}, the classic
      * colors), so saved zoomed-out images are redrawn.
      */
-    public static final int DRAWING = 1;
+    public static final int DRAWING = 2;
 
     /** How far under a column's surface (water or see-through block) its floor is looked for. */
     public static final int MAX_FLOOR_DEPTH = 64;
@@ -107,7 +107,7 @@ public final class SurfaceData {
 
     public static final int WINDOW_CELLS = WINDOW * WINDOW;
 
-    /** Brightness of flat ground (out of 255), like the classic map's normal shade. */
+    /** Brightness of flat ground at sea level (out of 255), like the classic map's normal shade. */
     public static final int FLAT_SHADE = 220;
 
     // Relief shading: how much brighter ground facing the light (north-west) gets per block of
@@ -119,6 +119,13 @@ public final class SurfaceData {
 
     // On stairs, how much brighter even steps are than odd ones.
     private static final float STAIR_BANDING = 0.03f;
+
+    // Height shading: how much brighter ground is per block above the overworld's sea level, up to
+    // HEIGHT_ABOVE blocks above it. Ground below it is left as it is: water already darkens with
+    // depth, and superflat worlds, far below it, would otherwise all turn dark.
+    private static final int SEA_LEVEL = 63;
+    private static final float HEIGHT_PER_BLOCK = 0.0007f;
+    private static final int HEIGHT_ABOVE = 128;
 
     // Water over its floor, per depth: how much of the water color covers the floor, and how dark
     // the water itself gets.
@@ -1242,7 +1249,9 @@ public final class SurfaceData {
      * north-west is brighter and ground facing away darker, and every step shows as an edge, dark
      * at its foot and light along its top, so hills and stairs read even when they are all one
      * block. On stairs rising one block per block, where every step looks alike, alternate steps
-     * are a little lighter and darker. Unknown neighbors count as level with the column.
+     * are a little lighter and darker. Ground above sea level also gets gently brighter the higher
+     * it lies, so mountain plateaus and valley floors differ even where both are flat. Unknown
+     * neighbors count as level with the column.
      */
     public static void relief(short[] window, int[] out) {
         int[] steps = new int[8];
@@ -1284,6 +1293,8 @@ public final class SurfaceData {
                         - (around > 0 ? FOOT_PER_BLOCK : BROW_PER_BLOCK) * around;
         // Every step of a staircase looks alike, so they alternate a little to tell them apart.
         if (w * e == -1 || n * s == -1) shade += (h & 1) == 0 ? STAIR_BANDING : -STAIR_BANDING;
+        // Higher ground is brighter.
+        shade += HEIGHT_PER_BLOCK * Math.clamp(h - SEA_LEVEL, 0, HEIGHT_ABOVE);
         return shade;
     }
 

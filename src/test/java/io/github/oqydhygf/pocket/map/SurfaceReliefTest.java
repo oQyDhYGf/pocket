@@ -52,6 +52,24 @@ final class SurfaceReliefTest {
     }
 
     @Test
+    void higherGroundIsBrighter() {
+        int sea = flatShadeAt(63);
+        int hills = flatShadeAt(120);
+        int peaks = flatShadeAt(191);
+        assertEquals(SurfaceData.FLAT_SHADE, sea);
+        assertTrue(sea < hills && hills < peaks, "Brighter the higher it lies");
+        assertEquals(peaks, flatShadeAt(300), "No brighter past the top of the range");
+        assertEquals(sea, flatShadeAt(-60), "Superflat and other low ground left as it is");
+        assertTrue(peaks - sea <= 25, "Gentle next to the relief");
+    }
+
+    private static int flatShadeAt(int height) {
+        short[] heights = new short[SurfaceData.COLUMNS];
+        Arrays.fill(heights, (short) height);
+        return shade(heights)[at(8, 8)];
+    }
+
+    @Test
     void aRaisedBlockShowsAnEdgeOnEverySide() {
         short[] heights = flat();
         for (int z = 6; z <= 9; z++) {
@@ -118,7 +136,8 @@ final class SurfaceReliefTest {
         // Rows 1 to 14 lie between two steps (the window holds no neighbors past the chunk).
         for (int z = 1; z + 2 <= 14; z++) {
             assertNotEquals(s[at(8, z)], s[at(8, z + 1)], "Steps " + z + " and " + (z + 1));
-            assertEquals(s[at(8, z)], s[at(8, z + 2)], "Every other step alike");
+            // Alike but for their height, two blocks apart.
+            assertEquals(s[at(8, z)], s[at(8, z + 2)], 1, "Every other step alike");
         }
     }
 
