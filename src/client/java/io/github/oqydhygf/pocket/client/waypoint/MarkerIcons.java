@@ -14,9 +14,9 @@ import net.minecraft.util.ARGB;
  * <p>A waypoint marker is a small flat tile in the waypoint's color, its corners cut by a pixel
  * like the mod's other plates, with the waypoint's letter in bold, exactly centered: the tile is
  * three pixels wider than the letter on each side and three pixels taller above and below. The
- * player arrow is a broad, notched chevron in white with a dark outline, set on a soft dark halo so
- * it stands out on any terrain and never reads as the mouse pointer. Both are drawn pixel by pixel
- * on the interface's grid.
+ * player arrow is a broad, notched chevron in white with a dark outline, so it stands out on any
+ * terrain and never reads as the mouse pointer. Both are drawn pixel by pixel on the interface's
+ * grid.
  */
 public final class MarkerIcons {
     private MarkerIcons() {}
@@ -39,10 +39,6 @@ public final class MarkerIcons {
 
     private static final int ARROW_FACE = 0xFFF6F6F7;
     private static final int ARROW_OUTLINE = 0xFF141518;
-    private static final int ARROW_HALO = 0x5A141518;
-
-    /** Radius of the halo behind the arrow. */
-    private static final float HALO_RADIUS = 8.6F;
 
     private static final int DIRECTIONS = 32;
 
@@ -184,9 +180,9 @@ public final class MarkerIcons {
     }
 
     /**
-     * A broad chevron with a notched back around the origin, in a one-pixel dark outline over a
-     * round see-through halo: every pixel whose center is inside (or just past the edge) is filled,
-     * those a pixel further out are the outline, and the rest within the halo's radius the halo.
+     * A broad chevron with a notched back around the origin, in a one-pixel dark outline: every
+     * pixel whose center is inside (or just past the edge) is filled, and those a pixel further out
+     * are the outline.
      */
     static int[][] rasterizeArrow(double yaw) {
         // Yaw 0 looks south (+Z, down the map), 90 west, 180 north, 270 east.
@@ -212,8 +208,6 @@ public final class MarkerIcons {
                         color = ARROW_FACE;
                     } else if (d <= 1.2F) {
                         color = ARROW_OUTLINE;
-                    } else if (x * x + y * y <= HALO_RADIUS * HALO_RADIUS) {
-                        color = ARROW_HALO;
                     }
                 }
                 if (color != runColor) {
