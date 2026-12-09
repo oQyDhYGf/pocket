@@ -14,7 +14,9 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.material.MapColor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -191,6 +193,38 @@ final class SurfaceSeeThroughTest {
         c = sample(bubbles);
         assertEquals(7, SurfaceData.floorDepth(c.floor()));
         assertEquals(id(Blocks.SOUL_SAND), SurfaceData.floorState(c.floor()));
+    }
+
+    @Test
+    void tallPlantsStandOnTheGroundNotOnThemselves() {
+        Map<Integer, BlockState> bush = column(64, Blocks.GRASS_BLOCK);
+        bush.put(
+                65,
+                Blocks.ROSE_BUSH
+                        .defaultBlockState()
+                        .setValue(DoublePlantBlock.HALF, DoubleBlockHalf.LOWER));
+        bush.put(
+                66,
+                Blocks.ROSE_BUSH
+                        .defaultBlockState()
+                        .setValue(DoublePlantBlock.HALF, DoubleBlockHalf.UPPER));
+        Column c = sample(bush);
+        assertEquals(66, c.height());
+        assertEquals(2, SurfaceData.floorDepth(c.floor()));
+        assertEquals(id(Blocks.GRASS_BLOCK), SurfaceData.floorState(c.floor()));
+
+        short[] heights = new short[SurfaceData.COLUMNS];
+        Arrays.fill(heights, (short) 66);
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        int[] floors = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(c.block(), -1));
+        Arrays.fill(floors, c.floor());
+        short[] surface = new short[SurfaceData.WINDOW_CELLS];
+        short[] floor = new short[SurfaceData.WINDOW_CELLS];
+        SurfaceData.copyIntoWindows(heights, 0, blocks, floors, 0, 0, 0, surface, floor);
+        int inside = SurfaceData.WINDOW + 1;
+        assertEquals(64, surface[inside], "A rose bush shades as the ground it grows on");
+        assertEquals(64, floor[inside]);
     }
 
     @Test

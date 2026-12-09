@@ -83,7 +83,7 @@ public final class SurfaceData {
      * Bumped whenever the same chunk samples to different surface data, so clients and servers (and
      * saved tiles) of different versions never compare hashes of differently sampled chunks.
      */
-    public static final int FORMAT = 3;
+    public static final int FORMAT = 4;
 
     /** How far under a column's surface (water or see-through block) its floor is looked for. */
     public static final int MAX_FLOOR_DEPTH = 64;
@@ -772,20 +772,27 @@ public final class SurfaceData {
     /**
      * Floor word of a column whose surface, of map color {@code colorId}, is at {@code y}: under
      * water, its floor ({@link #sampleWaterFloor}); under a surface that {@link #seesThrough}, the
-     * first colored block below it within {@link #MAX_FLOOR_DEPTH}; else (or when there is none) 0.
+     * first colored block below it within {@link #MAX_FLOOR_DEPTH} (for one without a hitbox, the
+     * first with one: the ground it stands on); else (or when there is none) 0.
      */
     private static int floorWord(
             BlockColorAt lookup, int minY, int lx, int y, int lz, int colorId) {
         if (colorId == WATER_COLOR) return sampleWaterFloor(lookup, minY, lx, y, lz);
-        if (!seesThrough(lookup.stateId(lx, y, lz))) return 0;
+        int top = lookup.stateId(lx, y, lz);
+        if (!seesThrough(top)) return 0;
+        // Something standing on the ground stands on the ground, not on the rest of its own plant
+        // (the lower half of a rose bush, the cane under sugar cane's top).
+        boolean stands = standsOnGround(top);
         int bottom = Math.max(minY, y - MAX_FLOOR_DEPTH);
         for (int fy = y - 1; fy >= bottom; fy--) {
             if (lookup.isSectionEmpty(fy >> 4)) {
                 fy &= ~15;
                 continue;
             }
-            int color = lookup.colorId(lx, fy, lz);
-            if (color != 0) return packFloor(y - fy, lookup.stateId(lx, fy, lz));
+            if (lookup.colorId(lx, fy, lz) == 0) continue;
+            int state = lookup.stateId(lx, fy, lz);
+            if (stands && standsOnGround(state)) continue;
+            return packFloor(y - fy, state);
         }
         return 0;
     }
@@ -1183,8 +1190,12 @@ public final class SurfaceData {
                     floor[row + lx] = NO_HEIGHT;
                     continue;
                 }
-                int ground = blocks != null && standsOnGround(blocks[blockOff + i]) ? h - 1 : h;
                 int depth = floors == null ? 0 : floorDepth(floors[blockOff + i]);
+                // A plant, torch... is shaded at the height of the ground it stands on.
+                int ground =
+                        blocks != null && standsOnGround(blockState(blocks[blockOff + i]))
+                                ? depth > 0 ? h - depth : h - 1
+                                : h;
                 surface[row + lx] = (short) ground;
                 // A floor's depth counts from the surface block itself, not the ground it stands
                 // on. A plant under water (kelp, seagrass) stands somewhere above its unseen
@@ -1280,21 +1291,16 @@ public final class SurfaceData {
         }
     }
 
-    /** Whether a surface block stands on the ground below it without filling its own block. */
-    private static boolean standsOnGround(int block) {
-        int id = blockState(block);
-        if (id == 0) return false;
-        try {
-            BlockState state = Block.stateById(id);
-            return state.getFluidState().isEmpty()
-                    && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
-        } catch (RuntimeException exception) {
-            return false;
-        }
+    /**
+     * Whether a block state stands on the ground below it without filling its own block: no hitbox
+     * and no fluid (plants, torches, rails...).
+     */
+    public static boolean standsOnGround(int stateId) {
+        return (stateFlags(stateId) & STANDS) != 0;
     }
 
     // Per block state, built once from the registry (the same on both sides of a connection).
-    private static final byte CLEAR = 1, SEES_THROUGH = 2, WATER_PLANT = 4;
+    private static final byte CLEAR = 1, SEES_THROUGH = 2, WATER_PLANT = 4, STANDS = 8;
     private static volatile byte @Nullable [] stateFlags;
 
     /**
@@ -1343,6 +1349,11 @@ public final class SurfaceData {
                         && color == MapColor.WATER
                         && !(state.getBlock() instanceof LiquidBlock)) {
                     f |= WATER_PLANT;
+                }
+                if (state.getFluidState().isEmpty()
+                        && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
+                                .isEmpty()) {
+                    f |= STANDS;
                 }
                 if (!state.isSolidRender() && !(state.getBlock() instanceof LiquidBlock)) {
                     f |= SEES_THROUGH;
