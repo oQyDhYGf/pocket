@@ -182,7 +182,8 @@ public final class MapScreen extends Screen {
     private boolean dragging;
 
     private Button modeButton;
-    private Button roofCutButton;
+    // Whether the caverns were shown when the setting was last applied.
+    private boolean cavernsApplied;
     private MapToolButton heatmapTool;
     // Shown only when the server can sync the map; the tools are laid out again when that changes.
     private boolean syncShown;
@@ -370,9 +371,10 @@ public final class MapScreen extends Screen {
         return surfaceKey();
     }
 
-    /** Switches between the roof and the caverns, as the map's roof tool does (tests). */
-    void toggleCavernsForTest() {
-        toggleCaverns();
+    /** Shows the caverns or the roof, as the setting does once the map is shown again (tests). */
+    void setCavernsForTest(boolean on) {
+        PocketClient.settings().mapCaverns.edit(Boolean.toString(on));
+        applyCavernsSetting();
     }
 
     /** Holds a 2D/3D switch at {@code progress} (0 = flat map, 1 = 3D), or lets it run (NaN). */
@@ -513,19 +515,6 @@ public final class MapScreen extends Screen {
                                     button -> toggleSync()));
             syncTool.setSelected(this::syncRunning);
         }
-        toolX -= MapToolButton.WIDTH;
-        MapToolButton roofTool =
-                addRenderableWidget(
-                        MapToolButton.toggle(
-                                toolX,
-                                barY,
-                                MapToolButton.ROOF,
-                                UiText.component("Show Nether caverns"),
-                                UiText.component(
-                                        "Show the caverns under the bedrock roof instead of the roof, in 2D and 3D."),
-                                button -> toggleCaverns()));
-        roofTool.setSelected(this::showCaverns);
-        roofCutButton = roofTool;
 
         // Bottom left, above the coordinates: the heatmap's legend, with its scan picker.
         heatScans = currentHeatScans();
@@ -558,7 +547,7 @@ public final class MapScreen extends Screen {
 
         modeTooltipState = -1;
         updateModeButton();
-        applyRoofCutSetting();
+        applyCavernsSetting();
         lastFrameNanos = System.nanoTime();
     }
 
@@ -829,12 +818,14 @@ public final class MapScreen extends Screen {
         return Double.isNaN(shownDarkness) ? 0.0f : MapLighting.stage((float) shownDarkness);
     }
 
-    private void toggleCaverns() {
-        PocketSettings settings = PocketClient.settings();
-        settings.mapCaverns.edit(Boolean.toString(!settings.mapCaverns.get()));
-        settings.store.save();
+    /** Applies the caverns setting, which may have changed on the settings tab. */
+    private void applyCavernsSetting() {
+        boolean caverns = showCaverns();
+        if (caverns != cavernsApplied) {
+            cavernsApplied = caverns;
+            updateFocusYForCenter(false);
+        }
         applyRoofCutSetting();
-        updateFocusYForCenter(false);
     }
 
     /**
@@ -989,9 +980,6 @@ public final class MapScreen extends Screen {
         }
         modeButton.active = mode3D || allowed;
         if (heatmapTool != null) heatmapTool.active = !mode3D;
-        if (roofCutButton != null) {
-            roofCutButton.visible = isCeilingDimension();
-        }
         MapClientService map = PocketClient.map();
         MapPayloads.Capabilities caps = map == null ? null : map.serverCapabilities();
         int area = caps == null ? 0 : caps.max3DAreaChunks();
@@ -2217,9 +2205,9 @@ public final class MapScreen extends Screen {
                 1.0F);
     }
 
-    /** Tools showing in the top-right group (the roof cut joins only in ceiling dimensions). */
+    /** Tools showing in the top-right group (sync joins only where the server offers it). */
     private int visibleTools() {
-        return 3 + (syncShown ? 1 : 0) + (roofCutButton != null && roofCutButton.visible ? 1 : 0);
+        return 3 + (syncShown ? 1 : 0);
     }
 
     private static boolean syncAvailable() {

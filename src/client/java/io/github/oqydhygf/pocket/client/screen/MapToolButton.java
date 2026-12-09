@@ -11,7 +11,7 @@ import net.minecraft.resources.Identifier;
 
 /**
  * One icon of the map's tool group: a white pixel icon tinted for its state, named by its tooltip
- * and narration. Tools that stay on (the heatmap, the cut roof) light up green while on, like the
+ * and narration. Tools that stay on (the heatmap, a running sync) light up green while on, like the
  * mod's other on/off buttons, and say "On" or "Off" in their tooltip and narration, so the state
  * does not rely on color; actions only show a hover wash. The group draws the shared panel and
  * dividers around its tools.
@@ -24,7 +24,6 @@ final class MapToolButton extends PocketButton {
     static final Identifier LOCATE = Pocket.id("map/locate");
     static final Identifier WAYPOINTS = Pocket.id("map/waypoints");
     static final Identifier HEATMAP = Pocket.id("map/heatmap");
-    static final Identifier ROOF = Pocket.id("map/roof");
     static final Identifier SYNC = Pocket.id("map/sync");
 
     private final Identifier icon;

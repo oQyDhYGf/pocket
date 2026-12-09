@@ -53,9 +53,9 @@ public final class MapScreenAccess {
         return screen.surfaceKeyForTest();
     }
 
-    /** Switches between the roof and the caverns, as the map's roof tool does. */
-    public static void toggleCaverns(MapScreen screen) {
-        screen.toggleCavernsForTest();
+    /** Shows the caverns or the roof, as the setting does once the map is shown again. */
+    public static void setCaverns(MapScreen screen, boolean on) {
+        screen.setCavernsForTest(on);
     }
 
     /** Holds a 2D/3D switch at {@code progress} (0 = flat map, 1 = 3D); NaN lets it run. */

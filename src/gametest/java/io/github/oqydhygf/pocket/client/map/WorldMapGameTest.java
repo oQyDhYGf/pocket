@@ -2288,8 +2288,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
 
     /**
      * The Nether's map shows its top by default (the bedrock roof and what is built on it) and,
-     * with the roof tool, the caverns under it, in 2D and 3D. A map the menu shows again later
-     * opens in the dimension the player is in now.
+     * with the caverns setting on, the caverns under it, in 2D and 3D. A map the menu shows again
+     * later opens in the dimension the player is in now.
      */
     private static void testNetherRoofAndCaverns(
             ClientGameTestContext context, TestSingleplayerContext game) {
@@ -2362,11 +2362,10 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client -> {
                     MapScreen screen = (MapScreen) client.gui.screen();
-                    MapScreenAccess.toggleCaverns(screen);
+                    MapScreenAccess.setCaverns(screen, true);
                     check(
-                            PocketClient.settings().mapCaverns.get()
-                                    && caves.equals(MapScreenAccess.surfaceKey(screen)),
-                            "The roof tool must switch the map to the caverns");
+                            caves.equals(MapScreenAccess.surfaceKey(screen)),
+                            "The caverns setting must switch the map to the caverns");
                 });
         context.waitTicks(10);
         context.takeScreenshot("map-nether-caverns");
@@ -2390,7 +2389,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client -> {
                     MapScreen screen = (MapScreen) client.gui.screen();
-                    MapScreenAccess.toggleCaverns(screen);
+                    MapScreenAccess.setCaverns(screen, false);
                     var stream = PocketClient.map().voxelStream();
                     check(
                             stream.roofCut() == Integer.MAX_VALUE

@@ -1217,7 +1217,6 @@
   "pocket.text.show_s_on_the_map.a6a8c8f3": "Show %s on the map.",
   "pocket.text.show_search_padding_and_subchunks_for_ranges_marked.99d9a26c": "Show search padding and subchunks for ranges marked *.",
   "pocket.text.show_selected_fields_above_nearby_entities_uses_server_data_.636664aa": "Show selected fields above nearby entities. Uses server data when available.",
-  "pocket.text.show_the_caverns_under_the_bedrock_roof_instead_of_the_roof_.2c963477": "Show the caverns under the bedrock roof instead of the roof, in 2D and 3D. The caverns button on the map switches this too.",
   "pocket.text.show_the_caverns_under_the_bedrock_roof_instead_of_the_roof_.4d655ad2": "Show the caverns under the bedrock roof instead of the roof, in 2D and 3D.",
   "pocket.text.show_the_custom_name_from_any_angle_through_walls.7e8881b5": "Show the custom name from any angle, through walls.",
   "pocket.text.show_the_first_8_uuid_characters_for_entities_and_owners.837b2e38": "Show the first 8 UUID characters for entities and owners.",
