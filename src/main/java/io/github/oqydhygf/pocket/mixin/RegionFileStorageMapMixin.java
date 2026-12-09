@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.mixin;
 
+import io.github.oqydhygf.pocket.map.MapRegions;
 import io.github.oqydhygf.pocket.map.MapStorageAccess;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import java.io.DataInputStream;
@@ -64,5 +65,25 @@ public abstract class RegionFileStorageMapMixin implements MapStorageAccess.Regi
         DataInputStream stream = region.getChunkDataInputStream(pos);
         if (stream == null) return MapStorageAccess.RawChunk.ABSENT;
         return new MapStorageAccess.RawChunk(null, stream, stamp, true);
+    }
+
+    @Override
+    public Path pocket$folder() {
+        return this.folder;
+    }
+
+    @Override
+    public boolean pocket$readRegionStamps(int regionX, int regionZ, long[] out)
+            throws IOException {
+        // get() leaves the cache order alone: listing a region is not a use of it.
+        RegionFile open = this.regionCache.get(ChunkPos.pack(regionX, regionZ));
+        if (open != null) {
+            ((MapStorageAccess.RegionFileAccess) (Object) open).pocket$readDiskStamps(out);
+            return true;
+        }
+        // Only IOWorker writes region files, and this runs on its thread: a region that is not
+        // open is fully written and not being written to.
+        return MapRegions.readHeaderFile(
+                this.folder.resolve("r." + regionX + "." + regionZ + ".mca"), out);
     }
 }

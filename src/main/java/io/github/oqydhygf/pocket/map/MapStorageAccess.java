@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.map;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.LongPredicate;
 import net.minecraft.nbt.CompoundTag;
@@ -18,6 +19,18 @@ public interface MapStorageAccess {
 
     /** Returned when a chunk currently has an unsaved pending write in {@code IOWorker}. */
     long STAMP_PENDING = -1L;
+
+    /**
+     * The stamp of a chunk saved in a region file: bit 62 marks a disk stamp, and the chunk's
+     * sector offset and Unix save time tell its saved versions apart, even two saves within the
+     * same second, since {@code RegionFile} allocates a fresh sector before freeing the old one.
+     */
+    static long diskStamp(int offset, int timestamp) {
+        if (offset == 0) return STAMP_ABSENT;
+        return (1L << 62)
+                | ((Integer.toUnsignedLong(offset) & 0x3FFF_FFFFL) << 32)
+                | Integer.toUnsignedLong(timestamp);
+    }
 
     /**
      * One stored chunk: absent ({@code present == false}), an already parsed tag (an unsaved
@@ -40,11 +53,24 @@ public interface MapStorageAccess {
 
     interface RegionFileAccess {
         long pocket$readDiskStamp(ChunkPos pos);
+
+        /** Fills {@code out} with the stamps of all {@link MapRegions#CHUNKS} chunks. */
+        void pocket$readDiskStamps(long[] out);
     }
 
     interface RegionStorageAccess {
         RawChunk pocket$readChunkStreamIfPresent(ChunkPos pos, LongPredicate skipStreamForStamp)
                 throws IOException;
+
+        Path pocket$folder();
+
+        /**
+         * Fills {@code out} with a region's chunk stamps, from its open region file or else from
+         * the header on disk, without opening it into the region cache.
+         *
+         * @return {@code false} (and every chunk absent) when the region has no file
+         */
+        boolean pocket$readRegionStamps(int regionX, int regionZ, long[] out) throws IOException;
     }
 
     /**
@@ -95,4 +121,16 @@ public interface MapStorageAccess {
      */
     CompletableFuture<RawChunk> pocket$readChunkBackground(
             ChunkPos pos, LongPredicate skipStreamForStamp);
+
+    /** The folder of the region files this storage writes. */
+    Path pocket$regionFolder();
+
+    /**
+     * Reads the chunk stamps of each region in {@code regions} (packed like chunk positions) at
+     * {@code BACKGROUND} priority. Element {@code i} of the result holds {@link MapRegions#CHUNKS}
+     * stamps for {@code regions[i]}, or is {@code null} when its header could not be read. A chunk
+     * with an unsaved pending write is {@link #STAMP_PENDING}, and one about to be deleted is
+     * {@link #STAMP_ABSENT}.
+     */
+    CompletableFuture<long[][]> pocket$readRegionStampsBackground(long[] regions);
 }

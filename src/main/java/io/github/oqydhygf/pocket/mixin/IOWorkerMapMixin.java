@@ -1,6 +1,11 @@
 package io.github.oqydhygf.pocket.mixin;
 
+import io.github.oqydhygf.pocket.map.MapRegions;
 import io.github.oqydhygf.pocket.map.MapStorageAccess;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.SequencedMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -50,6 +55,58 @@ public abstract class IOWorkerMapMixin implements MapStorageAccess {
                         future.complete(
                                 ((MapStorageAccess.RegionStorageAccess) (Object) this.storage)
                                         .pocket$readChunkStreamIfPresent(pos, skipStreamForStamp));
+                    } catch (Exception exception) {
+                        future.completeExceptionally(exception);
+                    }
+                });
+    }
+
+    @Override
+    public Path pocket$regionFolder() {
+        return ((MapStorageAccess.RegionStorageAccess) (Object) this.storage).pocket$folder();
+    }
+
+    @Override
+    public CompletableFuture<long[][]> pocket$readRegionStampsBackground(long[] regions) {
+        if (this.shutdownRequested.get()) {
+            return CompletableFuture.completedFuture(new long[regions.length][]);
+        }
+        return this.consecutiveExecutor.scheduleWithResult(
+                POCKET$BACKGROUND_PRIORITY,
+                future -> {
+                    long[][] stamps = new long[regions.length][];
+                    if (this.shutdownRequested.get()) {
+                        future.complete(stamps);
+                        return;
+                    }
+                    try {
+                        Map<Long, Integer> index = new HashMap<>();
+                        for (int i = 0; i < regions.length; i++) {
+                            long[] out = new long[MapRegions.CHUNKS];
+                            try {
+                                ((MapStorageAccess.RegionStorageAccess) (Object) this.storage)
+                                        .pocket$readRegionStamps(
+                                                ChunkPos.getX(regions[i]),
+                                                ChunkPos.getZ(regions[i]),
+                                                out);
+                                stamps[i] = out;
+                                index.putIfAbsent(regions[i], i);
+                            } catch (IOException unreadable) {
+                                // Stays null: the client counts the region as failed.
+                            }
+                        }
+                        // Writes waiting in the queue are newer than any header.
+                        for (var entry : this.pendingWrites.entrySet()) {
+                            ChunkPos pos = entry.getKey();
+                            Integer i =
+                                    index.get(ChunkPos.pack(pos.getRegionX(), pos.getRegionZ()));
+                            if (i == null) continue;
+                            boolean deleted =
+                                    ((PendingStoreAccessor) entry.getValue()).pocket$data() == null;
+                            stamps[i][pos.getRegionLocalX() + pos.getRegionLocalZ() * 32] =
+                                    deleted ? STAMP_ABSENT : STAMP_PENDING;
+                        }
+                        future.complete(stamps);
                     } catch (Exception exception) {
                         future.completeExceptionally(exception);
                     }
