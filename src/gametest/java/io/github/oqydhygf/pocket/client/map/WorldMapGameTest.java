@@ -79,6 +79,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testServerFillAndUngeneratedWithoutLoading(context, game);
                 testRefreshUnchangedStampFastAndChangedReplace(context, game);
                 testRefreshNotGeneratedBecomesPresent(context, game);
+                testWholeMapSync(context, game);
                 testPermissionSettings(context, game);
                 test3DZoomLimitStreamingAndGpuPersistence(context, game);
                 testTexturesWaypointsAndHeatmap(context, game);
@@ -594,6 +595,156 @@ public final class WorldMapGameTest implements FabricClientGameTest {
 
     private static void forgetCheckedChunks() {
         ((MapClientServiceAccessor) (Object) PocketClient.map()).pocketTest$checkedAt().clear();
+    }
+
+    private static void testWholeMapSync(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        context.setScreen(() -> null);
+        String overworld = "minecraft:overworld";
+        // In region r.2.2.mca: saved on the server, then forgotten by the client's map.
+        int cx = 70;
+        int cz = 70;
+        game.getServer().runCommand("tp @a " + (cx * 16 + 8) + " 12 " + (cz * 16 + 8));
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(10);
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            ServerLevel level = server.overworld();
+                            for (int x = cx * 16; x < cx * 16 + 16; x++) {
+                                for (int z = cz * 16; z < cz * 16 + 16; z++) {
+                                    level.setBlock(
+                                            new BlockPos(x, 10, z),
+                                            Blocks.EMERALD_BLOCK.defaultBlockState(),
+                                            2);
+                                }
+                            }
+                            server.saveEverything(false, true, true);
+                        });
+        game.getServer().runCommand("tp @a 8 10 8");
+        game.getConnection().waitForClientboundPackets();
+        boolean unloaded = false;
+        for (int i = 0; i < 600 && !unloaded; i++) {
+            unloaded =
+                    game.getServer()
+                            .computeOnServer(
+                                    server ->
+                                            server.overworld().getChunkSource().getChunkNow(cx, cz)
+                                                    == null);
+            if (!unloaded) context.waitTicks(2);
+        }
+        check(unloaded, "Test precondition: chunk (70,70) did not unload on the server");
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            server.saveEverything(false, true, true);
+                            server.overworld().getChunkSource().chunkMap.synchronize(true).join();
+                        });
+        context.runOnClient(
+                client -> {
+                    MapClientService map = PocketClient.map();
+                    map.flush();
+                    try {
+                        Files.deleteIfExists(map.store().tilePath(overworld, 2, 2));
+                    } catch (Exception exception) {
+                        throw new AssertionError(exception);
+                    }
+                    map.worldClosed();
+                });
+        context.waitFor(client -> PocketClient.map().ready(), 200);
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            for (var p : server.getPlayerList().getPlayers()) {
+                                MapServerService.sendCapabilities(p);
+                            }
+                        });
+        context.waitFor(client -> PocketClient.map().syncAvailable(), 100);
+
+        // 1. With the map closed, a sync brings the forgotten chunk back from storage.
+        context.runOnClient(
+                client -> check(PocketClient.map().startSync(overworld), "A map sync must start"));
+        context.waitFor(client -> PocketClient.map().sync().progress() > 0.0, 600);
+        context.takeScreenshot("map-sync-hud");
+        context.waitFor(client -> !PocketClient.map().sync().running(), 2400);
+        context.runOnClient(
+                client -> {
+                    MapSync sync = PocketClient.map().sync();
+                    check(sync.phase() == MapSync.Phase.DONE, "The sync must finish");
+                    check(sync.newChunks() >= 1, "The sync must bring back forgotten chunks");
+                    check(
+                            sync.failedChunks() == 0 && sync.failedRegions() == 0,
+                            "Every saved chunk must be readable");
+                });
+        context.waitFor(
+                client -> {
+                    MapTileStore store = PocketClient.map().store();
+                    store.requestTileAsync(overworld, 0, 2, 2);
+                    MapTile tile = store.getLoadedTile(overworld, 2, 2);
+                    return tile != null
+                            && tile.status(MapTile.localIndex(cx, cz))
+                                    == SurfaceData.STATUS_PRESENT;
+                },
+                200);
+        context.runOnClient(
+                client -> {
+                    MapTile tile = PocketClient.map().store().getLoadedTile(overworld, 2, 2);
+                    int idx = MapTile.localIndex(cx, cz);
+                    check(
+                            ((tile.colorAt(idx, 8, 8) & 0xFF) >> 2) == MapColor.EMERALD.id,
+                            "The synced chunk must show its emerald roof");
+                    check(tile.stamp(idx) != 0L, "Synced chunks must keep the server's stamp");
+                });
+        boolean loaded =
+                game.getServer()
+                        .computeOnServer(
+                                server ->
+                                        server.overworld().getChunkSource().getChunkNow(cx, cz)
+                                                != null);
+        check(!loaded, "The server must not load chunks to answer a sync");
+
+        // 2. A second sync finds everything up to date and sends no surface again.
+        context.runOnClient(client -> check(PocketClient.map().startSync(overworld), "Sync again"));
+        context.waitFor(client -> !PocketClient.map().sync().running(), 2400);
+        context.runOnClient(
+                client -> {
+                    MapSync sync = PocketClient.map().sync();
+                    check(sync.phase() == MapSync.Phase.DONE, "The second sync must finish");
+                    check(
+                            sync.newChunks() == 0 && sync.updatedChunks() == 0,
+                            "Nothing changed, so nothing must be sent again: "
+                                    + sync.newChunks()
+                                    + " new, "
+                                    + sync.updatedChunks()
+                                    + " updated");
+                    check(sync.unchangedChunks() > 0, "Up-to-date chunks must be counted");
+                });
+
+        // 3. A server that turns sync off stops a sync instead of leaving it waiting.
+        MapServerConfig original = MapServerService.config().copy();
+        try {
+            MapServerConfig noSync = original.copy();
+            noSync.allowMapSync = false;
+            game.getServer().runOnServer(server -> MapServerService.applyConfig(server, noSync));
+            context.runOnClient(
+                    client -> check(PocketClient.map().startSync(overworld), "Starts, then asks"));
+            context.waitFor(client -> !PocketClient.map().sync().running(), 600);
+            context.runOnClient(
+                    client -> {
+                        MapSync sync = PocketClient.map().sync();
+                        check(sync.phase() == MapSync.Phase.FAILED, "A denied sync must fail");
+                        check(
+                                sync.failure() == MapSync.Failure.DISABLED,
+                                "A denied sync must say sync is off: " + sync.failure());
+                    });
+        } finally {
+            game.getServer().runOnServer(server -> MapServerService.applyConfig(server, original));
+        }
+        // 4. The map shows its sync tool next to the others, and stays open for the next tests.
+        context.runOnClient(client -> client.player.connection.sendCommand("pocket map"));
+        context.waitForScreen(MapScreen.class);
+        context.waitTicks(5);
+        context.takeScreenshot("map-sync-tool");
     }
 
     private static void testPermissionSettings(
