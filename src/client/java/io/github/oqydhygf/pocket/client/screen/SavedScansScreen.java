@@ -374,8 +374,8 @@ public final class SavedScansScreen extends Screen {
                                     Tooltip.create(
                                             UiText.component(
                                                     scan.areaVisible()
-                                                            ? "Hide this scan's bounding box."
-                                                            : "Outline this scan's start/end bounds.")))
+                                                            ? "Hide this scan's area outline."
+                                                            : "Outline this scan's area.")))
                             .build();
             PocketStyle.selected(area, scan::areaVisible);
             String command =

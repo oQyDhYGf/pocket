@@ -144,7 +144,7 @@ public final class ScanPresetsScreen extends Screen {
                             .tooltip(
                                     Tooltip.create(
                                             UiText.component(
-                                                    "Delete preset %s. Saved scan marks are kept.",
+                                                    "Delete preset %s. Existing scans are kept.",
                                                     name)))
                             .danger()
                             .build();

@@ -1072,7 +1072,7 @@ public final class BlockScanner {
                     .getChat()
                     .addClientSystemMessage(
                             UiText.component(
-                                    "Loaded scan complete. Blocks found: %s, newly marked: %s. %s",
+                                    "Loaded chunks scanned: %s blocks found, %s new. %s",
                                     scan.found, scan.added, waiting));
         }
     }
