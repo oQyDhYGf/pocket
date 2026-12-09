@@ -1800,7 +1800,9 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 });
         // A platform with a sunken pool, fed by a water tower; a lava tower beside it.
         server.runCommand("fill 46 40 -42 73 40 -14 minecraft:smooth_stone");
-        server.runCommand("fill 46 39 -42 73 39 -14 minecraft:stone");
+        // Down to solid ground of its own: a cave the world happens to have below would swallow
+        // the pool's sand floor.
+        server.runCommand("fill 46 37 -42 73 39 -14 minecraft:stone");
         server.runCommand("fill 55 40 -40 60 40 -35 minecraft:water");
         server.runCommand("fill 56 39 -39 59 39 -36 minecraft:sand");
         server.runCommand("fill 50 41 -40 52 44 -38 minecraft:stone_bricks");
@@ -1851,6 +1853,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         server.runCommand("fill 46 41 -12 51 41 -8 minecraft:stone");
         server.runCommand("fill 47 42 -11 50 42 -9 minecraft:stone");
         server.runCommand("fill 54 33 -12 72 40 -3 minecraft:air");
+        // The gravel and sand fall into any cave the world has below, so they rest on stone.
+        server.runCommand("fill 54 29 -12 72 31 -3 minecraft:stone");
         server.runCommand("fill 54 32 -12 72 32 -3 minecraft:gravel");
         server.runCommand("fill 54 33 -12 59 35 -3 minecraft:sand");
         server.runCommand("fill 60 33 -12 63 33 -3 minecraft:sand");
