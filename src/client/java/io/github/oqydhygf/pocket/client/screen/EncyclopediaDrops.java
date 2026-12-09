@@ -33,7 +33,7 @@ final class EncyclopediaDrops {
 
     private static final String NOTE =
             UiText.mark(
-                    "The chance of at least one without Looting and with Looting III, and how many can drop, for a kill by a player. Drops marked * need a condition, shown when hovering them, and show their odds when it holds. Hover an item for its average. Equipment a mob carries and drops from its own code, such as the wither's nether star, are not listed.");
+                    "Chance of at least one, and how many can drop, for a player kill without Looting and with Looting III. Drops marked * need a condition (hover to see it); their odds assume it holds. Hover an item for its average. Not listed: equipment a mob carries, and drops from its own code like the wither's nether star.");
 
     /** Marks drops that need a condition. */
     private static final String CONDITIONAL = "*";

@@ -271,7 +271,7 @@ public final class BlockEncyclopediaScreen extends Screen {
                                 .tooltip(
                                         Tooltip.create(
                                                 UiText.component(
-                                                        "Defaults: test default states. Any state: find one state matching all filters.")))
+                                                        "Defaults: check each block's default state. Any state: a block matches if one of its states passes every filter.")))
                                 .build());
         EncyclopediaStyle.footer(
                 this,

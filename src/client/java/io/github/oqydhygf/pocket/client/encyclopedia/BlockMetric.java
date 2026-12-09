@@ -15,12 +15,12 @@ public enum BlockMetric {
             "Movable",
             "Physics",
             true,
-            "A piston can push this state without breaking it, away from world boundaries. Includes push-only states."),
+            "A piston can push this state without breaking it (ignoring world limits). Includes push-only states."),
     STICKY(
             "Sticky",
             "Physics",
             true,
-            "Can follow slime or honey when moved by a piston. Excludes immovable, break-on-push, and push-only states. Slime and honey do not stick together."),
+            "Slime or honey blocks moved by a piston pull it along. Excludes immovable, break-on-push and push-only states; slime and honey don't stick to each other."),
     WATERLOGGABLE(
             "Waterloggable",
             "Physics",
@@ -56,22 +56,15 @@ public enum BlockMetric {
             "Obstructs cactus",
             "Physics",
             true,
-            "Prevents cactus survival beside it: this state is solid or contains lava."),
+            "A cactus next to it breaks: this state is solid or holds lava."),
     RANDOM_TICKABLE(
             "Random tickable",
             "Updates",
             true,
             "This state receives random block ticks. Mature or inactive states may differ."),
-    FALLING(
-            "Falling block",
-            "Physics",
-            true,
-            "Uses falling-block behavior; support still determines whether it falls."),
+    FALLING("Falling block", "Physics", true, "Falls like sand when nothing holds it up."),
     COLLISION(
-            "Has collision",
-            "Geometry",
-            true,
-            "Has a nonempty collision shape with no entity context."),
+            "Has collision", "Geometry", true, "Has a collision shape, checked without an entity."),
     FULL_CUBE("Full cube", "Geometry", true, "Collision fills one complete block."),
     FULL_TOP(
             "Full top face",
@@ -82,7 +75,7 @@ public enum BlockMetric {
             "Full side face",
             "Geometry",
             true,
-            "At least one horizontal boundary face has full collision. Shape shows each direction."),
+            "At least one side face is fully solid. The Shape tab shows each side."),
     OPAQUE("Opaque", "Light", true, "Occlusion shape fills a complete block."),
     OPACITY(
             "Opacity",
@@ -104,7 +97,7 @@ public enum BlockMetric {
             "Gets flushed",
             "Physics",
             true,
-            "Can be occupied by flowing water, excluding liquid containers. Flow direction and neighboring faces still control access."),
+            "Flowing water washes it away. Flow direction and neighboring faces decide whether water reaches it."),
     BLOCKS_MOTION(
             "Legacy blocks motion",
             "Physics",
@@ -131,7 +124,7 @@ public enum BlockMetric {
             "Side gap",
             "Geometry",
             false,
-            "Pixels from side boundaries to exposed collision surfaces. Shape shows each face and its open area.");
+            "Pixels from the sides to exposed collision surfaces. The Shape tab shows each face and its open area.");
 
     private final String label;
     private final String group;
