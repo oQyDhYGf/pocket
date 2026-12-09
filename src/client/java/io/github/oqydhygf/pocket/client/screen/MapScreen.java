@@ -299,17 +299,9 @@ public final class MapScreen extends Screen {
         heatmap.invalidate();
     }
 
-    /** Forces night (or day) on the 2D map at once, without easing into it (tests). */
-    void setNightModeForTest(boolean on) {
-        PocketSettings settings = PocketClient.settings();
-        settings.mapNight.edit(
-                on ? PocketSettings.MAP_NIGHT_ALWAYS : PocketSettings.MAP_NIGHT_NEVER);
-        shownDarkness = Double.NaN;
-    }
-
-    /** Lets the 2D map follow the world's time again, at once (tests). */
-    void followWorldTimeForTest() {
-        PocketClient.settings().mapNight.edit(PocketSettings.MAP_NIGHT_WORLD_TIME);
+    /** Sets the 2D map's time and shows it at once, without easing into it (tests). */
+    void setTimeForTest(String time) {
+        PocketClient.settings().mapTime.edit(time);
         shownDarkness = Double.NaN;
     }
 
@@ -487,18 +479,6 @@ public final class MapScreen extends Screen {
                                     rebuildWidgets();
                                 }));
         heatmapTool.setSelected(() -> heatmapOn);
-        toolX -= MapToolButton.WIDTH;
-        MapToolButton nightTool =
-                addRenderableWidget(
-                        MapToolButton.toggle(
-                                toolX,
-                                barY,
-                                MapToolButton.NIGHT,
-                                UiText.component("Night mode"),
-                                UiText.component(
-                                        "Darken the 2D map to night, so what torches, lava and other lights light stands out. Off, it follows the world's time of day (unless the map settings say otherwise)."),
-                                button -> toggleNight()));
-        nightTool.setSelected(this::alwaysNight);
         toolX -= MapToolButton.WIDTH;
         addRenderableWidget(
                 MapToolButton.action(
@@ -818,28 +798,14 @@ public final class MapScreen extends Screen {
         return cavesKey != null && showCaverns() ? cavesKey : dimension;
     }
 
-    private boolean alwaysNight() {
-        return PocketSettings.MAP_NIGHT_ALWAYS.equals(PocketClient.settings().mapNight.get());
-    }
-
-    /** Switches the 2D map between always night and following the world's time. */
-    private void toggleNight() {
-        PocketSettings settings = PocketClient.settings();
-        settings.mapNight.edit(
-                alwaysNight()
-                        ? PocketSettings.MAP_NIGHT_WORLD_TIME
-                        : PocketSettings.MAP_NIGHT_ALWAYS);
-        settings.store.save();
-    }
-
     /**
      * How dark the 2D map should be, 0 (day) to 1 (night): as the settings say, or following the
      * time of day where the player is, when the map shows that dimension.
      */
     private double targetDarkness() {
-        String mode = PocketClient.settings().mapNight.get();
-        if (PocketSettings.MAP_NIGHT_ALWAYS.equals(mode)) return 1.0;
-        if (PocketSettings.MAP_NIGHT_NEVER.equals(mode)) return 0.0;
+        String time = PocketClient.settings().mapTime.get();
+        if (PocketSettings.MAP_TIME_NIGHT.equals(time)) return 1.0;
+        if (PocketSettings.MAP_TIME_DAY.equals(time)) return 0.0;
         ClientLevel level = minecraft == null ? null : minecraft.level;
         if (level == null || !level.dimension().identifier().toString().equals(dimension)) {
             return 0.0;
@@ -2255,7 +2221,7 @@ public final class MapScreen extends Screen {
 
     /** Tools showing in the top-right group (the roof cut joins only in ceiling dimensions). */
     private int visibleTools() {
-        return 4 + (syncShown ? 1 : 0) + (roofCutButton != null && roofCutButton.visible ? 1 : 0);
+        return 3 + (syncShown ? 1 : 0) + (roofCutButton != null && roofCutButton.visible ? 1 : 0);
     }
 
     private static boolean syncAvailable() {

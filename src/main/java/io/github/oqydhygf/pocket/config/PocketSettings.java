@@ -29,9 +29,9 @@ public final class PocketSettings {
     public static final String MAP_DETAILED_TEXTURES = UiText.mark("Detailed textures");
     public static final String MAP_TEXTURE_COLORS = UiText.mark("Texture colors");
     public static final String MAP_CLASSIC_COLORS = UiText.mark("Classic colors");
-    public static final String MAP_NIGHT_WORLD_TIME = UiText.mark("Follow world time");
-    public static final String MAP_NIGHT_ALWAYS = UiText.mark("Always night");
-    public static final String MAP_NIGHT_NEVER = UiText.mark("Never");
+    public static final String MAP_TIME_WORLD = UiText.mark("World time");
+    public static final String MAP_TIME_DAY = UiText.mark("Day");
+    public static final String MAP_TIME_NIGHT = UiText.mark("Night");
 
     public final ConfigStore store;
     public final Setting<Boolean> overlays;
@@ -139,7 +139,7 @@ public final class PocketSettings {
     public final Setting<Boolean> mapFillUnseen;
     public final Setting<Boolean> mapRefreshSaved;
     public final Setting<String> map2dStyle;
-    public final Setting<String> mapNight;
+    public final Setting<String> mapTime;
     public final Setting<Boolean> map3dTextures;
     public final Setting<Boolean> mapCaverns;
     public final Setting<Boolean> mapLive3DUpdates;
@@ -1122,18 +1122,15 @@ public final class PocketSettings {
                                                 MAP_TEXTURE_COLORS,
                                                 MAP_CLASSIC_COLORS)))
                         .inSection("Appearance", -5);
-        mapNight =
+        mapTime =
                 store.register(
                                 Setting.choice(
-                                        "map.night",
+                                        "map.time",
                                         "Map",
-                                        "2D map at night",
-                                        "Follow world time darkens the 2D map as night falls where you are (and a little in rain), so what torches, lava and other lights light stands out. Always night keeps it dark, Never keeps it in daylight. The night tool on the map switches between Always night and Follow world time.",
-                                        MAP_NIGHT_WORLD_TIME,
-                                        List.of(
-                                                MAP_NIGHT_WORLD_TIME,
-                                                MAP_NIGHT_ALWAYS,
-                                                MAP_NIGHT_NEVER)))
+                                        "2D map time",
+                                        "World time follows the time of day and weather where you are. Night makes torches, lava and other lights stand out.",
+                                        MAP_TIME_WORLD,
+                                        List.of(MAP_TIME_WORLD, MAP_TIME_DAY, MAP_TIME_NIGHT)))
                         .inSection("Appearance", -5);
         map3dTextures =
                 toggle(

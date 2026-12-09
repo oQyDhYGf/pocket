@@ -13,6 +13,7 @@ import io.github.oqydhygf.pocket.client.screen.WaypointEditScreen;
 import io.github.oqydhygf.pocket.client.screen.WaypointsScreen;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointShare;
+import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.map.MapPayloads;
 import io.github.oqydhygf.pocket.map.MapServerConfig;
 import io.github.oqydhygf.pocket.map.MapServerService;
@@ -84,7 +85,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 test3DZoomLimitStreamingAndGpuPersistence(context, game);
                 testTexturesWaypointsAndHeatmap(context, game);
                 testSeeThroughGallery(context, game);
-                testLightAndNightMode(context, game);
+                testLightByDayAndNight(context, game);
                 test3DFaithfulScene(context, game);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
@@ -1452,10 +1453,10 @@ public final class WorldMapGameTest implements FabricClientGameTest {
 
     /**
      * A dark stone yard lit by torches, lanterns, glowstone, a campfire and a lava pool,
-     * photographed by day and in night mode, zoomed out and up close. Light placed after the map
+     * photographed by day and at night, zoomed out and up close. Light placed after the map
      * recorded the yard must reach it too.
      */
-    private static void testLightAndNightMode(
+    private static void testLightByDayAndNight(
             ClientGameTestContext context, TestSingleplayerContext game) {
         var server = game.getServer();
         server.runCommand("forceload add -64 50 -41 73");
@@ -1506,13 +1507,15 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     if (!(client.gui.screen() instanceof MapScreen)) MapScreen.open(client, null);
                     MapScreen screen = (MapScreen) client.gui.screen();
                     if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
-                    MapScreenAccess.setNightMode(screen, false);
+                    MapScreenAccess.setTime(screen, PocketSettings.MAP_TIME_DAY);
                     screen.setViewImmediate(-52.5, 61.5, 2.6);
                 });
         context.waitTicks(6);
         context.takeScreenshot("light-day");
         context.runOnClient(
-                client -> MapScreenAccess.setNightMode((MapScreen) client.gui.screen(), true));
+                client ->
+                        MapScreenAccess.setTime(
+                                (MapScreen) client.gui.screen(), PocketSettings.MAP_TIME_NIGHT));
         context.waitTicks(6);
         context.takeScreenshot("light-night");
         context.runOnClient(
@@ -1520,7 +1523,9 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.waitTicks(6);
         context.takeScreenshot("light-night-closeup");
         context.runOnClient(
-                client -> MapScreenAccess.setNightMode((MapScreen) client.gui.screen(), false));
+                client ->
+                        MapScreenAccess.setTime(
+                                (MapScreen) client.gui.screen(), PocketSettings.MAP_TIME_DAY));
         context.waitTicks(6);
         context.takeScreenshot("light-day-closeup");
 
@@ -1528,7 +1533,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client -> {
                     MapScreen screen = (MapScreen) client.gui.screen();
-                    MapScreenAccess.followWorldTime(screen);
+                    MapScreenAccess.setTime(screen, PocketSettings.MAP_TIME_WORLD);
                     screen.setViewImmediate(-52.5, 61.5, 2.6);
                     float noon = MapScreenAccess.darkness(screen);
                     check(noon == 0.0f, "Noon must be day on the map: " + noon);

@@ -10,14 +10,9 @@ public final class MapScreenAccess {
         screen.setHeatmapForTest(on);
     }
 
-    /** Forces night (or day) on the 2D map at once. */
-    public static void setNightMode(MapScreen screen, boolean on) {
-        screen.setNightModeForTest(on);
-    }
-
-    /** Lets the 2D map follow the world's time again, at once. */
-    public static void followWorldTime(MapScreen screen) {
-        screen.followWorldTimeForTest();
+    /** Sets the 2D map's time (a {@code PocketSettings.MAP_TIME_*} choice) and shows it at once. */
+    public static void setTime(MapScreen screen, String time) {
+        screen.setTimeForTest(time);
     }
 
     /** The darkness the 2D map is drawn at now, 0 (day) to 1 (night). */
