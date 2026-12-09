@@ -101,7 +101,7 @@ public final class SurfaceData {
      * Bumped whenever the same surface data draws differently ({@link #relief}, the classic colors,
      * the light in the images' alpha), so saved zoomed-out images are redrawn.
      */
-    public static final int DRAWING = 3;
+    public static final int DRAWING = 4;
 
     /** How far under a column's surface (water or see-through block) its floor is looked for. */
     public static final int MAX_FLOOR_DEPTH = 64;
@@ -1386,9 +1386,12 @@ public final class SurfaceData {
                         - (around > 0 ? FOOT_PER_BLOCK : BROW_PER_BLOCK) * around;
         // Every step of a staircase looks alike, so they alternate a little to tell them apart.
         if (w * e == -1 || n * s == -1) shade += (h & 1) == 0 ? STAIR_BANDING : -STAIR_BANDING;
-        // Higher ground is brighter.
-        shade += HEIGHT_PER_BLOCK * Math.clamp(h - SEA_LEVEL, 0, HEIGHT_ABOVE);
-        return shade;
+        return shade + heightShade(h);
+    }
+
+    /** How much brighter ground at height {@code h} is for lying above sea level. */
+    private static float heightShade(int h) {
+        return HEIGHT_PER_BLOCK * Math.clamp(h - SEA_LEVEL, 0, HEIGHT_ABOVE);
     }
 
     private static int level(float shade) {
@@ -1425,6 +1428,29 @@ public final class SurfaceData {
                 out[o + 2] = level(shade - FOOT_PER_BLOCK * (sw - mean));
                 out[o + 3] = level(shade - FOOT_PER_BLOCK * (se - mean));
             }
+        }
+    }
+
+    /**
+     * Shades a chunk's glass-like surfaces ({@link #isGlassy}) as level panes, in its {@link
+     * #relief} {@code shade} and, unless null, its {@link #reliefCorners} {@code corners}: as
+     * brightly as level ground at their height in {@code window}. Glass casts no relief of its own
+     * ({@link #copyIntoWindows}), so it would otherwise take that of the ground under it, and a
+     * flat glass roof would look as uneven as that ground.
+     */
+    public static void levelGlass(
+            short[] window,
+            int @Nullable [] blocks,
+            int blockOff,
+            int[] shade,
+            int @Nullable [] corners) {
+        if (blocks == null) return;
+        for (int i = 0; i < COLUMNS; i++) {
+            if (!isGlassy(blockState(blocks[blockOff + i]))) continue;
+            int h = window[((i >>> 4) + 1) * WINDOW + (i & 15) + 1];
+            int level = h == NO_HEIGHT ? FLAT_SHADE : level(FLAT_SHADE / 255.0f + heightShade(h));
+            shade[i] = level;
+            if (corners != null) Arrays.fill(corners, i * 4, i * 4 + 4, level);
         }
     }
 
@@ -1625,6 +1651,7 @@ public final class SurfaceData {
         byte[] packed = scratch.packedColors;
         System.arraycopy(colors, colorOff, packed, 0, COLUMNS);
         relief(surfaceWindow, scratch.shade);
+        levelGlass(surfaceWindow, blocks, blockOff, scratch.shade, null);
         relief(floorWindow, scratch.floorShade);
         int[] pixels = scratch.chunkPixels;
         with.colorChunk(

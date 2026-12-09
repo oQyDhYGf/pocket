@@ -261,6 +261,7 @@ final class MapDetailLayer {
                 SurfaceData.relief(surface, shade);
                 SurfaceData.relief(floor, floorShade);
                 SurfaceData.reliefCorners(surface, corners);
+                SurfaceData.levelGlass(surface, blocks, off, shade, corners);
                 SurfaceData.reliefCorners(floor, floorCorners);
                 colorizer.resolve(
                         packed, blocks, floors, off, shade, floorShade, cx << 4, cz << 4, cols);

@@ -292,6 +292,51 @@ final class SurfaceSeeThroughTest {
     }
 
     @Test
+    void glassShadesAsALevelPane() {
+        // A glass roof at 70 over ground with a pit and a mound: the ground keeps its relief, but
+        // the roof over it is as bright as level ground everywhere.
+        short[] heights = new short[SurfaceData.COLUMNS];
+        Arrays.fill(heights, (short) 64);
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        int[] floors = new int[SurfaceData.COLUMNS];
+        int glass = SurfaceData.packBlock(id(Blocks.GLASS), -1);
+        for (int z = 4; z <= 11; z++) {
+            for (int x = 4; x <= 11; x++) {
+                int i = (z << 4) | x;
+                heights[i] = 70;
+                blocks[i] = glass;
+                int ground = x == 6 && z == 6 ? 63 : x == 9 && z == 9 ? 65 : 64;
+                floors[i] = SurfaceData.packFloor(70 - ground, id(Blocks.GRASS_BLOCK));
+            }
+        }
+        short[] surface = new short[SurfaceData.WINDOW_CELLS];
+        short[] floor = new short[SurfaceData.WINDOW_CELLS];
+        Arrays.fill(surface, SurfaceData.NO_HEIGHT);
+        Arrays.fill(floor, SurfaceData.NO_HEIGHT);
+        SurfaceData.copyIntoWindows(heights, 0, blocks, floors, 0, 0, 0, surface, floor);
+        int[] shade = new int[SurfaceData.COLUMNS];
+        int[] corners = new int[SurfaceData.COLUMNS * 4];
+        SurfaceData.relief(surface, shade);
+        SurfaceData.reliefCorners(surface, corners);
+        int pitEdge = (6 << 4) | 7;
+        int plain = (4 << 4) | 11;
+        assertNotEquals(shade[plain], shade[pitEdge], "Without leveling, glass follows");
+        SurfaceData.levelGlass(surface, blocks, 0, shade, corners);
+        int level = shade[plain];
+        for (int z = 4; z <= 11; z++) {
+            for (int x = 4; x <= 11; x++) {
+                int i = (z << 4) | x;
+                assertEquals(level, shade[i], "Roof at " + x + ", " + z);
+                for (int k = 0; k < 4; k++) assertEquals(level, corners[i * 4 + k]);
+            }
+        }
+        int[] ground = new int[SurfaceData.COLUMNS];
+        SurfaceData.relief(floor, ground);
+        assertNotEquals(ground[plain], ground[pitEdge], "The ground keeps its relief");
+        assertEquals(SurfaceData.FLAT_SHADE, shade[0], "The ground around is left as it is");
+    }
+
+    @Test
     void floorHeightsCountFromTheSurfaceBlock() {
         // A torch stands on its ground (shaded at 64), and its floor lies one block under it.
         short[] heights = new short[SurfaceData.COLUMNS];
