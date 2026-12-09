@@ -106,6 +106,10 @@ public final class MapScreen extends Screen {
     private static final int CLICK_SLOP = 4;
     private static final int LEGEND_WIDTH = 168;
     private static final int LEGEND_PAD = 6;
+
+    /** Height of each line of the empty legend's message. */
+    private static final int LEGEND_LINE = 10;
+
     private static final int LEGEND_PICKER_Y = 18;
     private static final long HINT_NANOS = 7_000_000_000L;
 
@@ -2928,7 +2932,7 @@ public final class MapScreen extends Screen {
         // Empty, it grows to fit its message however many lines it wraps to.
         int h =
                 empty
-                        ? 18 + emptyLegendLines(w).size() * 10 + 4
+                        ? 18 + emptyLegendLines(w).size() * LEGEND_LINE + 4
                         : (legendHasPicker ? LEGEND_PICKER_Y + 22 : 18) + 20;
         int y = height - 8 - READOUT_HEIGHT - 4 - h;
         return new int[] {8, y, w, h};
@@ -2956,7 +2960,7 @@ public final class MapScreen extends Screen {
             int lineY = y + 18;
             for (var line : emptyLegendLines(w)) {
                 graphics.text(font, line, x + LEGEND_PAD, lineY, PocketStyle.MUTED, false);
-                lineY += 10;
+                lineY += LEGEND_LINE;
             }
             return;
         }
