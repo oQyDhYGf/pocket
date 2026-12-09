@@ -251,10 +251,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             s.surfacePlants[i] = water && look.onGround(states[i]) ? states[i] : 0;
             if (water && !look.isFluid(states[i])) states[i] = WATER;
             int floor = floors == null ? 0 : SurfaceData.floorState(floors[blockOff + i]);
-            s.grounds[i] =
-                    look.topColor(floor) == 0 || look.onGround(floor) || look.isFluid(floor)
-                            ? 0
-                            : floor;
+            s.grounds[i] = look.topColor(floor) == 0 || standsOver(floor) ? 0 : floor;
             s.groundDepths[i] =
                     s.grounds[i] == 0 ? 0 : SurfaceData.floorDepth(floors[blockOff + i]);
             biomes[i] = word == 0 ? -1 : SurfaceData.blockBiome(word);
@@ -292,8 +289,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                     out.surfaceTint[i] = tintAt(s, state, i, cx, cz, mixedBiomes);
                 }
                 int under = SurfaceData.floorState(floorWord);
-                if (look.onGround(under)) {
-                    // A plant under glass, a pane...: drawn over the ground around it.
+                if (standsOver(under)) {
+                    // A plant, a fence... under glass or a pane: drawn over the ground around it.
                     out.floorTop[i] = under;
                     out.floorTopTint[i] = tintAt(s, under, i, cx, cz, mixedBiomes);
                     under = floorNear(s, i, BlockAppearance.fallbackGround());
@@ -324,7 +321,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             int depth = SurfaceData.floorDepth(floorWord);
             int floor = SurfaceData.floorState(floorWord);
             int plant = s.surfacePlants[i];
-            if (plant == 0 && look.onGround(floor)) plant = floor;
+            if (plant == 0 && standsOver(floor)) plant = floor;
             if (plant == 0 && depth == 0) continue;
             // Water: darker as it deepens, over its floor when that is known. A plant reaching the
             // surface is seen through almost no water; one deeper down is the recorded floor, over
@@ -353,6 +350,17 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 out.seabedCover[i] = Math.clamp(1.0f - (1.0f - total) / (1.0f - cover), 0, 1);
             }
         }
+    }
+
+    /**
+     * Whether a recorded floor block only partly fills its block (a plant, kelp, a sea pickle, a
+     * coral fan, a waterlogged fence...), so the ground under it is guessed from the columns around
+     * it and it is drawn over that.
+     */
+    private boolean standsOver(int floor) {
+        return floor != 0
+                && !look.isFluid(floor)
+                && (look.onGround(floor) || SurfaceData.seesThrough(floor));
     }
 
     /**

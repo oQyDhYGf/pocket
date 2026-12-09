@@ -1202,12 +1202,21 @@ public final class SurfaceData {
                 surface[row + lx] = (short) ground;
                 // A floor's depth counts from the surface block itself, not the ground it stands
                 // on. A plant under water (kelp, seagrass) stands somewhere above its unseen
-                // seabed, so it shades as level with the seabed around it.
+                // seabed, so it shades as level with the seabed around it; a floor that stands on
+                // the block under it (a sea pickle, coral, a fence) shades as that block.
                 int floorState = depth == 0 ? 0 : floorState(floors[blockOff + i]);
                 floor[row + lx] =
                         depth == 0
                                 ? (short) ground
-                                : isWaterPlant(floorState) ? NO_HEIGHT : (short) (h - depth);
+                                : isWaterPlant(floorState)
+                                        ? NO_HEIGHT
+                                        : (short)
+                                                (shadesAsGround(floorState)
+                                                                || (stateFlags(floorState)
+                                                                                & NO_HITBOX)
+                                                                        != 0
+                                                        ? h - depth - 1
+                                                        : h - depth);
             }
         }
     }
@@ -1303,7 +1312,13 @@ public final class SurfaceData {
     }
 
     // Per block state, built once from the registry (the same on both sides of a connection).
-    private static final byte CLEAR = 1, SEES_THROUGH = 2, WATER_PLANT = 4, STANDS = 8, SLIGHT = 16;
+    private static final byte CLEAR = 1,
+            SEES_THROUGH = 2,
+            WATER_PLANT = 4,
+            STANDS = 8,
+            SLIGHT = 16,
+            // No hitbox, waterlogged or not (not a bare fluid).
+            NO_HITBOX = 32;
     private static volatile byte @Nullable [] stateFlags;
 
     /**
@@ -1363,10 +1378,11 @@ public final class SurfaceData {
                         && !(state.getBlock() instanceof LiquidBlock)) {
                     f |= WATER_PLANT;
                 }
-                if (state.getFluidState().isEmpty()
+                if (!(state.getBlock() instanceof LiquidBlock)
                         && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
                                 .isEmpty()) {
-                    f |= STANDS;
+                    f |= NO_HITBOX;
+                    if (state.getFluidState().isEmpty()) f |= STANDS;
                 }
                 if (isSlight(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO))) {
                     f |= SLIGHT;

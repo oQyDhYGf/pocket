@@ -449,6 +449,19 @@ final class MapDetailLayer {
             addPetals(batch, look, plant, bx, bz, ox, oy, ppb, alpha, shade, plain);
         } else if (look.coverage(plant) == 0.0f && tilted) {
             addFaces(batch, look.tiltedFaces(plant), ox, oy, ppb, alpha, tint, corners, cornerOff);
+        } else if (tilted) {
+            // Under water, kept inside its block: what hangs over the water around it would be
+            // drawn over that water rather than under it (coral fans).
+            addFaces(
+                    batch,
+                    inside(look.topFaces(plant, bx, bz)),
+                    ox,
+                    oy,
+                    ppb,
+                    alpha,
+                    tint,
+                    corners,
+                    cornerOff);
         } else if (look.coverage(plant) == 0.0f) {
             // Grass, crops and other cross-shaped plants: a tint over the ground.
             int color =
@@ -477,6 +490,30 @@ final class MapDetailLayer {
                     corners,
                     cornerOff);
         }
+    }
+
+    /** Faces with their corners pulled inside their block. */
+    private static BlockAppearance.TopFace[] inside(BlockAppearance.TopFace[] faces) {
+        BlockAppearance.TopFace[] out = faces;
+        for (int f = 0; f < faces.length; f++) {
+            float[] c = faces[f].corners();
+            boolean outside = false;
+            for (int v = 0; v < 4 && !outside; v++) {
+                outside = c[v * 4] < 0 || c[v * 4] > 1 || c[v * 4 + 1] < 0 || c[v * 4 + 1] > 1;
+            }
+            if (!outside) continue;
+            if (out == faces) out = faces.clone();
+            float[] clamped = c.clone();
+            for (int v = 0; v < 4; v++) {
+                clamped[v * 4] = Math.clamp(c[v * 4], 0.0f, 1.0f);
+                clamped[v * 4 + 1] = Math.clamp(c[v * 4 + 1], 0.0f, 1.0f);
+            }
+            BlockAppearance.TopFace face = faces[f];
+            out[f] =
+                    new BlockAppearance.TopFace(
+                            clamped, face.tintIndex(), face.height(), face.sprite());
+        }
+        return out;
     }
 
     /**
