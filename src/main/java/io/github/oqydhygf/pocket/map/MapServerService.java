@@ -462,6 +462,7 @@ public final class MapServerService {
 
     private static void onServerStarting(MinecraftServer server) {
         activeServer = server;
+        SurfaceData.prepare();
         Path path = Pocket.configDir().resolve("server.json");
         MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(path, Pocket.LOGGER::warn);
         configWatcher = watcher;

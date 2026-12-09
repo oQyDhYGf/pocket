@@ -1552,8 +1552,19 @@ public final class SurfaceData {
     private static int stateFlags(int stateId) {
         if (stateId <= 0) return 0;
         byte[] flags = stateFlags;
-        if (flags == null) stateFlags = flags = buildStateFlags();
+        if (flags == null) flags = prepare();
         return stateId < flags.length ? flags[stateId] : 0;
+    }
+
+    /**
+     * Works out what each block state is like for sampling, a tenth of a second or more with every
+     * block's shapes to check, so it is done while the game or server starts rather than in the
+     * middle of play when the first chunk is sampled.
+     */
+    public static synchronized byte[] prepare() {
+        byte[] flags = stateFlags;
+        if (flags == null) stateFlags = flags = buildStateFlags();
+        return flags;
     }
 
     private static byte[] buildStateFlags() {

@@ -35,6 +35,7 @@ import io.github.oqydhygf.pocket.client.waypoint.WaypointRenderer;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointStore;
 import io.github.oqydhygf.pocket.config.ConfigStore;
 import io.github.oqydhygf.pocket.config.PocketSettings;
+import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.scan.ScanPresetStore;
 import io.github.oqydhygf.pocket.scan.ScanStore;
 import io.github.oqydhygf.pocket.text.UiText;
@@ -240,6 +241,8 @@ public class PocketClient implements ClientModInitializer {
                         client.execute(PocketClient::flushPendingWorldClose);
                     }
                 });
+        // Ready before the first chunk is sampled, which would otherwise wait for it.
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> SurfaceData.prepare());
         ClientLifecycleEvents.CLIENT_STOPPING.register(
                 client -> {
                     flushPendingWorldClose();
