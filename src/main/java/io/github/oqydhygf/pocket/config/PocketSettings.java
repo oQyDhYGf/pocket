@@ -1145,7 +1145,7 @@ public final class PocketSettings {
                                 "map.caverns",
                                 "Map",
                                 "Show Nether caverns",
-                                "In The Nether (and other dimensions with a roof), show the caverns under the bedrock roof instead of the roof and what is built on it, in 2D and 3D. The roof tool on the map switches this too.",
+                                "Show the caverns under the bedrock roof instead of the roof, in 2D and 3D. The caverns button on the map switches this too.",
                                 false)
                         .inSection("Appearance", -5);
         mapLive3DUpdates =

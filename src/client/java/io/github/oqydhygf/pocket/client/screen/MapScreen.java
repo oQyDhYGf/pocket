@@ -509,7 +509,7 @@ public final class MapScreen extends Screen {
                                     MapToolButton.SYNC,
                                     UiText.component("Sync map"),
                                     UiText.component(
-                                            "Download every chunk the server has saved in this dimension that the map lacks or has out of date. It runs in the background, also with the map closed. Press again to stop; the next sync carries on where it stopped."),
+                                            "Download every chunk the server has saved in this dimension that your map is missing or has outdated. Keeps running when the map is closed. Press again to stop; the next sync picks up where it left off."),
                                     button -> toggleSync()));
             syncTool.setSelected(this::syncRunning);
         }
@@ -520,9 +520,9 @@ public final class MapScreen extends Screen {
                                 toolX,
                                 barY,
                                 MapToolButton.ROOF,
-                                UiText.component("Show caverns"),
+                                UiText.component("Show Nether caverns"),
                                 UiText.component(
-                                        "Show the caverns under the roof instead of the roof, in 2D and 3D."),
+                                        "Show the caverns under the bedrock roof instead of the roof, in 2D and 3D."),
                                 button -> toggleCaverns()));
         roofTool.setSelected(this::showCaverns);
         roofCutButton = roofTool;
@@ -1014,14 +1014,12 @@ public final class MapScreen extends Screen {
         Component text =
                 switch (state) {
                     case 0 -> UiText.component("Back to the 2D map.");
-                    case 1 ->
-                            UiText.component(
-                                    "3D map requires the Pocket mod installed on the server.");
-                    case 2 -> UiText.component("3D map is restricted to operators on this server.");
-                    case 3 -> UiText.component("3D map is disabled on this server.");
+                    case 1 -> UiText.component("The 3D map needs Pocket on the server.");
+                    case 2 -> UiText.component("Only operators can use the 3D map on this server.");
+                    case 3 -> UiText.component("The 3D map is turned off on this server.");
                     case 4 ->
                             UiText.component(
-                                    "Zoom in to enable 3D view (visible area must be at most %s chunks).",
+                                    "Zoom in to use the 3D view (at most %s chunks on screen).",
                                     area);
                     default ->
                             UiText.component(
