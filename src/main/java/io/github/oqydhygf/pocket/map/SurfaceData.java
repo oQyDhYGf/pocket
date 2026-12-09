@@ -89,6 +89,12 @@ public final class SurfaceData {
      */
     public static final int FORMAT = 4;
 
+    /**
+     * Bumped whenever the same surface data draws differently ({@link #relief}, the classic colors),
+     * so saved zoomed-out images are redrawn.
+     */
+    public static final int DRAWING = 1;
+
     /** How far under a column's surface (water or see-through block) its floor is looked for. */
     public static final int MAX_FLOOR_DEPTH = 64;
 

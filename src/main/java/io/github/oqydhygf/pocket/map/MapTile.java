@@ -34,10 +34,11 @@ public final class MapTile {
     public static final int TILE_PIXELS = TILE_CHUNKS * SurfaceData.CHUNK_SIDE; // 512
 
     private static final int FILE_MAGIC = 0x554D4150; // "UMAP"
-    // Bumped with SurfaceData.FORMAT too: tiles sampled the old way are dropped and fetched again.
-    private static final int FILE_VERSION = 4;
+    // Tiles sampled the old way are dropped and fetched again.
+    private static final int FILE_VERSION = SurfaceData.FORMAT;
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
-    private static final int LOD_VERSION = 4;
+    // Zoomed-out images are redrawn when their data is sampled or drawn differently.
+    private static final int LOD_VERSION = (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
     private static final AtomicLong NEXT_ID = new AtomicLong();
     private static final int BASE_OVERHEAD_BYTES = 20_480; // fixed metadata arrays
 
