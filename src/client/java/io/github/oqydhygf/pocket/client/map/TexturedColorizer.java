@@ -339,14 +339,16 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     }
 
     /**
-     * How a state draws in a column: glass-like, a decoration (under water when {@code wet}), or a
-     * built block.
+     * How a state draws in a column: glass-like, a decoration (under water when {@code wet}, as is
+     * anything there without a hitbox), or a built block.
      */
     private byte kind(int state, boolean wet) {
         if (look.isGlass(state)) return GLASS;
         if (look.onGround(state) || SurfaceData.isWaterPlant(state)) {
             return wet ? SUBMERGED : DECORATION;
         }
+        // Under water, anything without a hitbox grows there, like a plant (coral fans).
+        if (wet && SurfaceData.hasNoHitbox(state)) return SUBMERGED;
         return BLOCK;
     }
 

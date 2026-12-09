@@ -333,6 +333,11 @@ final class MapDetailLayer {
             }
         }
         if (from == 0 && cols.open[i]) cell.fill(TexturedColorizer.VOID, 1.0f);
+        // The steps under water: the water is drawn over them within their own block only.
+        int lastUnderWater = -1;
+        for (int j = from; j < count; j++) {
+            if (cols.water[base + j] > 0.0f) lastUnderWater = j;
+        }
         for (int j = from; j < count; j++) {
             int step = base + j;
             int state = cols.state[step];
@@ -346,9 +351,16 @@ final class MapDetailLayer {
                         cell.decoration(state, tint, stepShade, stepCorners, stepOff);
                 case TexturedColorizer.SUBMERGED ->
                         cell.submerged(state, tint, stepShade, stepCorners, stepOff);
-                default ->
-                        cell.faces(
-                                look.topFaces(state, cell.bx, cell.bz), tint, stepCorners, stepOff);
+                default -> {
+                    // Under water, a model is kept inside its block: what hung over the water
+                    // around it would be drawn over that water rather than under it.
+                    BlockAppearance.TopFace[] faces = look.topFaces(state, cell.bx, cell.bz);
+                    cell.faces(
+                            j <= lastUnderWater ? inside(faces) : faces,
+                            tint,
+                            stepCorners,
+                            stepOff);
+                }
             }
             if (cols.water[step] > 0.0f) cell.fill(cols.waterColor[i], cols.water[step]);
         }

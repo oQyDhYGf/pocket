@@ -1661,6 +1661,14 @@ public final class SurfaceData {
     }
 
     /**
+     * Whether a block state has no hitbox, waterlogged or not (not a bare fluid): plants, coral
+     * fans, torches, rails...
+     */
+    public static boolean hasNoHitbox(int stateId) {
+        return (stateFlags(stateId) & NO_HITBOX) != 0;
+    }
+
+    /**
      * Whether a block state is shaded as the ground under it rather than as a raised block: it
      * stands on the ground ({@link #standsOnGround}), or it is slight, covering less than half its
      * block seen from above (fences, panes, iron bars, walls, lanterns) or lower than half a block
