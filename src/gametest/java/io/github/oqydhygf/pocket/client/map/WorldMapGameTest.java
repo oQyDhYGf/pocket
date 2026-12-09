@@ -830,6 +830,13 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         server.runCommand("setblock 17 22 12 minecraft:torch");
         server.runCommand("setblock 28 22 12 minecraft:torch");
         server.runCommand("fill 37 20 0 40 20 24 minecraft:dirt_path");
+        // See-through blocks over grass: glass, panes, iron bars, stained glass and petals.
+        server.runCommand("fill 25 21 13 29 21 13 minecraft:glass");
+        server.runCommand("fill 25 21 15 29 21 15 minecraft:glass_pane");
+        server.runCommand("fill 25 21 16 29 21 16 minecraft:red_stained_glass_pane");
+        server.runCommand("fill 25 21 17 29 21 17 minecraft:iron_bars");
+        server.runCommand("fill 25 21 18 29 21 19 minecraft:pink_petals[flower_amount=4]");
+        server.runCommand("fill 25 21 20 29 21 20 minecraft:blue_stained_glass");
         game.getConnection().waitForClientboundPackets();
         context.waitTicks(10);
         context.runOnClient(
@@ -846,6 +853,20 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             SurfaceData.blockState(word)
                                     == Block.getId(Blocks.WATER.defaultBlockState()),
                             "The pond's surface block must be recorded as water");
+                    // The pane at (25, 15) is in chunk (1, 0), column (9, 15).
+                    int paneOff = tile.chunkDataOffset(MapTile.localIndex(1, 0));
+                    int paneColumn = (15 << 4) | (25 & 15);
+                    int paneState =
+                            SurfaceData.blockState(tile.blocksArray()[paneOff + paneColumn]);
+                    check(
+                            paneState != 0 && Block.stateById(paneState).is(Blocks.GLASS_PANE),
+                            "A glass pane must be recorded as its column's surface");
+                    int paneFloor = tile.floorsArray()[paneOff + paneColumn];
+                    check(
+                            SurfaceData.floorDepth(paneFloor) == 1
+                                    && SurfaceData.floorState(paneFloor)
+                                            == Block.getId(Blocks.GRASS_BLOCK.defaultBlockState()),
+                            "A glass pane's floor must be the grass under it");
                     MapScreen screen = (MapScreen) client.gui.screen();
                     if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
                     screen.setViewImmediate(28, 12, 0.5);
@@ -860,6 +881,10 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 client -> ((MapScreen) client.gui.screen()).setViewImmediate(22, 17, 4.0));
         context.waitTicks(4);
         context.takeScreenshot("map-2d-textures-closeup");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(27, 17, 4.5));
+        context.waitTicks(4);
+        context.takeScreenshot("map-2d-see-through-closeup");
 
         // Waypoints from the command: where you stand, and at a named position.
         context.runOnClient(
