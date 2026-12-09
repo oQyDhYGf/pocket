@@ -234,7 +234,7 @@ final class MapDetailLayer {
             int maxBz) {
         BlockAppearance look = colorizer.appearance();
         batch.begin(atlas, new ScreenRectangle(0, top, width, Math.max(1, height - top)));
-        float[] plain = look.plainUv();
+        Cell cell = new Cell(batch, look, ppb, alpha);
         TexturedColorizer.Columns cols = this.columns;
         for (int cz = minBz >> 4; cz <= maxBz >> 4; cz++) {
             for (int cx = minBx >> 4; cx <= maxBx >> 4; cx++) {
@@ -269,8 +269,12 @@ final class MapDetailLayer {
                     int bx = (cx << 4) | (i & 15);
                     int bz = (cz << 4) | (i >>> 4);
                     if (bx < minBx || bx > maxBx || bz < minBz || bz > maxBz) continue;
-                    double ox = cxScreen + (bx - viewCenterX) * ppb;
-                    double oy = cyScreen + (bz - viewCenterZ) * ppb;
+                    cell.at(
+                            bx,
+                            bz,
+                            cxScreen + (bx - viewCenterX) * ppb,
+                            cyScreen + (bz - viewCenterZ) * ppb);
+                    int corner = i * 4;
                     int colShade = cols.shade[i];
                     int ground = cols.ground[i];
                     int surface = cols.surface[i];
@@ -282,58 +286,33 @@ final class MapDetailLayer {
                             && !look.onGround(surface)) {
                         // A see-through block over the block under it (glass, a pane, leaves...):
                         // that block first, showing through the gaps and see-through pixels.
-                        addFaces(
-                                batch,
+                        cell.faces(
                                 look.topFaces(cols.floor[i], bx, bz),
-                                ox,
-                                oy,
-                                ppb,
-                                alpha,
                                 cols.floorTint[i],
                                 floorCorners,
-                                i * 4);
+                                corner);
                         if (floorPlant != 0) {
-                            addPlant(
-                                    batch,
-                                    look,
+                            cell.decoration(
                                     floorPlant,
-                                    false,
-                                    bx,
-                                    bz,
-                                    ox,
-                                    oy,
-                                    ppb,
-                                    alpha,
                                     cols.floorTopTint[i],
                                     cols.floorShade[i],
                                     floorCorners,
-                                    i * 4,
-                                    plain);
+                                    corner);
                         }
-                        addFaces(
-                                batch,
+                        cell.faces(
                                 look.topFaces(surface, bx, bz),
-                                ox,
-                                oy,
-                                ppb,
-                                alpha,
                                 cols.surfaceTint[i],
                                 corners,
-                                i * 4);
+                                corner);
                         continue;
                     }
                     if (cover > 0.0f) {
                         // Water over a known floor: the floor's texture, under the water's color.
-                        addFaces(
-                                batch,
+                        cell.faces(
                                 look.topFaces(cols.floor[i], bx, bz),
-                                ox,
-                                oy,
-                                ppb,
-                                alpha,
                                 cols.floorTint[i],
                                 floorCorners,
-                                i * 4);
+                                corner);
                         int water =
                                 TexturedColorizer.multiply(
                                         look.topColor(ground),
@@ -341,45 +320,15 @@ final class MapDetailLayer {
                         if (floorPlant != 0) {
                             // Kelp, seagrass: the water between them and the seabed, then the
                             // plant seen from above.
-                            int sa = Math.round(alpha * cols.seabedCover[i]);
-                            batch.rect(
-                                    (float) ox,
-                                    (float) oy,
-                                    (float) (ox + ppb),
-                                    (float) (oy + ppb),
-                                    plain[0],
-                                    plain[1],
-                                    plain[2],
-                                    plain[3],
-                                    (sa << 24) | (water & 0xFFFFFF));
-                            addPlant(
-                                    batch,
-                                    look,
+                            cell.fill(water, cols.seabedCover[i]);
+                            cell.submerged(
                                     floorPlant,
-                                    true,
-                                    bx,
-                                    bz,
-                                    ox,
-                                    oy,
-                                    ppb,
-                                    alpha,
                                     cols.floorTopTint[i],
                                     cols.floorShade[i],
                                     floorCorners,
-                                    i * 4,
-                                    plain);
+                                    corner);
                         }
-                        int a = Math.round(alpha * cover);
-                        batch.rect(
-                                (float) ox,
-                                (float) oy,
-                                (float) (ox + ppb),
-                                (float) (oy + ppb),
-                                plain[0],
-                                plain[1],
-                                plain[2],
-                                plain[3],
-                                (a << 24) | (water & 0xFFFFFF));
+                        cell.fill(water, cover);
                     } else if (ground != 0) {
                         // Water darkens evenly with its depth; everything else shades by corner.
                         boolean water =
@@ -388,107 +337,164 @@ final class MapDetailLayer {
                         if (water) Arrays.fill(flatCorners, colShade & 0xFF);
                         // The ground under a decoration is its recorded floor when known.
                         boolean onFloor = !water && ground == cols.floor[i];
-                        addFaces(
-                                batch,
+                        cell.faces(
                                 look.topFaces(ground, bx, bz),
-                                ox,
-                                oy,
-                                ppb,
-                                alpha,
                                 cols.groundTint[i],
                                 water ? flatCorners : onFloor ? floorCorners : corners,
-                                water ? 0 : i * 4);
+                                water ? 0 : corner);
                     }
                     int deco = cols.top[i];
-                    if (deco != 0) {
-                        addPlant(
-                                batch,
-                                look,
-                                deco,
-                                false,
-                                bx,
-                                bz,
-                                ox,
-                                oy,
-                                ppb,
-                                alpha,
-                                cols.topTint[i],
-                                colShade,
-                                corners,
-                                i * 4,
-                                plain);
-                    }
+                    if (deco != 0)
+                        cell.decoration(deco, cols.topTint[i], colShade, corners, corner);
                 }
             }
         }
     }
 
     /**
-     * Adds a decoration (or a plant recorded as a floor) over what is already drawn: flowers as a
-     * spot of their petal color, other plants of upright planes as a tint of their color (or, when
-     * {@code tilted}, as their leaves seen from above and a little to the south: kelp, seagrass),
-     * and anything else as its top faces. {@code shade} is an opaque gray multiplier.
+     * Draws the layers of one column's square, each over the ones before: {@link #at} moves it to a
+     * column. Shades are opaque gray multipliers, and corners the column's corner brightnesses
+     * ({@link SurfaceData#reliefCorners}) from {@code cornerOff}.
      */
-    private static void addPlant(
-            MapDetailBatch batch,
-            BlockAppearance look,
-            int plant,
-            boolean tilted,
-            int bx,
-            int bz,
-            double ox,
-            double oy,
-            double ppb,
-            int alpha,
-            int tint,
-            int shade,
-            int[] corners,
-            int cornerOff,
-            float[] plain) {
-        if (look.petals(plant)) {
-            addPetals(batch, look, plant, bx, bz, ox, oy, ppb, alpha, shade, plain);
-        } else if (look.coverage(plant) == 0.0f && tilted) {
-            addFaces(batch, look.tiltedFaces(plant), ox, oy, ppb, alpha, tint, corners, cornerOff);
-        } else if (tilted) {
-            // Under water, kept inside its block: what hangs over the water around it would be
-            // drawn over that water rather than under it (coral fans).
-            addFaces(
-                    batch,
-                    inside(look.topFaces(plant, bx, bz)),
-                    ox,
-                    oy,
-                    ppb,
-                    alpha,
-                    tint,
-                    corners,
-                    cornerOff);
-        } else if (look.coverage(plant) == 0.0f) {
-            // Grass, crops and other cross-shaped plants: a tint over the ground.
+    private static final class Cell {
+        private final MapDetailBatch batch;
+        private final BlockAppearance look;
+        private final float[] plain;
+        private final double ppb;
+        private final int alpha;
+        private final int[] levels = new int[4];
+        private int bx;
+        private int bz;
+        private double ox;
+        private double oy;
+
+        Cell(MapDetailBatch batch, BlockAppearance look, double ppb, int alpha) {
+            this.batch = batch;
+            this.look = look;
+            this.plain = look.plainUv();
+            this.ppb = ppb;
+            this.alpha = alpha;
+        }
+
+        /**
+         * Moves to block column {@code (bx, bz)}, whose north-west corner is on screen at (ox, oy).
+         */
+        void at(int bx, int bz, double ox, double oy) {
+            this.bx = bx;
+            this.bz = bz;
+            this.ox = ox;
+            this.oy = oy;
+        }
+
+        /** Covers the column with an opaque {@code color}, {@code share} (0 to 1) of the way. */
+        void fill(int color, float share) {
+            int a = Math.round(alpha * share);
+            rect(ox, oy, ox + ppb, oy + ppb, (a << 24) | (color & 0xFFFFFF));
+        }
+
+        /**
+         * A decoration (or a plant recorded as a floor) over the ground: flowers as a spot of their
+         * petal color, other plants of upright planes as a tint of their color, and anything else
+         * as its top faces.
+         */
+        void decoration(int state, int tint, int shade, int[] corners, int cornerOff) {
+            if (look.petals(state)) {
+                petals(state, shade);
+            } else if (look.coverage(state) == 0.0f) {
+                // Grass, crops and other cross-shaped plants: a tint over the ground.
+                int color =
+                        TexturedColorizer.multiply(
+                                look.accentColor(state), TexturedColorizer.multiply(tint, shade));
+                fill(color, look.decorationWeight(state));
+            } else {
+                faces(look.topFaces(state, bx, bz), tint, corners, cornerOff);
+            }
+        }
+
+        /**
+         * A plant (or anything else) standing on the seabed under water: plants of upright planes
+         * as their leaves seen from above and a little to the south (kelp, seagrass), and anything
+         * else as its top faces kept inside its block, since what hangs over the water around it
+         * would be drawn over that water rather than under it (coral fans).
+         */
+        void submerged(int state, int tint, int shade, int[] corners, int cornerOff) {
+            if (look.petals(state)) {
+                petals(state, shade);
+            } else if (look.coverage(state) == 0.0f) {
+                faces(look.tiltedFaces(state), tint, corners, cornerOff);
+            } else {
+                faces(inside(look.topFaces(state, bx, bz)), tint, corners, cornerOff);
+            }
+        }
+
+        /**
+         * A block's top faces, shaded per vertex between the column's corner brightnesses so steps
+         * shade like smooth lighting.
+         */
+        void faces(BlockAppearance.TopFace[] faces, int tint, int[] corners, int cornerOff) {
+            float nw = corners[cornerOff];
+            float ne = corners[cornerOff + 1];
+            float sw = corners[cornerOff + 2];
+            float se = corners[cornerOff + 3];
+            for (BlockAppearance.TopFace face : faces) {
+                float[] c = face.corners();
+                boolean tinted = face.tintIndex() >= 0;
+                for (int v = 0; v < 4; v++) {
+                    float fx = Math.clamp(c[v * 4], 0.0f, 1.0f);
+                    float fz = Math.clamp(c[v * 4 + 1], 0.0f, 1.0f);
+                    float north = nw + (ne - nw) * fx;
+                    float south = sw + (se - sw) * fx;
+                    levels[v] = Math.round(north + (south - north) * fz);
+                }
+                // Quads split along their 0-2 diagonal: keep a lone dark or light corner off it, so
+                // its shade stays in its own triangle instead of streaking across the face.
+                int first = levels[0] + levels[2] < levels[1] + levels[3] ? 1 : 0;
+                for (int k = 0; k < 4; k++) {
+                    int v = (k + first) & 3;
+                    int level = levels[v];
+                    int shade = 0xFF000000 | level << 16 | level << 8 | level;
+                    int color = tinted ? TexturedColorizer.multiply(tint, shade) : shade;
+                    batch.vertex(
+                            (float) (ox + c[v * 4] * ppb),
+                            (float) (oy + c[v * 4 + 1] * ppb),
+                            c[v * 4 + 2],
+                            c[v * 4 + 3],
+                            (alpha << 24) | (color & 0xFFFFFF));
+                }
+            }
+        }
+
+        /**
+         * A flower seen from above: a small rounded spot of its petal color, nudged per position.
+         */
+        private void petals(int state, int shade) {
+            int hash = bx * 73_856_093 ^ bz * 19_349_663;
+            double dx = (((hash >>> 4) & 7) - 3.5) / 16.0 * 0.8;
+            double dz = (((hash >>> 8) & 7) - 3.5) / 16.0 * 0.8;
             int color =
-                    TexturedColorizer.multiply(
-                            look.accentColor(plant), TexturedColorizer.multiply(tint, shade));
-            int a = Math.round(alpha * look.decorationWeight(plant));
+                    (alpha << 24)
+                            | (TexturedColorizer.multiply(look.accentColor(state), shade)
+                                    & 0xFFFFFF);
+            double px = ppb / 16.0;
+            double x0 = ox + (0.5 + dx) * ppb;
+            double y0 = oy + (0.5 + dz) * ppb;
+            // A plus of two rectangles reads as a round blossom at any size.
+            rect(x0 - 3 * px, y0 - 2 * px, x0 + 3 * px, y0 + 2 * px, color);
+            rect(x0 - 2 * px, y0 - 3 * px, x0 + 2 * px, y0 - 2 * px, color);
+            rect(x0 - 2 * px, y0 + 2 * px, x0 + 2 * px, y0 + 3 * px, color);
+        }
+
+        private void rect(double x0, double y0, double x1, double y1, int argb) {
             batch.rect(
-                    (float) ox,
-                    (float) oy,
-                    (float) (ox + ppb),
-                    (float) (oy + ppb),
+                    (float) x0,
+                    (float) y0,
+                    (float) x1,
+                    (float) y1,
                     plain[0],
                     plain[1],
                     plain[2],
                     plain[3],
-                    (a << 24) | (color & 0xFFFFFF));
-        } else {
-            addFaces(
-                    batch,
-                    look.topFaces(plant, bx, bz),
-                    ox,
-                    oy,
-                    ppb,
-                    alpha,
-                    tint,
-                    corners,
-                    cornerOff);
+                    argb);
         }
     }
 
@@ -514,108 +520,5 @@ final class MapDetailLayer {
                             clamped, face.tintIndex(), face.height(), face.sprite());
         }
         return out;
-    }
-
-    /**
-     * Adds a block's top faces, shaded per vertex between the column's corner brightnesses ({@link
-     * SurfaceData#reliefCorners}, from {@code corners[cornerOff]}) so steps shade like smooth
-     * lighting.
-     */
-    private static void addFaces(
-            MapDetailBatch batch,
-            BlockAppearance.TopFace[] faces,
-            double ox,
-            double oy,
-            double ppb,
-            int alpha,
-            int tint,
-            int[] corners,
-            int cornerOff) {
-        float nw = corners[cornerOff];
-        float ne = corners[cornerOff + 1];
-        float sw = corners[cornerOff + 2];
-        float se = corners[cornerOff + 3];
-        int[] levels = new int[4];
-        for (BlockAppearance.TopFace face : faces) {
-            float[] c = face.corners();
-            boolean tinted = face.tintIndex() >= 0;
-            for (int v = 0; v < 4; v++) {
-                float fx = Math.clamp(c[v * 4], 0.0f, 1.0f);
-                float fz = Math.clamp(c[v * 4 + 1], 0.0f, 1.0f);
-                float north = nw + (ne - nw) * fx;
-                float south = sw + (se - sw) * fx;
-                levels[v] = Math.round(north + (south - north) * fz);
-            }
-            // Quads split along their 0-2 diagonal: keep a lone dark or light corner off it, so
-            // its shade stays in its own triangle instead of streaking across the face.
-            int first = levels[0] + levels[2] < levels[1] + levels[3] ? 1 : 0;
-            for (int k = 0; k < 4; k++) {
-                int v = (k + first) & 3;
-                int level = levels[v];
-                int shade = 0xFF000000 | level << 16 | level << 8 | level;
-                int color = tinted ? TexturedColorizer.multiply(tint, shade) : shade;
-                batch.vertex(
-                        (float) (ox + c[v * 4] * ppb),
-                        (float) (oy + c[v * 4 + 1] * ppb),
-                        c[v * 4 + 2],
-                        c[v * 4 + 3],
-                        (alpha << 24) | (color & 0xFFFFFF));
-            }
-        }
-    }
-
-    /** A flower seen from above: a small rounded spot of its petal color, nudged per position. */
-    private static void addPetals(
-            MapDetailBatch batch,
-            BlockAppearance look,
-            int state,
-            int bx,
-            int bz,
-            double ox,
-            double oy,
-            double ppb,
-            int alpha,
-            int shade,
-            float[] plain) {
-        int hash = bx * 73_856_093 ^ bz * 19_349_663;
-        double dx = (((hash >>> 4) & 7) - 3.5) / 16.0 * 0.8;
-        double dz = (((hash >>> 8) & 7) - 3.5) / 16.0 * 0.8;
-        int color =
-                (alpha << 24)
-                        | (TexturedColorizer.multiply(look.accentColor(state), shade) & 0xFFFFFF);
-        double px = 1.0 / 16.0;
-        double x0 = ox + (0.5 + dx) * ppb;
-        double y0 = oy + (0.5 + dz) * ppb;
-        // A plus of two rectangles reads as a round blossom at any size.
-        batch.rect(
-                (float) (x0 - 3 * px * ppb),
-                (float) (y0 - 2 * px * ppb),
-                (float) (x0 + 3 * px * ppb),
-                (float) (y0 + 2 * px * ppb),
-                plain[0],
-                plain[1],
-                plain[2],
-                plain[3],
-                color);
-        batch.rect(
-                (float) (x0 - 2 * px * ppb),
-                (float) (y0 - 3 * px * ppb),
-                (float) (x0 + 2 * px * ppb),
-                (float) (y0 - 2 * px * ppb),
-                plain[0],
-                plain[1],
-                plain[2],
-                plain[3],
-                color);
-        batch.rect(
-                (float) (x0 - 2 * px * ppb),
-                (float) (y0 + 2 * px * ppb),
-                (float) (x0 + 2 * px * ppb),
-                (float) (y0 + 3 * px * ppb),
-                plain[0],
-                plain[1],
-                plain[2],
-                plain[3],
-                color);
     }
 }
