@@ -22,7 +22,7 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 ## Features
 
 ### World Map & Waypoints
-- **2D Map** — Textured terrain with height shading, biome tinting, block light by day or night (following the world's time or fixed), a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint). Go to typed coordinates from the toolbar, zoom in as close as you set (**Max 2D map zoom**), and hold right-click and drag from one corner chunk to the other to select an area of chunks (a right click away from it clears it), which stays selected while you play in that world.
+- **2D Map** — Textured terrain with height shading, biome tinting, block light by day or night (following the world's time or fixed), a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint). Go to typed coordinates from the toolbar, zoom in as close as you set (**Max 2D map zoom**), and hold right-click and drag from one corner chunk to the other to select an area of chunks (a right click away from it clears it), which stays selected while you play in that world. The selection and the outline of the chunk under the cursor take their colors from **Selection color** and **Hover outline color**.
 - **3D Voxel View** — Tilt smoothly from 2D into a rotatable 3D view in singleplayer or on servers with Pocket installed.
 - **Waypoints** — Per-world waypoints with optional in-world markers and beams, plus clickable waypoint sharing in chat.
 

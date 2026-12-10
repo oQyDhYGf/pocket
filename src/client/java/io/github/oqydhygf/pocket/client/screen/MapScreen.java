@@ -118,12 +118,6 @@ public final class MapScreen extends Screen {
     // past the click slop. Quicker, shorter ones are clicks, even with the mouse moving.
     private static final long RIGHT_DRAG_NANOS = 200_000_000L;
     private static final int RIGHT_DRAG_SLOP = 24;
-    // Selected chunks: a wash over them and a line around each selected area.
-    private static final int SELECTION_WASH = 0x40EBB352;
-    private static final int SELECTION_EDGE = 0xFFEBB352;
-    // The chunk under the cursor: a faint wash and outline.
-    private static final int HOVER_WASH = 0x14FFFFFF;
-    private static final int HOVER_EDGE = 0x50FFFFFF;
     // The chunk outlined in the last frame, if any (tests).
     private boolean outlineShown;
     private int outlinedChunkX;
@@ -2431,9 +2425,10 @@ public final class MapScreen extends Screen {
         int count = selection.count(dimension);
         if (count == 0) return;
         double ppb = Math.pow(2.0, viewLogZoom);
-        int wash = fadeColor(SELECTION_WASH, mapAlpha);
+        int color = PocketClient.settings().mapSelectionColor.get();
+        int wash = fadeColor(washOf(color), mapAlpha);
         // Lines only where a chunk is big enough on screen to show them.
-        int edge = ppb * 16.0 >= 4.0 ? fadeColor(SELECTION_EDGE, mapAlpha) : 0;
+        int edge = ppb * 16.0 >= 4.0 ? fadeColor(color, mapAlpha) : 0;
         MapChunkSelection.Extent extent = selection.extent(dimension);
         // On whole screen pixels, as the map under it is drawn: whole GUI pixels (several screen
         // pixels each) made it step against the map while zooming.
@@ -2512,8 +2507,9 @@ public final class MapScreen extends Screen {
         int x1 = screenPixelX(cx * 16.0 + 16.0);
         int z0 = screenPixelZ(cz * 16.0);
         int z1 = screenPixelZ(cz * 16.0 + 16.0);
-        int edge = fadeColor(HOVER_EDGE, mapAlpha);
-        graphics.fill(x0, z0, x1, z1, fadeColor(HOVER_WASH, mapAlpha));
+        int color = PocketClient.settings().mapHoverColor.get();
+        int edge = fadeColor(color, mapAlpha);
+        graphics.fill(x0, z0, x1, z1, fadeColor(washOf(color), mapAlpha));
         graphics.fill(x0, z0, x1, z0 + line, edge);
         graphics.fill(x0, z1 - line, x1, z1, edge);
         graphics.fill(x0, z0 + line, x0 + line, z1 - line, edge);
@@ -2600,6 +2596,11 @@ public final class MapScreen extends Screen {
 
     private double worldToScreenZ(double wz) {
         return mapCenterScreenY() + (wz - viewCenterZ) * Math.pow(2.0, viewLogZoom);
+    }
+
+    /** The wash inside an outline of this color: the same color, a quarter as opaque. */
+    private static int washOf(int edge) {
+        return ((edge >>> 24) / 4) << 24 | (edge & 0xFFFFFF);
     }
 
     /** An ARGB color with its alpha scaled by {@code alpha} (0 to 1). */
@@ -2813,7 +2814,8 @@ public final class MapScreen extends Screen {
         int w = selectionReadoutWidth(parts);
         if (w > room) return;
         PocketStyle.glass(graphics, x, y, w, READOUT_HEIGHT);
-        graphics.fill(x + 6, y + 5, x + 11, y + 10, SELECTION_EDGE);
+        int swatch = 0xFF000000 | PocketClient.settings().mapSelectionColor.get();
+        graphics.fill(x + 6, y + 5, x + 11, y + 10, swatch);
         int tx = x + 15;
         for (int i = 0; i < parts.size(); i++) {
             graphics.text(

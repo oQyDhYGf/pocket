@@ -145,6 +145,8 @@ public final class PocketSettings {
     public final Setting<Boolean> mapCaverns;
     public final Setting<Double> mapMaxZoom;
     public final Setting<Boolean> mapLive3DUpdates;
+    public final Setting<Integer> mapSelectionColor;
+    public final Setting<Integer> mapHoverColor;
     public final Setting<Boolean> waypointsInGame;
     public final Setting<Boolean> waypointBeams;
     public final Setting<Boolean> waypointLabels;
@@ -1169,6 +1171,22 @@ public final class PocketSettings {
                                 128,
                                 true)
                         .withUnit("px")
+                        .inSection("Appearance", -5);
+        mapSelectionColor =
+                color(
+                                "map.selectionColor",
+                                "Map",
+                                "Selection color",
+                                "Chunks selected on the 2D map: outlined in this color and filled with it a quarter as opaque.",
+                                0xFFEBB352)
+                        .inSection("Appearance", -5);
+        mapHoverColor =
+                color(
+                                "map.hoverColor",
+                                "Map",
+                                "Hover outline color",
+                                "The chunk under the cursor on the 2D map: outlined in this color and filled with it a quarter as opaque.",
+                                0x50FFFFFF)
                         .inSection("Appearance", -5);
         mapLive3DUpdates =
                 toggle(
