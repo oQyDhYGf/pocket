@@ -356,6 +356,18 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
+
+        // 5. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
+        context.runOnClient(
+                client -> {
+                    MapChunkSelection selection = PocketClient.map().selection();
+                    for (int cx = -64; cx < 64; cx++) {
+                        for (int cz = -64; cz < 0; cz++) selection.set(overworld, cx, cz, true);
+                    }
+                    ((MapScreen) client.gui.screen()).setViewImmediate(0, -512, -5.0);
+                });
+        context.waitTicks(4);
+        context.takeScreenshot("map-chunk-selection-far");
         context.runOnClient(client -> PocketClient.map().selection().clearAll());
     }
 

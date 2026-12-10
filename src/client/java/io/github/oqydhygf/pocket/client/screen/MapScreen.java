@@ -30,6 +30,7 @@ import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.text.UiText;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -119,6 +120,8 @@ public final class MapScreen extends Screen {
     // Selected chunks: a wash over them and a line around each selected area.
     private static final int SELECTION_WASH = 0x40EBB352;
     private static final int SELECTION_EDGE = 0xFFEBB352;
+    // The single pixels the selection washed this frame, far out where chunks share them.
+    private final LongOpenHashSet selectionPixels = new LongOpenHashSet();
     private static final int RIGHT_DRAG_SLOP = 24;
     private static final int LEGEND_WIDTH = 168;
     private static final int LEGEND_PAD = 6;
@@ -2360,6 +2363,7 @@ public final class MapScreen extends Screen {
                 Math.floorDiv(
                         (int) Math.floor(screenToWorldZ(height, viewLogZoom, viewCenterZ)), 16);
         int wash = fadeColor(SELECTION_WASH, mapAlpha);
+        selectionPixels.clear();
         // Lines only where a chunk is big enough on screen to show them.
         int edge = ppb * 16.0 >= 4.0 ? fadeColor(SELECTION_EDGE, mapAlpha) : 0;
         long visible = (long) (maxCx - minCx + 1) * (maxCz - minCz + 1);
@@ -2390,12 +2394,14 @@ public final class MapScreen extends Screen {
             int cz,
             int wash,
             int edge) {
-        // Rounded from block coordinates, so neighboring chunks meet with no gap or overlap.
+        // Rounded from block coordinates, so neighboring chunks meet with no gap or overlap; at
+        // least a pixel each, as far out a chunk spans less (or it would show as stripes).
         int x0 = (int) Math.round(worldToScreenX(cx * 16.0));
-        int x1 = (int) Math.round(worldToScreenX(cx * 16.0 + 16.0));
+        int x1 = Math.max(x0 + 1, (int) Math.round(worldToScreenX(cx * 16.0 + 16.0)));
         int z0 = (int) Math.round(worldToScreenZ(cz * 16.0));
-        int z1 = (int) Math.round(worldToScreenZ(cz * 16.0 + 16.0));
-        if (x1 <= x0 || z1 <= z0) return;
+        int z1 = Math.max(z0 + 1, (int) Math.round(worldToScreenZ(cz * 16.0 + 16.0)));
+        // Far out several chunks share a pixel: washed once, like the rest of the selection.
+        if (x1 - x0 == 1 && z1 - z0 == 1 && !selectionPixels.add(ChunkPos.pack(x0, z0))) return;
         graphics.fill(x0, z0, x1, z1, wash);
         if (edge == 0) return;
         if (!selection.contains(dimension, cx, cz - 1)) graphics.fill(x0, z0, x1, z0 + 1, edge);
