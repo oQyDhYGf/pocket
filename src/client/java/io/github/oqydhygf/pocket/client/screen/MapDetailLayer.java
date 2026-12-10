@@ -10,6 +10,9 @@ import io.github.oqydhygf.pocket.client.mixin.GuiGraphicsExtractorAccessor;
 import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -24,7 +27,8 @@ import net.minecraft.data.AtlasIds;
  * through each other's gaps and see-through pixels (glass, panes, leaves, rails), with the water
  * between them over what lies under it; glass lies over them as a level pane, blurring their
  * relief. Each column is lit by its block light, from day to night, like the map image under it
- * ({@link MapLighting}).
+ * ({@link MapLighting}). What a block's model hangs over the blocks beside it (a piston's arm over
+ * its base) is drawn after every column, so it lies over them whichever side it hangs over.
  */
 final class MapDetailLayer {
     /** Real block textures fade in over the map image from this zoom (2^3 = 8 px/block)... */
@@ -53,6 +57,21 @@ final class MapDetailLayer {
     private final int[] corners = new int[SurfaceData.COLUMNS * 4];
     private final int[] floorCorners = new int[SurfaceData.COLUMNS * 4];
     private final int[] glassCorners = new int[4];
+    private final List<Overhang> overhangs = new ArrayList<>();
+
+    /**
+     * The top faces of a column's top block, some hanging over the blocks beside it, to be drawn
+     * after every column: where {@link Cell#at} put that column, and its corner brightnesses.
+     */
+    private record Overhang(
+            int bx,
+            int bz,
+            double ox,
+            double oy,
+            int light,
+            BlockAppearance.TopFace[] faces,
+            int tint,
+            int[] corners) {}
 
     /** What a detail batch was built for; any change means building it again. */
     private record View(
@@ -290,6 +309,11 @@ final class MapDetailLayer {
                 }
             }
         }
+        for (Overhang o : overhangs) {
+            cell.at(o.bx(), o.bz(), o.ox(), o.oy(), o.light());
+            cell.faces(o.faces(), o.tint(), o.corners(), 0);
+        }
+        overhangs.clear();
     }
 
     /**
@@ -352,14 +376,29 @@ final class MapDetailLayer {
                 case TexturedColorizer.SUBMERGED ->
                         cell.submerged(state, tint, stepShade, stepCorners, stepOff);
                 default -> {
-                    // Under water, a model is kept inside its block: what hung over the water
-                    // around it would be drawn over that water rather than under it.
                     BlockAppearance.TopFace[] faces = look.topFaces(state, cell.bx, cell.bz);
-                    cell.faces(
-                            j <= lastUnderWater ? inside(faces) : faces,
-                            tint,
-                            stepCorners,
-                            stepOff);
+                    if (!hangsOver(faces)) {
+                        cell.faces(faces, tint, stepCorners, stepOff);
+                    } else if (j == count - 1 && j > lastUnderWater) {
+                        // Hanging over the blocks beside it, it is drawn after all of them, or
+                        // it would lie over or under them depending on which is drawn first.
+                        // Nothing in its own column is drawn over it.
+                        overhangs.add(
+                                new Overhang(
+                                        cell.bx,
+                                        cell.bz,
+                                        cell.ox,
+                                        cell.oy,
+                                        cell.light,
+                                        faces,
+                                        tint,
+                                        Arrays.copyOfRange(stepCorners, stepOff, stepOff + 4)));
+                    } else {
+                        // Under water or another block, a model is kept inside its block: what
+                        // hung over the blocks around it would be drawn over the water or the
+                        // blocks above them.
+                        cell.faces(inside(faces), tint, stepCorners, stepOff);
+                    }
                 }
             }
             if (cols.water[step] > 0.0f) cell.fill(cols.waterColor[i], cols.water[step]);
@@ -522,6 +561,19 @@ final class MapDetailLayer {
                     plain[3],
                     argb);
         }
+    }
+
+    /** Whether any of a block's faces reaches past its block's edges. */
+    private static boolean hangsOver(BlockAppearance.TopFace[] faces) {
+        for (BlockAppearance.TopFace face : faces) {
+            float[] c = face.corners();
+            for (int v = 0; v < 4; v++) {
+                if (c[v * 4] < 0 || c[v * 4] > 1 || c[v * 4 + 1] < 0 || c[v * 4 + 1] > 1) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

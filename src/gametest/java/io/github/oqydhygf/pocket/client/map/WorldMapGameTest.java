@@ -2114,6 +2114,15 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         server.runCommand("fill 70 39 -11 71 39 -10 minecraft:kelp[age=25]");
         server.runCommand("fill 64 33 -5 66 33 -4 minecraft:seagrass");
         server.runCommand("setblock 61 40 -6 minecraft:lily_pad");
+        // Extended pistons on slime, their bases on redstone, one pushing south and one north:
+        // each arm reaches over the gap in its base, whichever side of it the base is.
+        server.runCommand("fill 78 40 -6 79 40 -5 minecraft:slime_block");
+        server.runCommand("setblock 78 40 -6 minecraft:redstone_block");
+        server.runCommand("setblock 79 40 -5 minecraft:redstone_block");
+        server.runCommand("setblock 78 41 -6 minecraft:piston[facing=south,extended=true]");
+        server.runCommand("setblock 78 41 -5 minecraft:piston_head[facing=south]");
+        server.runCommand("setblock 79 41 -5 minecraft:piston[facing=north,extended=true]");
+        server.runCommand("setblock 79 41 -6 minecraft:piston_head[facing=north]");
         // Block entities (skulls face the camera: their rotation points where they look).
         server.runCommand("setblock 48 41 -19 minecraft:chest[facing=south]");
         server.runCommand("setblock 50 41 -19 minecraft:chest[facing=south,type=right]");
@@ -2207,6 +2216,10 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 client -> ((MapScreen) client.gui.screen()).setViewImmediate(80, -8, 3.9));
         context.waitTicks(6);
         context.takeScreenshot("map-2d-relief-closeup");
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(79, -5.5, 4.0));
+        context.waitTicks(6);
+        context.takeScreenshot("map-2d-pistons");
         context.runOnClient(
                 client -> ((MapScreen) client.gui.screen()).setViewImmediate(72, -22, -2.0));
         context.waitTicks(6);
