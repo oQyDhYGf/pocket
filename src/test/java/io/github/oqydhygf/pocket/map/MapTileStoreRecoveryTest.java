@@ -15,6 +15,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -234,6 +236,68 @@ final class MapTileStoreRecoveryTest {
             assertArrayEquals(saved, Files.readAllBytes(store.tilePath(DIM, 0, 0)));
             assertEquals(List.of(), backups(store.tilePath(DIM, 0, 0)));
         }
+    }
+
+    @Test
+    void aViewReadSomethingElseAsksForTooIsNotDroppedWithTheView() throws Exception {
+        int stone = Block.getId(Blocks.STONE.defaultBlockState());
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
+        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
+        long cap = 64L * 1024 * 1024;
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, "kept", cap, warnings::add, SurfaceNames.CURRENT, named)) {
+            for (int tx = 0; tx < 3; tx++) {
+                store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
+            }
+            store.flush();
+        }
+        // Both readers are held on a tile each, so what is asked next waits to be read.
+        CountDownLatch reading = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        SurfaceNames.Biomes held =
+                new SurfaceNames.Biomes() {
+                    @Override
+                    public int id(String name) {
+                        reading.countDown();
+                        try {
+                            release.await();
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return 1;
+                    }
+
+                    @Override
+                    public String name(int id) {
+                        return "minecraft:plains";
+                    }
+                };
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "kept", cap, warnings::add, SurfaceNames.CURRENT, held)) {
+            try {
+                store.requestTileAsync(DIM, 0, 0, 0);
+                store.requestTileAsync(DIM, 0, 1, 0);
+                assertTrue(reading.await(5, TimeUnit.SECONDS));
+                // The view asks for a tile, then something else does, then the view moves away.
+                store.setViewport(new MapTileStore.Viewport(DIM, 1280, 256, 300, 200));
+                store.requestViewTileAsync(DIM, 0, 2, 0);
+                store.requestTileAsync(DIM, 0, 2, 0);
+                store.setViewport(new MapTileStore.Viewport(DIM, 100_000, 100_000, 300, 200));
+                assertEquals(1, store.queuedReads(), "still to be read");
+            } finally {
+                release.countDown();
+            }
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while (store.peekLoadedTile(DIM, 2, 0) == null && System.nanoTime() < deadline) {
+                store.drainCompleted();
+                Thread.sleep(2);
+            }
+            assertNotNull(store.peekLoadedTile(DIM, 2, 0), "read without being asked for again");
+            store.setViewport(null);
+        }
+        assertEquals(List.of(), warnings);
     }
 
     @Test

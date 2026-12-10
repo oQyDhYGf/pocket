@@ -149,6 +149,8 @@ public final class MapTileStore implements AutoCloseable {
         final long gen;
         final long order;
         int kind;
+        // Asked by the map view, then for something else too: read wherever the view is by then.
+        boolean kept;
 
         ReadRequest(TileKey key, long gen, long order, int kind) {
             this.key = key;
@@ -243,8 +245,8 @@ public final class MapTileStore implements AutoCloseable {
 
     /**
      * Tiles waiting to be read, taken by the reader threads best first: those whose stashed chunks
-     * wait on them, then those of the map view nearest its center (dropped once out of view), then
-     * any others in the order asked (never dropped).
+     * wait on them, then those of the map view nearest its center (dropped once out of view, unless
+     * asked for otherwise too), then any others in the order asked (never dropped).
      */
     private final Object readLock = new Object();
 
@@ -257,6 +259,9 @@ public final class MapTileStore implements AutoCloseable {
     // The same entries, found without counting as a use (which moves them in the LRU order).
     private final HashMap<TileKey, Slot> resident = new HashMap<>();
     private final Set<TileKey> loading = new HashSet<>();
+    // Tiles asked for other than by the map view once a reader had taken them: asked for again
+    // should the reader have skipped them as out of view.
+    private final Set<TileKey> askedWhileRead = new HashSet<>();
     // Bounded: forgetting an entry only costs one more off-thread existence check.
     private final Set<TileKey> knownMissing =
             Collections.newSetFromMap(
@@ -799,7 +804,7 @@ public final class MapTileStore implements AutoCloseable {
         if (closed) return;
         if (lru.containsKey(key) || knownMissing.contains(key)) return;
         if (loading.contains(key)) {
-            raise(key, kind);
+            if (!raise(key, kind) && kind == ReadRequest.BACKGROUND) askedWhileRead.add(key);
             return;
         }
         loading.add(key);
@@ -812,11 +817,18 @@ public final class MapTileStore implements AutoCloseable {
         }
     }
 
-    /** Raises a queued read to {@code kind} when that is more pressing (a lower one). */
-    private void raise(TileKey key, int kind) {
+    /**
+     * Raises a queued read to {@code kind} when that is more pressing (a lower one), and keeps one
+     * of the map view that is now asked for otherwise from being dropped with the view. Returns
+     * whether the read was still queued.
+     */
+    private boolean raise(TileKey key, int kind) {
         synchronized (readLock) {
             ReadRequest queued = queuedReads.get(key);
-            if (queued != null && kind < queued.kind) queued.kind = kind;
+            if (queued == null) return false;
+            if (kind != ReadRequest.VIEW) queued.kept = true;
+            if (kind < queued.kind) queued.kind = kind;
+            return true;
         }
     }
 
@@ -831,7 +843,11 @@ public final class MapTileStore implements AutoCloseable {
             Iterator<ReadRequest> it = readQueue.iterator();
             while (it.hasNext()) {
                 ReadRequest request = it.next();
-                if (request.kind != ReadRequest.VIEW || next.distance(request.key) >= 0) continue;
+                if (request.kind != ReadRequest.VIEW
+                        || request.kept
+                        || next.distance(request.key) >= 0) {
+                    continue;
+                }
                 it.remove();
                 queuedReads.remove(request.key);
                 loading.remove(request.key);
@@ -862,7 +878,10 @@ public final class MapTileStore implements AutoCloseable {
             }
             if (closed) return;
             Viewport view = viewport;
-            if (next.kind == ReadRequest.VIEW && view != null && view.distance(next.key) < 0) {
+            if (next.kind == ReadRequest.VIEW
+                    && !next.kept
+                    && view != null
+                    && view.distance(next.key) < 0) {
                 // Scrolled out of view since it was asked for: not read at all.
                 completedLoads.add(LoadedResult.skipped(next.key));
                 continue;
@@ -1124,9 +1143,15 @@ public final class MapTileStore implements AutoCloseable {
         while ((result = completedLoads.poll()) != null) {
             processed++;
             loading.remove(result.key);
+            boolean askedAgain = askedWhileRead.remove(result.key);
             if (result.skipped) {
-                // Chunks stashed on it since it was taken still need it read.
-                if (stashedOps.containsKey(result.key)) request(result.key, ReadRequest.STASHED);
+                // Chunks stashed on it since it was taken still need it read, and so does whoever
+                // else asked for it since.
+                if (stashedOps.containsKey(result.key)) {
+                    request(result.key, ReadRequest.STASHED);
+                } else if (askedAgain) {
+                    request(result.key, ReadRequest.BACKGROUND);
+                }
                 continue;
             }
             // Ignore LOD reads superseded by a rebuild while they ran. Level-0 generations only
