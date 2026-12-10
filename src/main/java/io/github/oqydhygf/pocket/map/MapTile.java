@@ -3,19 +3,14 @@ package io.github.oqydhygf.pocket.map;
 import io.github.oqydhygf.pocket.AtomicFiles;
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.Deflater;
-import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import org.jspecify.annotations.Nullable;
 
@@ -837,97 +832,95 @@ public final class MapTile {
             SurfaceNames.Blocks blocks,
             SurfaceNames.Biomes biomes)
             throws IOException {
-        try (DataInputStream in = gzipIn(path)) {
-            int magic = in.readInt();
-            int layout = in.readInt();
-            if (magic != FILE_MAGIC
-                    || (layout != FILE_LAYOUT
-                            && layout != LAYOUT_1
-                            && layout != LAYOUT_5
-                            && layout != LAYOUT_6)) {
-                throw new IOException("Unsupported map tile header");
-            }
-            // Layouts 1 and 5 named their format by their version.
-            int format = layout == FILE_LAYOUT || layout == LAYOUT_6 ? in.readInt() : layout;
-            boolean resample = format != SurfaceData.FORMAT;
-            int tx = in.readInt();
-            int tz = in.readInt();
-            if (tx != expectedTileX || tz != expectedTileZ) {
-                throw new IOException("Mismatched tile coordinates in file");
-            }
-            int paletteSize = in.readInt();
-            if (paletteSize < 0
-                    || paletteSize
-                            > CHUNKS_PER_TILE
-                                    * SurfaceData.COLUMNS
-                                    * (1 + SurfaceData.MAX_LAYERS)) {
-                throw new IOException("Invalid block palette size: " + paletteSize);
-            }
-            int[] palette = new int[paletteSize + 1];
-            for (int i = 1; i <= paletteSize; i++) {
-                String stateName = in.readUTF();
-                String biomeName = in.readUTF();
-                palette[i] =
-                        SurfaceData.packBlock(
-                                blocks.id(stateName),
-                                biomeName.isEmpty() ? -1 : biomes.id(biomeName));
-            }
-            int present = in.readInt();
-            if (present < 0 || present > CHUNKS_PER_TILE) {
-                throw new IOException("Invalid chunk count in map tile: " + present);
-            }
-            MapTile tile = new MapTile(tx, tz);
-            if (present > 0) {
-                tile.colors = new byte[present * SurfaceData.COLUMNS];
-                tile.heights = new short[present * SurfaceData.COLUMNS];
-                tile.blocks = new int[present * SurfaceData.COLUMNS];
-                tile.columns = new int[present * SurfaceData.COLUMNS];
-                tile.layers = new int[present][];
-                tile.slotCount = present;
-            }
-            for (int i = 0; i < present; i++) {
-                int localIdx = in.readUnsignedShort();
-                if (localIdx >= CHUNKS_PER_TILE || tile.status[localIdx] != 0) {
-                    throw new IOException("Invalid or duplicate chunk index: " + localIdx);
-                }
-                long stamp = in.readLong();
-                if (resample) stamp = 0L;
-                int off = i * SurfaceData.COLUMNS;
-                SurfaceData.readCompactChunk(in, tile.colors, off, tile.heights, off);
-                SurfaceData.readBlockLayer(in, tile.blocks, off);
-                for (int c = off; c < off + SurfaceData.COLUMNS; c++) {
-                    tile.blocks[c] = paletteWord(palette, tile.blocks[c]);
-                }
-                int[] chunkLayers =
-                        layout == FILE_LAYOUT
-                                ? readLayers(in, palette, tile.columns, off)
-                                : readFloors(in, palette, tile.columns, off);
-                tile.setLayers(i, chunkLayers);
-                tile.slots[localIdx] = (short) i;
-                tile.status[localIdx] = SurfaceData.STATUS_PRESENT;
-                tile.stamps[localIdx] = stamp;
-                tile.presentCount++;
-            }
-            requireEnd(in);
-            tile.fullTextureDirty = true;
-            return tile;
+        MapBytes in = MapBytes.gunzip(path);
+        int magic = in.readInt();
+        int layout = in.readInt();
+        if (magic != FILE_MAGIC
+                || (layout != FILE_LAYOUT
+                        && layout != LAYOUT_1
+                        && layout != LAYOUT_5
+                        && layout != LAYOUT_6)) {
+            throw new IOException("Unsupported map tile header");
         }
+        // Layouts 1 and 5 named their format by their version.
+        int format = layout == FILE_LAYOUT || layout == LAYOUT_6 ? in.readInt() : layout;
+        boolean resample = format != SurfaceData.FORMAT;
+        int tx = in.readInt();
+        int tz = in.readInt();
+        if (tx != expectedTileX || tz != expectedTileZ) {
+            throw new IOException("Mismatched tile coordinates in file");
+        }
+        int paletteSize = in.readInt();
+        if (paletteSize < 0
+                || paletteSize
+                        > CHUNKS_PER_TILE * SurfaceData.COLUMNS * (1 + SurfaceData.MAX_LAYERS)
+                // Each entry takes at least its two name lengths.
+                || paletteSize > in.remaining() / 4) {
+            throw new IOException("Invalid block palette size: " + paletteSize);
+        }
+        int[] palette = new int[paletteSize + 1];
+        for (int i = 1; i <= paletteSize; i++) {
+            String stateName = in.readUTF();
+            String biomeName = in.readUTF();
+            palette[i] =
+                    SurfaceData.packBlock(
+                            blocks.id(stateName), biomeName.isEmpty() ? -1 : biomes.id(biomeName));
+        }
+        int present = in.readInt();
+        if (present < 0 || present > CHUNKS_PER_TILE) {
+            throw new IOException("Invalid chunk count in map tile: " + present);
+        }
+        MapTile tile = new MapTile(tx, tz);
+        if (present > 0) {
+            tile.colors = new byte[present * SurfaceData.COLUMNS];
+            tile.heights = new short[present * SurfaceData.COLUMNS];
+            tile.blocks = new int[present * SurfaceData.COLUMNS];
+            tile.columns = new int[present * SurfaceData.COLUMNS];
+            tile.layers = new int[present][];
+            tile.slotCount = present;
+        }
+        for (int i = 0; i < present; i++) {
+            int localIdx = in.readUnsignedShort();
+            if (localIdx >= CHUNKS_PER_TILE || tile.status[localIdx] != 0) {
+                throw new IOException("Invalid or duplicate chunk index: " + localIdx);
+            }
+            long stamp = in.readLong();
+            if (resample) stamp = 0L;
+            int off = i * SurfaceData.COLUMNS;
+            readCompactChunk(in, tile.colors, off, tile.heights, off);
+            readBlockLayer(in, tile.blocks, off);
+            for (int c = off; c < off + SurfaceData.COLUMNS; c++) {
+                tile.blocks[c] = paletteWord(palette, tile.blocks[c]);
+            }
+            int[] chunkLayers =
+                    layout == FILE_LAYOUT
+                            ? readLayers(in, palette, tile.columns, off)
+                            : readFloors(in, palette, tile.columns, off);
+            tile.setLayers(i, chunkLayers);
+            tile.slots[localIdx] = (short) i;
+            tile.status[localIdx] = SurfaceData.STATUS_PRESENT;
+            tile.stamps[localIdx] = stamp;
+            tile.presentCount++;
+        }
+        in.requireEnd();
+        tile.fullTextureDirty = true;
+        return tile;
     }
 
     /** Reads a chunk's column words and its layers (as palette indices and depths) into them. */
-    private static int[] readLayers(DataInputStream in, int[] palette, int[] columns, int off)
+    private static int[] readLayers(MapBytes in, int[] palette, int[] columns, int off)
             throws IOException {
-        SurfaceData.readBlockLayer(in, columns, off);
+        readBlockLayer(in, columns, off);
         SurfaceData.checkColumns(columns, off);
         int total = SurfaceData.layerTotal(columns, off);
-        if (SurfaceData.readVarInt(in) != total) {
+        if (in.readVarInt() != total) {
             throw new IOException("Layer count does not match its columns");
         }
         if (total == 0) return SurfaceData.NO_LAYERS;
         int[] chunkLayers = new int[total];
         for (int k = 0; k < total; k++) {
-            int state = SurfaceData.blockState(paletteWord(palette, SurfaceData.readVarInt(in)));
-            int depth = SurfaceData.readVarInt(in);
+            int state = SurfaceData.blockState(paletteWord(palette, in.readVarInt()));
+            int depth = in.readVarInt();
             if (depth < 1 || depth > SurfaceData.MAX_DEPTH) {
                 throw new IOException("Invalid layer depth: " + depth);
             }
@@ -942,12 +935,12 @@ public final class MapTile {
      * under that floor was never recorded, so each column is marked as not knowing it ({@link
      * SurfaceData#withUnknownBelow}) rather than lying on the void.
      */
-    private static int[] readFloors(DataInputStream in, int[] palette, int[] columns, int off)
+    private static int[] readFloors(MapBytes in, int[] palette, int[] columns, int off)
             throws IOException {
         int[] depthsAndLight = new int[SurfaceData.COLUMNS];
         int[] floorWords = new int[SurfaceData.COLUMNS];
-        SurfaceData.readBlockLayer(in, depthsAndLight, 0);
-        SurfaceData.readBlockLayer(in, floorWords, 0);
+        readBlockLayer(in, depthsAndLight, 0);
+        readBlockLayer(in, floorWords, 0);
         IntArrayList chunkLayers = new IntArrayList();
         for (int c = 0; c < SurfaceData.COLUMNS; c++) {
             int depth = depthsAndLight[c] & 0xFF;
@@ -966,6 +959,85 @@ public final class MapTile {
                     SurfaceData.withUnknownBelow(SurfaceData.packColumn(layer ? 1 : 0, light));
         }
         return chunkLayers.isEmpty() ? SurfaceData.NO_LAYERS : chunkLayers.toIntArray();
+    }
+
+    /** Reads what {@link SurfaceData#writeCompactChunk} wrote: RLE colors, then delta heights. */
+    private static void readCompactChunk(
+            MapBytes in, byte[] colors, int colorOff, short[] heights, int hOff)
+            throws IOException {
+        int i = 0;
+        while (i < SurfaceData.COLUMNS) {
+            int header = in.readByte();
+            if (header < 0) {
+                int run = -header + 1;
+                if (i + run > SurfaceData.COLUMNS) {
+                    throw new IOException("RLE repeat overflows chunk");
+                }
+                byte val = in.readByte();
+                Arrays.fill(colors, colorOff + i, colorOff + i + run, val);
+                i += run;
+            } else {
+                int lit = header + 1;
+                if (i + lit > SurfaceData.COLUMNS) {
+                    throw new IOException("RLE literal overflows chunk");
+                }
+                in.readFully(colors, colorOff + i, lit);
+                i += lit;
+            }
+        }
+        short prev = in.readShort();
+        heights[hOff] = prev;
+        i = 1;
+        while (i < SurfaceData.COLUMNS) {
+            int first = in.readUnsignedByte();
+            if (first == 0) {
+                int run = in.readUnsignedByte();
+                if (run <= 0 || i + run > SurfaceData.COLUMNS) {
+                    throw new IOException("Invalid height zero run");
+                }
+                Arrays.fill(heights, hOff + i, hOff + i + run, prev);
+                i += run;
+            } else {
+                int zigzag = in.readVarIntAfter(first);
+                int diff = (zigzag >>> 1) ^ -(zigzag & 1);
+                prev = (short) (prev + diff);
+                heights[hOff + i] = prev;
+                i++;
+            }
+        }
+    }
+
+    /** Reads what {@link SurfaceData#writeBlockLayer} wrote: a word palette, then its indices. */
+    private static void readBlockLayer(MapBytes in, int[] words, int off) throws IOException {
+        int size = in.readVarInt();
+        if (size < 0 || size > SurfaceData.COLUMNS) {
+            throw new IOException("Invalid block palette size: " + size);
+        }
+        if (size == 0) {
+            Arrays.fill(words, off, off + SurfaceData.COLUMNS, 0);
+            return;
+        }
+        int[] palette = new int[size];
+        for (int i = 0; i < size; i++) palette[i] = in.readInt();
+        if (size == 1) {
+            Arrays.fill(words, off, off + SurfaceData.COLUMNS, palette[0]);
+            return;
+        }
+        int bits = 32 - Integer.numberOfLeadingZeros(size - 1);
+        int mask = (1 << bits) - 1;
+        int acc = 0;
+        int accBits = 0;
+        for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            while (accBits < bits) {
+                acc |= in.readUnsignedByte() << accBits;
+                accBits += 8;
+            }
+            int p = acc & mask;
+            acc >>>= bits;
+            accBits -= bits;
+            if (p >= size) throw new IOException("Block palette index out of range");
+            words[off + i] = palette[p];
+        }
     }
 
     private static int paletteWord(int[] palette, int index) throws IOException {
@@ -1039,57 +1111,35 @@ public final class MapTile {
     public static int[] readLodFile(
             Path path, int expectedLevel, int expectedTx, int expectedTz, int colorSignature)
             throws IOException {
-        try (DataInputStream in = gzipIn(path)) {
-            int magic = in.readInt();
-            int ver = in.readInt();
-            int level = in.readUnsignedByte();
-            int tx = in.readInt();
-            int tz = in.readInt();
-            if (magic != LOD_MAGIC
-                    || level != expectedLevel
-                    || tx != expectedTx
-                    || tz != expectedTz) {
-                throw new IOException("Invalid LOD tile header");
-            }
-            // Drawn by another version: redrawn like one drawn with another palette.
-            if (ver != LOD_VERSION || in.readInt() != colorSignature) {
-                throw new StaleLodException();
-            }
-            int[] argb = new int[TILE_PIXELS * TILE_PIXELS];
-            byte[] rowBuf = new byte[TILE_PIXELS * 4];
-            for (int y = 0; y < TILE_PIXELS; y++) {
-                in.readFully(rowBuf);
-                int base = y * TILE_PIXELS;
-                for (int x = 0; x < TILE_PIXELS; x++) {
-                    int o = x << 2;
-                    argb[base + x] =
-                            ((rowBuf[o] & 0xFF) << 24)
-                                    | ((rowBuf[o + 1] & 0xFF) << 16)
-                                    | ((rowBuf[o + 2] & 0xFF) << 8)
-                                    | (rowBuf[o + 3] & 0xFF);
-                }
-            }
-            requireEnd(in);
-            return argb;
+        MapBytes in = MapBytes.gunzip(path);
+        int magic = in.readInt();
+        int ver = in.readInt();
+        int level = in.readUnsignedByte();
+        int tx = in.readInt();
+        int tz = in.readInt();
+        if (magic != LOD_MAGIC || level != expectedLevel || tx != expectedTx || tz != expectedTz) {
+            throw new IOException("Invalid LOD tile header");
         }
-    }
-
-    /** Reads to the end so the GZIP trailer's checksum is verified, rejecting trailing data. */
-    private static void requireEnd(DataInputStream in) throws IOException {
-        if (in.read() != -1) throw new IOException("Unexpected trailing map data");
-    }
-
-    private static DataInputStream gzipIn(Path path) throws IOException {
-        InputStream file = Files.newInputStream(path);
-        try {
-            // GZIPInputStream reads the header now: a corrupt one must not leave the file open.
-            return new DataInputStream(
-                    new BufferedInputStream(
-                            new GZIPInputStream(new BufferedInputStream(file, 8192), 8192), 8192));
-        } catch (IOException | RuntimeException exception) {
-            file.close();
-            throw exception;
+        // Drawn by another version: redrawn like one drawn with another palette.
+        if (ver != LOD_VERSION || in.readInt() != colorSignature) {
+            throw new StaleLodException();
         }
+        int[] argb = new int[TILE_PIXELS * TILE_PIXELS];
+        byte[] rowBuf = new byte[TILE_PIXELS * 4];
+        for (int y = 0; y < TILE_PIXELS; y++) {
+            in.readFully(rowBuf, 0, rowBuf.length);
+            int base = y * TILE_PIXELS;
+            for (int x = 0; x < TILE_PIXELS; x++) {
+                int o = x << 2;
+                argb[base + x] =
+                        ((rowBuf[o] & 0xFF) << 24)
+                                | ((rowBuf[o + 1] & 0xFF) << 16)
+                                | ((rowBuf[o + 2] & 0xFF) << 8)
+                                | (rowBuf[o + 3] & 0xFF);
+            }
+        }
+        in.requireEnd();
+        return argb;
     }
 
     private static DataOutputStream gzipOut(OutputStream raw, boolean fast) throws IOException {
