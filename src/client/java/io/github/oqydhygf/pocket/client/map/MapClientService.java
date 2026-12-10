@@ -197,17 +197,23 @@ public final class MapClientService {
     }
 
     /**
-     * Deletes chunks from map {@code key}'s saved map: they are no longer drawn, in the close-up or
-     * zoomed out, until exploring them, a fill or a map sync brings them back.
+     * Deletes chunks of {@code dimension} from the saved map, its top and its caverns alike: they
+     * are no longer drawn, in the close-up or zoomed out, until exploring them, a fill or a map
+     * sync brings them back.
      *
      * @return whether the map was open to delete them from
      */
-    public boolean forgetChunks(String key, LongCollection chunks) {
+    public boolean forgetChunks(String dimension, LongCollection chunks) {
         if (store == null) return false;
+        String caves = MapTileStore.cavesKey(dimension);
+        boolean hasCaves = store.knownDimensions().contains(caves);
         LongIterator it = chunks.iterator();
         while (it.hasNext()) {
             long chunk = it.nextLong();
-            store.removeChunk(key, ChunkPos.getX(chunk), ChunkPos.getZ(chunk));
+            int x = ChunkPos.getX(chunk);
+            int z = ChunkPos.getZ(chunk);
+            store.removeChunk(dimension, x, z);
+            if (hasCaves) store.removeChunk(caves, x, z);
         }
         return true;
     }

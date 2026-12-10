@@ -61,6 +61,54 @@ final class MapClientServiceTest {
         }
     }
 
+    @Test
+    void forgettingChunksDeletesThemFromTheTopAndTheCaverns() {
+        Path root = tempDir.resolve("maps");
+        MapClientService map =
+                new MapClientService(
+                        root,
+                        new PocketSettings(
+                                new ConfigStore(tempDir.resolve("settings.json"), ignored -> {})));
+        String nether = "minecraft:the_nether";
+        String caves = MapTileStore.cavesKey(nether);
+        try (MapTileStore store =
+                new MapTileStore(root, "test-world", 4L * 1024 * 1024, ignored -> {})) {
+            map.useStoreForTest(store);
+            byte[] colors = new byte[SurfaceData.COLUMNS];
+            java.util.Arrays.fill(colors, (byte) 5);
+            short[] heights = new short[SurfaceData.COLUMNS];
+            java.util.Arrays.fill(heights, (short) 64);
+            for (String key : new String[] {nether, caves, OVERWORLD}) {
+                store.putChunk(key, 1, 2, colors, 0, heights, 0, null, null, 0, null, 1L);
+            }
+            store.flush();
+            int idx = io.github.oqydhygf.pocket.map.MapTile.localIndex(1, 2);
+
+            assertTrue(
+                    map.forgetChunks(
+                            nether, it.unimi.dsi.fastutil.longs.LongList.of(ChunkPos.pack(1, 2))));
+            store.flush();
+            for (String key : new String[] {nether, caves}) {
+                assertNotEquals(
+                        SurfaceData.STATUS_PRESENT,
+                        store.getLoadedTile(key, 0, 0).status(idx),
+                        key + " forgot it");
+            }
+            assertEquals(
+                    SurfaceData.STATUS_PRESENT,
+                    store.getLoadedTile(OVERWORLD, 0, 0).status(idx),
+                    "Another dimension keeps it");
+
+            map.forgetChunks(
+                    OVERWORLD, it.unimi.dsi.fastutil.longs.LongList.of(ChunkPos.pack(1, 2)));
+            assertFalse(
+                    store.knownDimensions().contains(MapTileStore.cavesKey(OVERWORLD)),
+                    "No caverns map is made for a dimension without one");
+        } finally {
+            map.close();
+        }
+    }
+
     /** An answer reporting the request's chunks at {@code indices} as not generated. */
     private static MapPayloads.SurfaceResponse notGenerated(
             Identifier dimension, int requestId, int... indices) throws IOException {

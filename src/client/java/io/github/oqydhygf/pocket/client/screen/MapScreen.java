@@ -3361,7 +3361,7 @@ public final class MapScreen extends Screen {
                 MapContextMenu.Item.of(
                         MapContextMenu.DELETE,
                         UiText.component("Forget chunks"),
-                        () -> confirmForget(selection, dim, key, extent.chunks())));
+                        () -> confirmForget(selection, dim, extent.chunks())));
         items.add(
                 MapContextMenu.Item.of(
                         MapContextMenu.CLEAR_SELECTION,
@@ -3416,10 +3416,10 @@ public final class MapScreen extends Screen {
     }
 
     /**
-     * Asks before deleting the selected chunks of this dimension from map {@code key}'s saved map,
-     * then forgets them and the selection.
+     * Asks before deleting the selected chunks of this dimension from the saved map (its top and
+     * its caverns), then forgets them and the selection.
      */
-    private void confirmForget(MapChunkSelection selection, String dim, String key, int chunks) {
+    private void confirmForget(MapChunkSelection selection, String dim, int chunks) {
         minecraft.gui.setScreen(
                 new ConfirmPopupScreen(
                         this,
@@ -3431,7 +3431,7 @@ public final class MapScreen extends Screen {
                         UiText.component("Forget"),
                         () -> {
                             MapClientService map = PocketClient.map();
-                            if (map == null || !map.forgetChunks(key, selection.chunks(dim))) {
+                            if (map == null || !map.forgetChunks(dim, selection.chunks(dim))) {
                                 return;
                             }
                             selection.clear(dim);
