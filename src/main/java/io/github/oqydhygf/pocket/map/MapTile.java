@@ -52,9 +52,8 @@ public final class MapTile {
     private static final int LAYOUT_5 = 5;
     private static final int LAYOUT_6 = 6;
 
-    // Layouts 1 to 6: a column's floor word kept its depth (0 without a floor) in these bits above
-    // its block state, under the column's light.
-    private static final int OLD_DEPTH_MASK = 0x7F;
+    // Layouts 1 to 6 kept one floor under each column, at most this many blocks down (0 without a
+    // floor).
     private static final int OLD_MAX_DEPTH = 64;
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
     // Zoomed-out images are redrawn when their data is sampled or drawn differently.
@@ -937,7 +936,7 @@ public final class MapTile {
         for (int c = 0; c < SurfaceData.COLUMNS; c++) {
             int depth = depthsAndLight[c] & 0xFF;
             int light = depthsAndLight[c] >>> 8;
-            if (depth > OLD_DEPTH_MASK || depth > OLD_MAX_DEPTH) {
+            if (depth > OLD_MAX_DEPTH) {
                 throw new IOException("Invalid floor depth: " + depth);
             }
             if (light > SurfaceData.MAX_LIGHT) {
