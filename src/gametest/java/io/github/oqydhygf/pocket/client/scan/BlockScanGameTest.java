@@ -7,6 +7,7 @@ import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
 import io.github.oqydhygf.pocket.client.screen.SavedScansGameTest;
 import io.github.oqydhygf.pocket.scan.ScanStore;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +25,7 @@ import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
@@ -95,6 +97,7 @@ public final class BlockScanGameTest implements FabricClientGameTest {
             key = context.computeOnClient(BlockScanner::worldKey);
             testPendingLoadAndColorInvalidation(context);
             testStorageLimit(context);
+            testChunkFilter(context);
 
             // A palette miss reads no individual blocks, even in a nonempty world.
             command(context, "pocket scan ancient_debris 0 80 0 15 95 15");
@@ -847,6 +850,113 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                 throw new AssertionError(exception);
             }
         }
+    }
+
+    /**
+     * An area scan limited to some of its chunks (a map selection) never searches the others: they
+     * count as checked from the start, also once the scan is saved and loaded again.
+     */
+    private static void testChunkFilter(ClientGameTestContext context) {
+        Path directory;
+        try {
+            directory = Files.createTempDirectory("pocket-scan-chunks");
+        } catch (IOException exception) {
+            throw new AssertionError(exception);
+        }
+        // The stone floor at y=4 spans chunks x -1 to 0 and z -1 to 1; two of the six are searched:
+        // 9 by 16 blocks of it in chunk (0, 0) and 8 by 1 in chunk (-1, 1).
+        var floor = new BlockScanner.Bounds(-8, 4, -4, 8, 4, 16);
+        LongSet chosen = LongSet.of(ChunkPos.pack(0, 0), ChunkPos.pack(-1, 1));
+        ScanSelection stone = ScanSelection.all(Set.of(Blocks.STONE));
+        int expected = 9 * 16 + 8;
+        var scanner =
+                new BlockScanner(new ScanStore(directory, message -> {}), PocketClient.settings());
+        try {
+            waitAvailable(context, scanner);
+            context.runOnClient(
+                    client -> {
+                        long[] empty = scanner.storageUsage();
+                        // The four chunks left out are saved with the scan; they do not fit.
+                        scanner.storageLimits(empty[0] + 4, Long.MAX_VALUE);
+                        check(
+                                scanner.start(
+                                                        client,
+                                                        stone,
+                                                        floor,
+                                                        "minecraft:stone",
+                                                        chosen::contains)
+                                                .status()
+                                        == BlockScanner.StartStatus.STORAGE_FULL,
+                                "A scan must not start when the chunks it skips do not fit");
+                        scanner.storageLimits(Long.MAX_VALUE, Long.MAX_VALUE);
+                        check(
+                                scanner.start(
+                                                client,
+                                                stone,
+                                                floor,
+                                                "minecraft:stone",
+                                                chosen::contains)
+                                        .accepted(),
+                                "A scan of some chunks of an area must start");
+                    });
+            context.waitFor(
+                    client -> {
+                        scanner.tick(client);
+                        return !scanner.busy();
+                    },
+                    300);
+            context.runOnClient(
+                    client -> {
+                        var scan = scanner.savedScans(client).getFirst();
+                        check(
+                                scan.marks() == expected,
+                                "Only the chosen chunks must be searched: " + scan.marks());
+                        check(
+                                scan.pendingChunks() == 0,
+                                "The chunks left out must count as checked: "
+                                        + scan.pendingChunks());
+                    });
+        } finally {
+            context.runOnClient(client -> scanner.close());
+        }
+        var reopened =
+                new BlockScanner(new ScanStore(directory, message -> {}), PocketClient.settings());
+        try {
+            waitAvailable(context, reopened);
+            context.waitFor(
+                    client -> {
+                        reopened.tick(client);
+                        return !reopened.busy();
+                    },
+                    300);
+            context.runOnClient(
+                    client -> {
+                        var scan = reopened.savedScans(client).getFirst();
+                        check(
+                                scan.marks() == expected && scan.pendingChunks() == 0,
+                                "Loaded again, the chunks left out must stay unsearched: "
+                                        + scan.marks()
+                                        + " marks, "
+                                        + scan.pendingChunks()
+                                        + " pending");
+                    });
+        } finally {
+            context.runOnClient(client -> reopened.close());
+            try (var paths = Files.walk(directory)) {
+                for (var path : paths.sorted(Comparator.reverseOrder()).toList())
+                    Files.delete(path);
+            } catch (IOException exception) {
+                throw new AssertionError(exception);
+            }
+        }
+    }
+
+    private static void waitAvailable(ClientGameTestContext context, BlockScanner scanner) {
+        context.waitFor(
+                client -> {
+                    scanner.tick(client);
+                    return scanner.available(client);
+                });
     }
 
     /** Scans pause before a save could exceed the file limits, keep marks, then resume. */

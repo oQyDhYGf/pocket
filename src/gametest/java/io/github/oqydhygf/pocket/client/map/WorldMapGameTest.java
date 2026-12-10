@@ -8,8 +8,10 @@ import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
 import io.github.oqydhygf.pocket.client.gametest.TestProbe;
 import io.github.oqydhygf.pocket.client.gametest.mixin.MapClientServiceAccessor;
 import io.github.oqydhygf.pocket.client.scan.BlockScanner;
+import io.github.oqydhygf.pocket.client.screen.CreateScanScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
+import io.github.oqydhygf.pocket.client.screen.SavedScansScreen;
 import io.github.oqydhygf.pocket.client.screen.WaypointEditScreen;
 import io.github.oqydhygf.pocket.client.screen.WaypointsScreen;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
@@ -100,6 +102,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testMaxZoom(context);
                 testGoToCoordinates(context);
                 testChunkSelection(context);
+                testSelectionScan(context, game);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
                 testSharedWaypointInChat(context);
@@ -414,6 +417,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                             "Selection",
                                             "Copy bounds",
                                             "Refresh from server",
+                                            "Scan for blocks",
+                                            "Forget chunks",
                                             "Clear selection (3 chunks)")),
                             "The menu must offer the selection's actions, not " + labels);
                 });
@@ -567,6 +572,137 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.waitTicks(4);
         context.takeScreenshot("map-chunk-selection-far");
         context.runOnClient(client -> PocketClient.map().selection().clearAll());
+    }
+
+    /**
+     * The selection's menu opens the scan setup on the box around the selected chunks, over the
+     * world's height, and the scan it starts searches only the selected chunks in that box.
+     */
+    private static void testSelectionScan(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        String overworld = "minecraft:overworld";
+        // One gold block in each of chunks (1, -2), (2, -2) and (3, -2); the middle one is not
+        // selected.
+        BlockPos[] gold = {
+            new BlockPos(24, 100, -24), new BlockPos(40, 100, -24), new BlockPos(56, 100, -24)
+        };
+        for (BlockPos pos : gold)
+            game.getServer()
+                    .runCommand(
+                            "setblock "
+                                    + pos.getX()
+                                    + " "
+                                    + pos.getY()
+                                    + " "
+                                    + pos.getZ()
+                                    + " minecraft:gold_block");
+        game.getConnection().waitForClientboundPackets();
+        context.waitFor(client -> client.level.getBlockState(gold[2]).is(Blocks.GOLD_BLOCK));
+        GameTestSupport.deleteScans(context);
+
+        // 1. A box over more chunks than a scan may cover greys the item out.
+        context.runOnClient(
+                client -> {
+                    MapChunkSelection selection = PocketClient.map().selection();
+                    selection.clearAll();
+                    selection.set(overworld, 0, 0, true);
+                    selection.set(overworld, 256, 256, true);
+                });
+        openFlatMap(context, 40, -24, 1.0);
+        double[] spot = windowPos(context, 40, -24);
+        context.getInput().setCursorPos(spot[0], spot[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(2);
+        clickMenuRow(context, "Scan for blocks");
+        context.runOnClient(
+                client ->
+                        check(
+                                client.gui.screen() instanceof MapScreen screen
+                                        && screen.contextMenuOpen(),
+                                "A selection too wide to scan must not open the scan setup"));
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.waitTick();
+
+        // 2. Two chunks with one between them: the setup starts on the box around them, and Cancel
+        // goes back to the map.
+        context.runOnClient(
+                client -> {
+                    MapChunkSelection selection = PocketClient.map().selection();
+                    selection.clearAll();
+                    selection.set(overworld, 1, -2, true);
+                    selection.set(overworld, 3, -2, true);
+                });
+        context.getInput().setCursorPos(spot[0], spot[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(2);
+        clickMenuRow(context, "Scan for blocks");
+        context.waitForScreen(CreateScanScreen.class);
+        context.runOnClient(
+                client -> {
+                    Screen screen = client.gui.screen();
+                    String corners =
+                            String.join(
+                                    " ",
+                                    GameTestSupport.field(screen, "Start X").getValue(),
+                                    GameTestSupport.field(screen, "Start Y").getValue(),
+                                    GameTestSupport.field(screen, "Start Z").getValue(),
+                                    GameTestSupport.field(screen, "End X").getValue(),
+                                    GameTestSupport.field(screen, "End Y").getValue(),
+                                    GameTestSupport.field(screen, "End Z").getValue());
+                    check(
+                            corners.equals("16 -64 -32 63 319 -17"),
+                            "The scan area must be the selection's box, not " + corners);
+                });
+        GameTestSupport.clickBelowTabs(context, "Cancel");
+        context.waitForScreen(MapScreen.class);
+
+        // 3. Scanned for gold, it finds the blocks in the selected chunks only.
+        context.getInput().setCursorPos(spot[0], spot[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(2);
+        clickMenuRow(context, "Scan for blocks");
+        context.waitForScreen(CreateScanScreen.class);
+        context.runOnClient(
+                client ->
+                        GameTestSupport.search(client.gui.screen())
+                                .setValue("minecraft:gold_block"));
+        GameTestSupport.clickButton(context, "minecraft:gold_block");
+        context.takeScreenshot("map-selection-scan");
+        GameTestSupport.clickBelowTabs(context, "Create scan");
+        context.waitForScreen(SavedScansScreen.class);
+        context.waitFor(client -> !PocketClient.scans().busy(), 300);
+        context.runOnClient(
+                client -> {
+                    var scans = PocketClient.scans().savedScans(client);
+                    check(scans.size() == 1, "The selection must start one scan, not " + scans);
+                    var scan = scans.getFirst();
+                    check(
+                            scan.marks() == 2
+                                    && PocketClient.scans().contains(gold[0])
+                                    && !PocketClient.scans().contains(gold[1])
+                                    && PocketClient.scans().contains(gold[2]),
+                            "The scan must find gold in the selected chunks only, not "
+                                    + scan.marks()
+                                    + " blocks");
+                    check(
+                            scan.pendingChunks() == 0,
+                            "The chunks left out must not wait to be scanned: "
+                                    + scan.pendingChunks());
+                });
+        GameTestSupport.deleteScans(context);
+        for (BlockPos pos : gold)
+            game.getServer()
+                    .runCommand(
+                            "setblock "
+                                    + pos.getX()
+                                    + " "
+                                    + pos.getY()
+                                    + " "
+                                    + pos.getZ()
+                                    + " air");
+        context.runOnClient(client -> PocketClient.map().selection().clearAll());
+        context.setScreen(() -> null);
+        openFlatMap(context, 8, 8, 1.0);
     }
 
     /** Clicks the open right-click menu's row labeled {@code label}. */

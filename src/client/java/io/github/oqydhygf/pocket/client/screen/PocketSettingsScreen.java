@@ -110,9 +110,14 @@ public final class PocketSettingsScreen extends Screen {
     }
 
     void openSavedScans() {
+        minecraft.gui.setScreen(savedScans());
+    }
+
+    /** The saved scans tab, kept between visits like the other tabs. */
+    SavedScansScreen savedScans() {
         if (savedScans == null)
             savedScans = new SavedScansScreen(this, PocketClient.scans(), settings);
-        minecraft.gui.setScreen(savedScans);
+        return savedScans;
     }
 
     void openBlocks() {

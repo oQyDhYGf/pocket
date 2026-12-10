@@ -17,6 +17,7 @@ import io.github.oqydhygf.pocket.scan.WorldLoad;
 import io.github.oqydhygf.pocket.text.UiText;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntMaps;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -38,6 +39,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.LongPredicate;
 import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.DeltaTracker;
@@ -64,6 +66,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
+import org.jspecify.annotations.Nullable;
 
 /** Independent saved searches with deferred chunks and removal of broken/replaced blocks. */
 public final class BlockScanner {
@@ -448,10 +451,41 @@ public final class BlockScanner {
 
     public StartResult start(
             Minecraft client, ScanSelection selection, Bounds bounds, String query) {
+        return start(client, selection, bounds, query, null);
+    }
+
+    /**
+     * Starts a scan of an area that searches only the chunks {@code onlyChunks} accepts (packed as
+     * {@link ChunkPos#pack}), or every chunk of it when that is null. The chunks of the area it
+     * leaves out count as checked already: they are never scanned, now or as they load, and are
+     * saved that way.
+     */
+    public StartResult start(
+            Minecraft client,
+            ScanSelection selection,
+            Bounds bounds,
+            String query,
+            @Nullable LongPredicate onlyChunks) {
         Set<Block> blocks = selection.blocks();
         StartStatus status = checkStart(client);
         if (status != StartStatus.STARTED) return new StartResult(status, 0);
         if (areaTooLarge(bounds)) return new StartResult(StartStatus.AREA_TOO_LARGE, 0);
+        LongArrayList skipped = new LongArrayList();
+        if (bounds != null && onlyChunks != null) {
+            for (int cx = bounds.minX >> 4; cx <= bounds.maxX >> 4; cx++) {
+                for (int cz = bounds.minZ >> 4; cz <= bounds.maxZ >> 4; cz++) {
+                    long chunk = ChunkPos.pack(cx, cz);
+                    if (!onlyChunks.test(chunk)) skipped.add(chunk);
+                }
+            }
+            // Each chunk left out is saved with the scan's progress.
+            long[] metadata = active.metadataUsage();
+            if (active.source.storedEntries() + metadata[0] + skipped.size() >= entryLimit
+                    || active.source.storedBytes() + metadata[1] + 8L * skipped.size()
+                            >= byteLimit) {
+                return new StartResult(StartStatus.STORAGE_FULL, 0);
+            }
+        }
         paletteChecks = blockReads = 0;
         String id = UUID.randomUUID().toString();
         active.queried
@@ -464,13 +498,18 @@ public final class BlockScanner {
                 bounds != null && bounds.minY <= level.getMaxY() && bounds.maxY >= level.getMinY()
                         ? new Area(id, selection, bounds)
                         : null;
-        if (area != null) active.areas.add(area);
+        if (area != null) {
+            for (int i = 0; i < skipped.size(); i++) area.checked.add(skipped.getLong(i));
+            if (!skipped.isEmpty()) usageTick = -1;
+            active.areas.add(area);
+        }
         ScanWork scan = new ScanWork(active, id, selection, bounds, area, true);
         List<LevelChunk> loaded = new ArrayList<>();
         forLoadedChunks(
                 client,
                 bounds,
                 chunk -> {
+                    if (onlyChunks != null && !onlyChunks.test(chunk.getPos().pack())) return;
                     if (bounds == null
                             && !ChunkTrackingView.isInViewDistance(
                                     client.player.chunkPosition().x(),

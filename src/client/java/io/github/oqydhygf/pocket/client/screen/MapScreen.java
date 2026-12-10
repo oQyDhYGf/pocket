@@ -31,6 +31,7 @@ import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.text.UiText;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -3350,6 +3351,7 @@ public final class MapScreen extends Screen {
                                     map.refreshChunks(key, selection.chunks(dim));
                                     refreshesSeen = map.refreshesFinished();
                                 }));
+        addScanItem(items, selection, dim, extent);
         items.add(
                 MapContextMenu.Item.of(
                         MapContextMenu.DELETE,
@@ -3365,6 +3367,47 @@ public final class MapScreen extends Screen {
                             selection.clear(dim);
                             showNotice(UiText.component("Selection cleared"));
                         }));
+    }
+
+    /**
+     * Opens the scan setup on the box around the selected chunks, over the world's full height,
+     * searching only the selected chunks in it. Scans read the world around the player, so it only
+     * works in the player's dimension.
+     */
+    private void addScanItem(
+            List<MapContextMenu.Item> items,
+            MapChunkSelection selection,
+            String dim,
+            MapChunkSelection.Extent extent) {
+        int[] height = worldHeight(dim);
+        BlockScanner.Bounds box =
+                new BlockScanner.Bounds(
+                        extent.minX(),
+                        height[0],
+                        extent.minZ(),
+                        extent.maxX(),
+                        height[1],
+                        extent.maxZ());
+        Component label = UiText.component("Scan for blocks");
+        Component problem =
+                minecraft.level == null
+                                || !dim.equals(minecraft.level.dimension().identifier().toString())
+                        ? UiText.component("Scans search the dimension you are in.")
+                        : BlockScanner.areaTooLarge(box)
+                                ? BlockScanner.startError(BlockScanner.StartStatus.AREA_TOO_LARGE)
+                                : null;
+        items.add(
+                problem != null
+                        ? MapContextMenu.Item.disabled(MapContextMenu.SCAN, label, problem)
+                        : MapContextMenu.Item.of(
+                                MapContextMenu.SCAN,
+                                label,
+                                () -> {
+                                    LongSet chunks = new LongOpenHashSet(selection.chunks(dim));
+                                    minecraft.gui.setScreen(
+                                            CreateScanScreen.forChunks(
+                                                    this, box, chunks::contains));
+                                }));
     }
 
     /**

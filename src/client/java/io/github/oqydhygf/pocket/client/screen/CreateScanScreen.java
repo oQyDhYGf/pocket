@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.scan.BlockListArgument;
 import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.scan.ScanPositions;
@@ -9,6 +10,7 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.LongPredicate;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -19,11 +21,14 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec2;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /** Direct scan creation with target selection and optional inclusive start/end positions. */
 public final class CreateScanScreen extends Screen {
+    private final Screen back;
     private final SavedScansScreen parent;
+    private final @Nullable LongPredicate onlyChunks;
     private final BlockScanner scanner;
     private final ScanPresetStore presets;
     private List<String> selected = List.of();
@@ -48,10 +53,43 @@ public final class CreateScanScreen extends Screen {
     private int left, panelWidth;
 
     CreateScanScreen(SavedScansScreen parent, BlockScanner scanner, ScanPresetStore presets) {
+        this(parent, parent, scanner, presets, null);
+    }
+
+    private CreateScanScreen(
+            Screen back,
+            SavedScansScreen parent,
+            BlockScanner scanner,
+            ScanPresetStore presets,
+            @Nullable LongPredicate onlyChunks) {
         super(UiText.component("Create scan"));
+        this.back = back;
         this.parent = parent;
         this.scanner = scanner;
         this.presets = presets;
+        this.onlyChunks = onlyChunks;
+    }
+
+    /**
+     * Scan setup for chunks picked on the map: the area starts as the box around them, and only the
+     * chunks {@code onlyChunks} accepts (packed as {@link net.minecraft.world.level.ChunkPos#pack})
+     * are searched in it. Cancel goes back to {@code back}; a created scan opens in the saved
+     * scans.
+     */
+    public static CreateScanScreen forChunks(
+            Screen back, BlockScanner.Bounds box, LongPredicate onlyChunks) {
+        var screen =
+                new CreateScanScreen(
+                        back,
+                        PocketClient.settingsHub().savedScans(),
+                        PocketClient.scans(),
+                        PocketClient.scanPresets(),
+                        onlyChunks);
+        screen.area = true;
+        screen.setCoordinates(0, new BlockPos(box.minX(), box.minY(), box.minZ()));
+        screen.setCoordinates(1, new BlockPos(box.maxX(), box.maxY(), box.maxZ()));
+        screen.positionsInitialized = true;
+        return screen;
     }
 
     public List<String> selectedSelectors() {
@@ -194,6 +232,12 @@ public final class CreateScanScreen extends Screen {
                                 (row, graphics, mouseX, mouseY, hovered, delta) -> {})
                         .withFocusKey("scope"));
         if (area) {
+            if (onlyChunks != null)
+                rows.add(
+                        text(
+                                UiText.text(
+                                        "Only the chunks selected on the map are searched in this area."),
+                                PocketStyle.TEXT));
             rows.add(positionRow(0));
             rows.add(positionRow(1));
             rows.add(
@@ -346,7 +390,13 @@ public final class CreateScanScreen extends Screen {
     private void create() {
         validate();
         if (!create.active) return;
-        var result = scanner.start(minecraft, targets.selection(), bounds, targets.query());
+        var result =
+                scanner.start(
+                        minecraft,
+                        targets.selection(),
+                        bounds,
+                        targets.query(),
+                        area ? onlyChunks : null);
         if (result.accepted()) {
             parent.scanCreated(result.id());
             minecraft.gui.setScreen(parent);
@@ -395,6 +445,6 @@ public final class CreateScanScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.gui.setScreen(parent);
+        minecraft.gui.setScreen(back);
     }
 }
