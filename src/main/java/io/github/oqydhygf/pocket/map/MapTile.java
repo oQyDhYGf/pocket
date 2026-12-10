@@ -63,6 +63,8 @@ public final class MapTile {
             LOD_LAYOUT << 16 | (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
     // Magic, version, level, coordinates and palette.
     private static final int LOD_HEADER_BYTES = 21;
+    // Far more than any valid LOD image (even a legacy raw GZIP one is ~1 MiB).
+    private static final long MAX_LOD_FILE_BYTES = 8L << 20;
     private static final AtomicLong NEXT_ID = new AtomicLong();
     private static final int BASE_OVERHEAD_BYTES = 20_480; // fixed metadata arrays
 
@@ -1153,6 +1155,9 @@ public final class MapTile {
     public static int[] readLodFile(
             Path path, int expectedLevel, int expectedTx, int expectedTz, int colorSignature)
             throws IOException {
+        if (Files.size(path) > MAX_LOD_FILE_BYTES) {
+            throw new IOException("LOD file is too large");
+        }
         byte[] data = Files.readAllBytes(path);
         // Versions before these JPEG images saved the raw image compressed with GZIP.
         if (data.length >= 2 && (data[0] & 0xFF) == 0x1F && (data[1] & 0xFF) == 0x8B) {

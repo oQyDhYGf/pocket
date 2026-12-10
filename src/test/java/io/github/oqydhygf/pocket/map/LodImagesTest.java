@@ -170,6 +170,15 @@ final class LodImagesTest {
     }
 
     @Test
+    void oversizedLodFilesAreRefusedBeforeReadingIntoMemory() throws IOException {
+        Path huge = tempDir.resolve("huge.ulod");
+        try (var raf = new java.io.RandomAccessFile(huge.toFile(), "rw")) {
+            raf.setLength(9L << 20);
+        }
+        assertThrows(IOException.class, () -> MapTile.readLodFile(huge, 1, 0, 0));
+    }
+
+    @Test
     void emptyImagesNeedNoColors() throws IOException {
         Path file = tempDir.resolve("empty.ulod");
         MapTile.writeLodFile(file, 5, 0, 0, new int[SIDE * SIDE]);
