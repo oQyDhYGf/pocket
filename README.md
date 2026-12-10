@@ -77,7 +77,7 @@ On first start, the server creates `config/pocket/server.json`, and edits apply 
 | `allowFastMapSync` / `fastMapSyncOperatorsOnly` | `true` / `true` | Let players who may sync do it as fast as the server can read the chunks (the client's **Fast map sync** setting), past `mapFillChunksPerSecond`. Keeps the server's disk busy while it runs. |
 | `allow3DView` / `view3DOperatorsOnly` | `true` / `true` | Stream blocks for the 3D view, underground included (works like x-ray). |
 | `max3DAreaChunks` | `256` | Largest area, in chunks, the 3D view may show at once (1–1024). |
-| `mapFillChunksPerSecond` | `64` | Per-player rate for map chunks, shared with map sync (which only gets what the map view leaves); checking an unchanged chunk costs ⅛, reading a region's header for a sync costs 1 (1–2048). |
+| `mapFillChunksPerSecond` | `64` | Per-player rate for map chunks, shared with map sync, which only gets what the map view leaves (a fast sync skips the rate and goes ahead while the map view waits for it); checking an unchanged chunk costs ⅛, reading a region's header for a sync costs 1 (1–2048). |
 | `view3DChunksPerSecond` | `16` | Per-player rate for 3D chunks (1–512). |
 
 Admins (and the host of a singleplayer or LAN world) can also change them in game or from the server console with `/pocketserver`: on its own it lists every setting, `/pocketserver <key>` explains one, and `/pocketserver <key> <value>` changes it, saved to the file and applied at once. While the file cannot be read, the command leaves it alone so the edits in it are not lost.
