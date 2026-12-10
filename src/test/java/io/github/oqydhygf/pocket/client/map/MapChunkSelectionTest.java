@@ -41,6 +41,23 @@ final class MapChunkSelectionTest {
     }
 
     @Test
+    void anAreaFillsItsBoxUntilAChunkIsTakenOff() {
+        MapChunkSelection selection = new MapChunkSelection();
+        selection.selectArea(OVERWORLD, -2, 3, 1, 5);
+        assertTrue(selection.extent(OVERWORLD).filled());
+        selection.set(OVERWORLD, 0, 4, false);
+        assertFalse(selection.extent(OVERWORLD).filled(), "a gap in the middle");
+        selection.set(OVERWORLD, 0, 4, true);
+        assertTrue(selection.extent(OVERWORLD).filled());
+        selection.set(OVERWORLD, 2, 5, true);
+        assertFalse(selection.extent(OVERWORLD).filled(), "a chunk sticking out");
+        selection.clear(OVERWORLD);
+        selection.set(OVERWORLD, 0, 0, true);
+        selection.set(OVERWORLD, 2, 0, true);
+        assertFalse(selection.extent(OVERWORLD).filled(), "two chunks apart");
+    }
+
+    @Test
     void anAreaIsCappedFromItsFirstCorner() {
         MapChunkSelection selection = new MapChunkSelection();
         int side = MapChunkSelection.MAX_AREA_SIDE;

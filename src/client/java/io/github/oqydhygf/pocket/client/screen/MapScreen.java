@@ -256,6 +256,9 @@ public final class MapScreen extends Screen {
     private int selectChunkX;
     private int selectChunkZ;
     private boolean selectStarted;
+    // Where the cursor last dragged to: the area follows it once a frame, not on every event.
+    private double selectCursorX;
+    private double selectCursorY;
     // Where the last press that stayed a click (not a drag) was, for double clicks.
     private double lastClickX = Double.NaN;
     private double lastClickY;
@@ -1260,6 +1263,8 @@ public final class MapScreen extends Screen {
                 lastClickY = pressY;
                 lastClickOpenedMenu = contextMenu != null;
             }
+            // The area ends on the chunk let go on, even when it was reached since the last frame.
+            if (drag == Drag.SELECT && pressDragged) dragSelection(event.x(), event.y());
             // Let a flicked flat map glide on, unless the cursor had stopped before letting go.
             if (drag == Drag.PAN
                     && !mode3D
@@ -1283,7 +1288,8 @@ public final class MapScreen extends Screen {
         if (!pressDragged) pressDragged = becameDrag(event.x(), event.y());
         if (drag == Drag.NONE) return true;
         if (drag == Drag.SELECT) {
-            if (pressDragged) dragSelection(event.x(), event.y());
+            selectCursorX = event.x();
+            selectCursorY = event.y();
             return true;
         }
         // A right press only moves the view once it is clearly a drag, not a click (which opens
@@ -1338,12 +1344,13 @@ public final class MapScreen extends Screen {
     }
 
     /**
-     * Keeps a right drag on the flat map selecting each frame, so the area follows the chunk the
-     * map moves under the held cursor (keys, a glide). A press that has not moved past a click is
-     * never a selection, however long it is held: it opens the menu.
+     * Keeps a right drag on the flat map selecting, once a frame however many drag events came: the
+     * area follows the cursor, and the chunk the map moves under it while held (keys, a glide). A
+     * press that has not moved past a click is never a selection, however long it is held: it opens
+     * the menu.
      */
-    private void continueSelection(int mouseX, int mouseY) {
-        if (drag == Drag.SELECT && pressDragged) dragSelection(mouseX, mouseY);
+    private void continueSelection() {
+        if (drag == Drag.SELECT && pressDragged) dragSelection(selectCursorX, selectCursorY);
     }
 
     /**
@@ -1852,7 +1859,7 @@ public final class MapScreen extends Screen {
         updateAnimation();
         updateModeButton();
 
-        continueSelection(mouseX, mouseY);
+        continueSelection();
         announceRefresh();
         if (focusGoTo) {
             focusGoTo = false;
@@ -2385,6 +2392,15 @@ public final class MapScreen extends Screen {
         int count = selection.count(dimension);
         if (count == 0) return;
         double ppb = Math.pow(2.0, viewLogZoom);
+        int wash = fadeColor(SELECTION_WASH, mapAlpha);
+        // Lines only where a chunk is big enough on screen to show them.
+        int edge = ppb * 16.0 >= 4.0 ? fadeColor(SELECTION_EDGE, mapAlpha) : 0;
+        MapChunkSelection.Extent extent = selection.extent(dimension);
+        if (extent.filled()) {
+            // An area, however many chunks: drawn whole, as its chunks would be together.
+            drawSelectedArea(graphics, extent, wash, edge);
+            return;
+        }
         int minCx =
                 Math.floorDiv((int) Math.floor(screenToWorldX(0, viewLogZoom, viewCenterX)), 16);
         int maxCx =
@@ -2395,10 +2411,7 @@ public final class MapScreen extends Screen {
         int maxCz =
                 Math.floorDiv(
                         (int) Math.floor(screenToWorldZ(height, viewLogZoom, viewCenterZ)), 16);
-        int wash = fadeColor(SELECTION_WASH, mapAlpha);
         selectionPixels.clear();
-        // Lines only where a chunk is big enough on screen to show them.
-        int edge = ppb * 16.0 >= 4.0 ? fadeColor(SELECTION_EDGE, mapAlpha) : 0;
         long visible = (long) (maxCx - minCx + 1) * (maxCz - minCz + 1);
         if (visible <= count) {
             for (int cz = minCz; cz <= maxCz; cz++) {
@@ -2449,6 +2462,30 @@ public final class MapScreen extends Screen {
         graphics.fill(x0, z1 - 1, x1, z1, edge);
         graphics.fill(x0, z0 + 1, x0 + 1, z1 - 1, edge);
         graphics.fill(x1 - 1, z0 + 1, x1, z1 - 1, edge);
+    }
+
+    /**
+     * A selection that fills its box, as one wash and a line around it: the same pixels as its
+     * chunks drawn one by one (see drawSelectedChunk), the last at least a pixel past its start.
+     */
+    private void drawSelectedArea(
+            GuiGraphicsExtractor graphics, MapChunkSelection.Extent extent, int wash, int edge) {
+        int x0 = (int) Math.round(worldToScreenX(extent.minX()));
+        int x1 =
+                Math.max(
+                        (int) Math.round(worldToScreenX(extent.maxX() - 15)) + 1,
+                        (int) Math.round(worldToScreenX(extent.maxX() + 1)));
+        int z0 = (int) Math.round(worldToScreenZ(extent.minZ()));
+        int z1 =
+                Math.max(
+                        (int) Math.round(worldToScreenZ(extent.maxZ() - 15)) + 1,
+                        (int) Math.round(worldToScreenZ(extent.maxZ() + 1)));
+        graphics.fill(x0, z0, x1, z1, wash);
+        if (edge == 0) return;
+        graphics.fill(x0, z0, x1, z0 + 1, edge);
+        graphics.fill(x0, z1 - 1, x1, z1, edge);
+        graphics.fill(x0, z0, x0 + 1, z1, edge);
+        graphics.fill(x1 - 1, z0, x1, z1, edge);
     }
 
     private void drawSelectedChunk(

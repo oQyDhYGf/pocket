@@ -28,6 +28,11 @@ public final class MapChunkSelection {
             return chunks * 256L;
         }
 
+        /** Whether the selected chunks fill the box, with no gaps: an area selected in one go. */
+        public boolean filled() {
+            return chunks == (long) ((maxX - minX + 1) >> 4) * ((maxZ - minZ + 1) >> 4);
+        }
+
         /**
          * The box from corner to corner, from {@code minY} to {@code maxY}, as commands (and
          * WorldEdit) take it: {@code minX minY minZ maxX maxY maxZ}.
@@ -84,7 +89,11 @@ public final class MapChunkSelection {
             for (int cx = minX; cx <= maxX; cx++) chunks.add(ChunkPos.pack(cx, cz));
         }
         byDimension.put(dimension, chunks);
-        extents.remove(dimension);
+        // Known already, so not worked out again from every chunk of a wide area.
+        extents.put(
+                dimension,
+                new Extent(
+                        chunks.size(), minX << 4, minZ << 4, (maxX << 4) + 15, (maxZ << 4) + 15));
     }
 
     /** How many chunks of a dimension are selected. */
