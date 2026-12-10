@@ -88,6 +88,8 @@ public final class MapTile {
     private int version = 1;
     private int edgeVersion = 1;
     private final long[] dirtyTextureChunks = new long[16];
+    // Per chunk, how often it (or the heights of a chunk beside it) changed.
+    private final int[] chunkVersions = new int[CHUNKS_PER_TILE];
     private boolean fullTextureDirty = true;
     private boolean dirtyDisk;
     private boolean dirtyLod;
@@ -472,6 +474,7 @@ public final class MapTile {
         int lcz = localIdx >>> TILE_SHIFT;
         if (lcx == 0 || lcx == TILE_MASK || lcz == 0 || lcz == TILE_MASK) edgeVersion++;
         dirtyTextureChunks[localIdx >>> 6] |= 1L << (localIdx & 63);
+        chunkVersions[localIdx]++;
         // The chunks around shade their edges against this one's heights.
         for (int dz = -1; dz <= 1; dz++) {
             for (int dx = -1; dx <= 1; dx++) {
@@ -479,11 +482,20 @@ public final class MapTile {
                 int z = lcz + dz;
                 if ((dx | dz) == 0 || x < 0 || x > TILE_MASK || z < 0 || z > TILE_MASK) continue;
                 int near = (z << TILE_SHIFT) | x;
+                chunkVersions[near]++;
                 if (status[near] == SurfaceData.STATUS_PRESENT) {
                     dirtyTextureChunks[near >>> 6] |= 1L << (near & 63);
                 }
             }
         }
+    }
+
+    /**
+     * Changes whenever chunk {@code localIdx} looks different: it changed, or a chunk of this tile
+     * beside it did (its relief shades against theirs). Only comparable for this very tile object.
+     */
+    public int chunkVersion(int localIdx) {
+        return chunkVersions[localIdx];
     }
 
     /**

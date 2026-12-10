@@ -2187,6 +2187,7 @@ public final class MapScreen extends Screen {
                 cxScreen,
                 cyScreen,
                 logZoom,
+                targetLogZoom,
                 mapAlpha,
                 darkness());
         renderHeatmap(graphics, top, ppb);

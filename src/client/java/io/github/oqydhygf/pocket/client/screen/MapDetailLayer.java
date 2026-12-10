@@ -10,6 +10,7 @@ import io.github.oqydhygf.pocket.client.mixin.GuiGraphicsExtractorAccessor;
 import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -17,6 +18,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.data.AtlasIds;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Close-up block texture layer for the 2D map. Zoomed in far enough, draws each column from above
@@ -43,11 +45,23 @@ final class MapDetailLayer {
     /** ...and fade out up to this many, so big screens fade them in instead of popping. */
     private static final int MAX_DETAIL_COLUMNS = 52_000;
 
+    /** Chunk meshes kept: more than two screenfuls at the widest the layer shows. */
+    static final int MAX_MESHES = 512;
+
+    // Time a frame may spend building meshes: the chunks nearest the center are built first, and
+    // the rest on the next frames, the map's image showing under them meanwhile.
+    private static final long BUILD_BUDGET_NANOS = 4_000_000L;
+
+    // Darkness is drawn into the meshes in this many steps, so a dusk does not rebuild them all
+    // every frame (meanwhile they are drawn as they were).
+    private static final int DARKNESS_STEPS = 32;
+
     private final MapDetailBatch[] batches = {new MapDetailBatch(), new MapDetailBatch()};
     private int batchIndex;
-    private View currentView;
-    private MapTile[] tiles = new MapTile[0];
-    private int[] versions = new int[0];
+    // The meshes of the chunks drawn lately, by chunk, and what they were all built with.
+    private final Long2ObjectOpenHashMap<MapDetailMesh> meshes = new Long2ObjectOpenHashMap<>();
+    private @Nullable Look builtWith;
+    private long frame;
     private final TexturedColorizer.Columns columns = new TexturedColorizer.Columns();
     private final byte[] packed = new byte[SurfaceData.COLUMNS];
     private final short[] surface = new short[SurfaceData.WINDOW_CELLS];
@@ -58,6 +72,7 @@ final class MapDetailLayer {
     private final int[] floorCorners = new int[SurfaceData.COLUMNS * 4];
     private final int[] glassCorners = new int[4];
     private final List<Overhang> overhangs = new ArrayList<>();
+    private final long[] edgesScratch = new long[8];
 
     /**
      * The top faces of a column's top block, some hanging over the blocks beside it, to be drawn
@@ -73,20 +88,18 @@ final class MapDetailLayer {
             int tint,
             int[] corners) {}
 
-    /** What a detail batch was built for; any change means building it again. */
-    private record View(
+    /** What every mesh is built with; any change means building them all again. */
+    private record Look(
             String surfaceKey,
-            double centerX,
-            double centerZ,
-            double ppb,
-            int width,
-            int height,
-            int alpha,
-            float darkness,
             TexturedColorizer colorizer,
             BlockAppearance look,
             GpuTextureView atlas) {}
 
+    /**
+     * Draws the close-up layer over the map: each chunk on screen from its mesh, built (nearest the
+     * center first) only when its chunk, a chunk beside it, or how blocks look changed; panning and
+     * zooming only move the meshes. Zooming out past where the layer fades, nothing new is built.
+     */
     void render(
             GuiGraphicsExtractor graphics,
             Minecraft minecraft,
@@ -101,6 +114,7 @@ final class MapDetailLayer {
             double cxScreen,
             double cyScreen,
             double logZoom,
+            double targetLogZoom,
             float mapAlpha,
             float darkness) {
         MapClientService map = PocketClient.map();
@@ -129,59 +143,158 @@ final class MapDetailLayer {
         } catch (RuntimeException exception) {
             return;
         }
-        // Resolving every column is costly at this zoom, so a still view (the usual case) reuses
-        // the last batch; it is rebuilt when the view, the fade or a visible tile changes.
-        boolean tilesChanged =
-                tilesChanged(
-                        store,
-                        surfaceKey,
-                        MapTile.tileCoord(minBx >> 4),
-                        MapTile.tileCoord(maxBx >> 4),
-                        MapTile.tileCoord(minBz >> 4),
-                        MapTile.tileCoord(maxBz >> 4));
-        View view =
-                new View(
-                        surfaceKey,
-                        viewCenterX,
-                        viewCenterZ,
-                        ppb,
-                        width,
-                        height - top,
-                        alpha,
-                        darkness,
-                        colorizer,
-                        look,
-                        atlas);
-        if (tilesChanged || !view.equals(currentView)) {
-            currentView = view;
-            // Built into the other batch: the one drawn last frame is left untouched.
-            batchIndex ^= 1;
-            build(
-                    batches[batchIndex],
-                    store,
-                    surfaceKey,
-                    loadedTiles,
-                    colorizer,
-                    atlas,
-                    width,
-                    height,
-                    top,
-                    viewCenterX,
-                    viewCenterZ,
-                    cxScreen,
-                    cyScreen,
-                    ppb,
-                    alpha,
-                    darkness,
-                    minBx,
-                    maxBx,
-                    minBz,
-                    maxBz);
+        float steppedDarkness = Math.round(darkness * DARKNESS_STEPS) / (float) DARKNESS_STEPS;
+        Look current = new Look(surfaceKey, colorizer, look, atlas);
+        if (!current.equals(builtWith)) {
+            meshes.clear();
+            builtWith = current;
         }
+        frame++;
+        // Zooming out past where the layer fades, it is on its way out: nothing new is built.
+        boolean build = !(targetLogZoom < DETAIL_FADE_START && targetLogZoom < logZoom);
+        long deadline = System.nanoTime() + BUILD_BUDGET_NANOS;
+        int built = 0;
+        // Built into the other batch: the one drawn last frame is left untouched.
+        batchIndex ^= 1;
         MapDetailBatch batch = batches[batchIndex];
+        batch.begin(
+                atlas,
+                new ScreenRectangle(0, top, width, Math.max(1, height - top)),
+                (float) ppb,
+                alpha);
+        for (long chunk :
+                chunksNearestFirst(
+                        minBx >> 4, maxBx >> 4, minBz >> 4, maxBz >> 4, viewCenterX, viewCenterZ)) {
+            int cx = (int) (chunk >> 32);
+            int cz = (int) chunk;
+            MapTile tile =
+                    store.peekLoadedTile(surfaceKey, MapTile.tileCoord(cx), MapTile.tileCoord(cz));
+            if (tile == null) continue;
+            int localIdx = MapTile.localIndex(cx, cz);
+            if (tile.chunkDataOffset(localIdx) < 0) continue;
+            MapDetailMesh mesh = meshes.get(chunk);
+            boolean stale =
+                    mesh == null
+                            || mesh.darkness != steppedDarkness
+                            || !current(mesh, store, surfaceKey, tile, cx, cz);
+            // Out of time, a chunk keeps its old mesh (or none, the map's image showing) for now.
+            if (stale && build && (built == 0 || System.nanoTime() < deadline)) {
+                mesh =
+                        buildMesh(
+                                store,
+                                surfaceKey,
+                                tile,
+                                loadedTiles,
+                                colorizer,
+                                look,
+                                steppedDarkness,
+                                cx,
+                                cz);
+                meshes.put(chunk, mesh);
+                built++;
+            }
+            if (mesh == null) continue;
+            mesh.lastUsedFrame = frame;
+            batch.add(
+                    mesh,
+                    (float) (cxScreen + ((cx << 4) - viewCenterX) * ppb),
+                    (float) (cyScreen + ((cz << 4) - viewCenterZ) * ppb));
+        }
+        evictMeshes();
         if (!batch.isEmpty()) {
             ((GuiGraphicsExtractorAccessor) graphics).pocket$guiRenderState().addGuiElement(batch);
         }
+    }
+
+    /** The chunks of a range, by {@link #chunkKey}, nearest {@code (x, z)} (in blocks) first. */
+    static long[] chunksNearestFirst(
+            int minCx, int maxCx, int minCz, int maxCz, double x, double z) {
+        int count = (maxCx - minCx + 1) * (maxCz - minCz + 1);
+        long[] order = new long[count];
+        long[] chunks = new long[count];
+        int i = 0;
+        for (int cz = minCz; cz <= maxCz; cz++) {
+            for (int cx = minCx; cx <= maxCx; cx++, i++) {
+                double dx = (cx << 4) + 8 - x;
+                double dz = (cz << 4) + 8 - z;
+                // Distance in the high bits, the place in the range in the low ones.
+                order[i] = (long) Math.min(Integer.MAX_VALUE, dx * dx + dz * dz) << 32 | i;
+                chunks[i] = chunkKey(cx, cz);
+            }
+        }
+        Arrays.sort(order);
+        long[] sorted = new long[count];
+        for (int k = 0; k < count; k++) sorted[k] = chunks[(int) order[k]];
+        return sorted;
+    }
+
+    /** A chunk as one number: its x in the high half, its z in the low one. */
+    static long chunkKey(int cx, int cz) {
+        return (long) cx << 32 | (cz & 0xFFFFFFFFL);
+    }
+
+    /**
+     * Whether a chunk's mesh still shows it: the chunk and those beside it in its tile have not
+     * changed (the same tile object at the same chunk version, or a tile read again at the same
+     * revision), nor the edges of the tiles around that it touches.
+     */
+    private boolean current(
+            MapDetailMesh mesh,
+            MapTileStore store,
+            String surfaceKey,
+            MapTile tile,
+            int cx,
+            int cz) {
+        int localIdx = MapTile.localIndex(cx, cz);
+        int tx = MapTile.tileCoord(cx);
+        int tz = MapTile.tileCoord(cz);
+        if (mesh.tileId != tile.id() || mesh.chunkVersion != tile.chunkVersion(localIdx)) {
+            long revision = store.revision(new MapTileStore.TileKey(surfaceKey, 0, tx, tz));
+            if (revision != mesh.tileRevision) return false;
+            // Read again, holding what it did: the mesh follows the tile object it now is.
+            mesh.tileId = tile.id();
+            mesh.chunkVersion = tile.chunkVersion(localIdx);
+        }
+        aroundEdges(store, surfaceKey, cx, cz, edgesScratch);
+        return Arrays.equals(edgesScratch, mesh.aroundEdges);
+    }
+
+    /**
+     * The edge revisions of the tiles around a chunk's tile that it borders (0 for the others, and
+     * for those not in RAM), in the order of {@code MapTileTextures}' tiles around.
+     */
+    private static void aroundEdges(
+            MapTileStore store, String surfaceKey, int cx, int cz, long[] edges) {
+        Arrays.fill(edges, 0L);
+        int lcx = cx & MapTile.TILE_MASK;
+        int lcz = cz & MapTile.TILE_MASK;
+        int tx = MapTile.tileCoord(cx);
+        int tz = MapTile.tileCoord(cz);
+        int k = 0;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (dx == 0 && dz == 0) continue;
+                boolean borders =
+                        (dx == 0 || lcx == (dx < 0 ? 0 : MapTile.TILE_MASK))
+                                && (dz == 0 || lcz == (dz < 0 ? 0 : MapTile.TILE_MASK));
+                if (borders && store.peekLoadedTile(surfaceKey, tx + dx, tz + dz) != null) {
+                    edges[k] = store.edgeRevision(surfaceKey, tx + dx, tz + dz);
+                }
+                k++;
+            }
+        }
+    }
+
+    /** Drops the meshes of chunks not drawn lately, beyond {@link #MAX_MESHES}. */
+    private void evictMeshes() {
+        if (meshes.size() <= MAX_MESHES) return;
+        long[] used = new long[meshes.size()];
+        int i = 0;
+        for (MapDetailMesh mesh : meshes.values()) used[i++] = mesh.lastUsedFrame;
+        Arrays.sort(used);
+        long oldestKept = used[used.length - MAX_MESHES];
+        meshes.values()
+                .removeIf(mesh -> mesh.lastUsedFrame < oldestKept && mesh.lastUsedFrame < frame);
     }
 
     /**
@@ -204,116 +317,80 @@ final class MapDetailLayer {
         return zoom * size;
     }
 
-    /** Drops the close-up layer while it is not drawn, so its arrays do not stay at their peak. */
+    /** Drops the close-up layer while it is not drawn, so its meshes do not stay in memory. */
     void release() {
-        if (currentView == null) return;
-        currentView = null;
-        tiles = new MapTile[0];
-        versions = new int[0];
+        if (builtWith == null && meshes.isEmpty()) return;
+        builtWith = null;
+        meshes.clear();
+        meshes.trim();
         for (MapDetailBatch batch : batches) batch.release();
     }
 
-    /** Records the visible tiles and their versions; true when any differs from last time. */
-    private boolean tilesChanged(
-            MapTileStore store, String surfaceKey, int minTx, int maxTx, int minTz, int maxTz) {
-        int count = (maxTx - minTx + 1) * (maxTz - minTz + 1);
-        boolean changed = count != tiles.length;
-        if (changed) {
-            tiles = new MapTile[count];
-            versions = new int[count];
-        }
-        int i = 0;
-        for (int tz = minTz; tz <= maxTz; tz++) {
-            for (int tx = minTx; tx <= maxTx; tx++, i++) {
-                MapTile tile = store.peekLoadedTile(surfaceKey, tx, tz);
-                int version = tile == null ? 0 : tile.version();
-                if (tile != tiles[i] || version != versions[i]) {
-                    tiles[i] = tile;
-                    versions[i] = version;
-                    changed = true;
-                }
-            }
-        }
-        return changed;
-    }
-
-    private void build(
-            MapDetailBatch batch,
+    /** Builds one chunk's mesh: each of its columns, from the layers under it up. */
+    private MapDetailMesh buildMesh(
             MapTileStore store,
             String surfaceKey,
+            MapTile tile,
             MapTile.Tiles loadedTiles,
             TexturedColorizer colorizer,
-            GpuTextureView atlas,
-            int width,
-            int height,
-            int top,
-            double viewCenterX,
-            double viewCenterZ,
-            double cxScreen,
-            double cyScreen,
-            double ppb,
-            int alpha,
+            BlockAppearance look,
             float darkness,
-            int minBx,
-            int maxBx,
-            int minBz,
-            int maxBz) {
-        BlockAppearance look = colorizer.appearance();
-        batch.begin(atlas, new ScreenRectangle(0, top, width, Math.max(1, height - top)));
-        Cell cell = new Cell(batch, look, ppb, alpha, darkness);
+            int cx,
+            int cz) {
+        MapDetailMesh mesh = new MapDetailMesh();
+        mesh.darkness = darkness;
+        int localIdx = MapTile.localIndex(cx, cz);
+        mesh.tileId = tile.id();
+        mesh.chunkVersion = tile.chunkVersion(localIdx);
+        mesh.tileRevision =
+                store.revision(
+                        new MapTileStore.TileKey(
+                                surfaceKey, 0, MapTile.tileCoord(cx), MapTile.tileCoord(cz)));
+        aroundEdges(store, surfaceKey, cx, cz, mesh.aroundEdges);
+        int off = tile.chunkDataOffset(localIdx);
+        int[] blocks = tile.blocksArray();
+        int[] columnWords = tile.columnsArray();
+        int[] layers = tile.layersOf(localIdx);
+        System.arraycopy(tile.colorsArray(), off, packed, 0, SurfaceData.COLUMNS);
+        tile.reliefWindows(localIdx, loadedTiles, surface, floor);
+        SurfaceData.relief(surface, shade);
+        SurfaceData.relief(floor, floorShade);
+        SurfaceData.reliefCorners(surface, corners);
+        SurfaceData.levelGlass(surface, blocks, off, shade, corners);
+        SurfaceData.reliefCorners(floor, floorCorners);
         TexturedColorizer.Columns cols = this.columns;
-        for (int cz = minBz >> 4; cz <= maxBz >> 4; cz++) {
-            for (int cx = minBx >> 4; cx <= maxBx >> 4; cx++) {
-                MapTile tile =
-                        store.peekLoadedTile(
-                                surfaceKey, MapTile.tileCoord(cx), MapTile.tileCoord(cz));
-                if (tile == null) continue;
-                int localIdx = MapTile.localIndex(cx, cz);
-                int off = tile.chunkDataOffset(localIdx);
-                if (off < 0) continue;
-                byte[] colors = tile.colorsArray();
-                int[] blocks = tile.blocksArray();
-                if (blocks == null) continue;
-                int[] columnWords = tile.columnsArray();
-                int[] layers = tile.layersOf(localIdx);
-                System.arraycopy(colors, off, packed, 0, SurfaceData.COLUMNS);
-                tile.reliefWindows(localIdx, loadedTiles, surface, floor);
-                SurfaceData.relief(surface, shade);
-                SurfaceData.relief(floor, floorShade);
-                SurfaceData.reliefCorners(surface, corners);
-                SurfaceData.levelGlass(surface, blocks, off, shade, corners);
-                SurfaceData.reliefCorners(floor, floorCorners);
-                colorizer.resolve(
-                        packed,
-                        blocks,
-                        columnWords,
-                        layers,
-                        off,
-                        shade,
-                        floorShade,
-                        cx << 4,
-                        cz << 4,
-                        cols);
-                for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-                    if (packed[i] == 0) continue;
-                    int bx = (cx << 4) | (i & 15);
-                    int bz = (cz << 4) | (i >>> 4);
-                    if (bx < minBx || bx > maxBx || bz < minBz || bz > maxBz) continue;
-                    cell.at(
-                            bx,
-                            bz,
-                            cxScreen + (bx - viewCenterX) * ppb,
-                            cyScreen + (bz - viewCenterZ) * ppb,
-                            SurfaceData.columnLight(columnWords[off + i]));
-                    drawColumn(cell, look, cols, i, packed[i]);
-                }
-            }
+        colorizer.resolve(
+                packed,
+                blocks,
+                columnWords,
+                layers,
+                off,
+                shade,
+                floorShade,
+                cx << 4,
+                cz << 4,
+                cols);
+        Cell cell = new Cell(mesh, look, darkness);
+        for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            if (packed[i] == 0) continue;
+            int lx = i & 15;
+            int lz = i >>> 4;
+            cell.at(
+                    (cx << 4) | lx,
+                    (cz << 4) | lz,
+                    lx,
+                    lz,
+                    SurfaceData.columnLight(columnWords[off + i]));
+            drawColumn(cell, look, cols, i, packed[i]);
         }
+        mesh.endColumns();
         for (Overhang o : overhangs) {
             cell.at(o.bx(), o.bz(), o.ox(), o.oy(), o.light());
             cell.faces(o.faces(), o.tint(), o.corners(), 0);
         }
         overhangs.clear();
+        mesh.trim();
+        return mesh;
     }
 
     /**
@@ -412,11 +489,12 @@ final class MapDetailLayer {
      * column's block light.
      */
     private static final class Cell {
-        private final MapDetailBatch batch;
+        // Meshes are built in blocks, at full strength: the view scales them, the fade fades them.
+        private final double ppb = 1.0;
+        private final int alpha = 255;
+        private final MapDetailMesh batch;
         private final BlockAppearance look;
         private final float[] plain;
-        private final double ppb;
-        private final int alpha;
         private final float darkness;
         private final int[] levels = new int[4];
         private int bx;
@@ -425,18 +503,16 @@ final class MapDetailLayer {
         private double oy;
         private int light;
 
-        Cell(MapDetailBatch batch, BlockAppearance look, double ppb, int alpha, float darkness) {
-            this.batch = batch;
+        Cell(MapDetailMesh mesh, BlockAppearance look, float darkness) {
+            this.batch = mesh;
             this.look = look;
             this.plain = look.plainUv();
-            this.ppb = ppb;
-            this.alpha = alpha;
             this.darkness = darkness;
         }
 
         /**
-         * Moves to block column {@code (bx, bz)}, whose north-west corner is on screen at (ox, oy),
-         * lit by block light {@code light}.
+         * Moves to block column {@code (bx, bz)}, whose north-west corner is at (ox, oy) blocks
+         * from its chunk's, lit by block light {@code light}.
          */
         void at(int bx, int bz, double ox, double oy, int light) {
             this.bx = bx;
