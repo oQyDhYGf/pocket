@@ -373,11 +373,18 @@ public final class BlockScanGameTest implements FabricClientGameTest {
             game.getServer().runCommand("fill -2 6 8 0 6 8 diamond_ore");
             game.getServer().runCommand("setblock 3 7 10 emerald_ore");
             game.getConnection().waitForClientboundPackets();
+            // The fixture spans two chunks, which reach the client separately.
             context.waitFor(
                     client ->
                             client.level
-                                    .getBlockState(new BlockPos(0, 6, 8))
-                                    .is(Blocks.DIAMOND_ORE));
+                                            .getBlockState(new BlockPos(-2, 6, 8))
+                                            .is(Blocks.DIAMOND_ORE)
+                                    && client.level
+                                            .getBlockState(new BlockPos(0, 6, 8))
+                                            .is(Blocks.DIAMOND_ORE)
+                                    && client.level
+                                            .getBlockState(new BlockPos(3, 7, 10))
+                                            .is(Blocks.EMERALD_ORE));
             command(context, "pocket scan diamond_ore,emerald_ore -4 5 7 4 9 12");
             done(context);
             context.runOnClient(
