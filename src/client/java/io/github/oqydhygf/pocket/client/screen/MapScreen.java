@@ -2774,59 +2774,69 @@ public final class MapScreen extends Screen {
         }
 
         if (legendShown() && !legendHasPicker) renderHeatmapLegend(graphics);
-        renderSelectionReadout(graphics, bottom);
 
         int scaleBarX = renderScaleBar(graphics, bottom);
+        List<String> selected = selectionReadout();
+        int x = 8;
         if (mouseY >= top && contextMenu == null) {
             int bx = (int) Math.floor(screenToWorldX(mouseX, viewLogZoom, viewCenterX));
             int bz = (int) Math.floor(screenToWorldZ(mouseY, viewLogZoom, viewCenterZ));
             short surfaceY = lookupSurfaceHeight(bx, bz);
-            renderReadout(
-                    graphics,
-                    8,
-                    bottom - READOUT_HEIGHT,
-                    scaleBarX - 8 - 8,
-                    bx,
-                    surfaceY == SurfaceData.NO_HEIGHT ? null : (int) surfaceY,
-                    bz,
-                    lookupBiomeName(bx, bz));
+            // The biome name shortens first, so the selection's count keeps its place.
+            int keep = selected.isEmpty() ? 0 : selectionReadoutWidth(selected.subList(0, 1)) + 4;
+            x +=
+                    renderReadout(
+                                    graphics,
+                                    8,
+                                    bottom - READOUT_HEIGHT,
+                                    scaleBarX - 8 - 8 - keep,
+                                    bx,
+                                    surfaceY == SurfaceData.NO_HEIGHT ? null : (int) surfaceY,
+                                    bz,
+                                    lookupBiomeName(bx, bz))
+                            + 4;
         }
+        renderSelectionReadout(graphics, selected, x, bottom - READOUT_HEIGHT, scaleBarX - 8 - x);
     }
 
     private static final int READOUT_HEIGHT = 16;
 
     /**
-     * The chunks selected in this dimension, above the coordinates (and the heatmap's legend): how
-     * many, the blocks they cover, and the box they span.
+     * The chunks selected in this dimension, on the coordinates' row at {@code x}: a swatch in the
+     * selection's color, how many, then quietly the box they span, which goes first when {@code
+     * room} is short (and the whole readout after it).
      */
-    private void renderSelectionReadout(GuiGraphicsExtractor graphics, int bottom) {
-        List<String> parts = selectionReadout();
+    private void renderSelectionReadout(
+            GuiGraphicsExtractor graphics, List<String> parts, int x, int y, int room) {
         if (parts.isEmpty()) return;
-        int y = (legendShown() ? legendBounds()[1] : bottom - READOUT_HEIGHT) - 4 - READOUT_HEIGHT;
-        int w = 6;
+        if (selectionReadoutWidth(parts) > room) parts = parts.subList(0, 1);
+        int w = selectionReadoutWidth(parts);
+        if (w > room) return;
+        PocketStyle.glass(graphics, x, y, w, READOUT_HEIGHT);
+        graphics.fill(x + 6, y + 5, x + 11, y + 10, SELECTION_EDGE);
+        int tx = x + 15;
         for (int i = 0; i < parts.size(); i++) {
-            w += font.width(parts.get(i)) + (i % 2 == 0 ? 3 : 8);
-        }
-        w += 6 - 8;
-        if (w > width - 16) return;
-        PocketStyle.glass(graphics, 8, y, w, READOUT_HEIGHT);
-        int tx = 8 + 6;
-        for (int i = 0; i < parts.size(); i++) {
-            boolean label = i % 2 == 0;
             graphics.text(
                     font,
                     parts.get(i),
                     tx,
                     y + 4,
-                    label ? PocketStyle.MUTED : PocketStyle.TEXT,
+                    i == 0 ? PocketStyle.TEXT : PocketStyle.MUTED,
                     false);
-            tx += font.width(parts.get(i)) + (label ? 3 : 8);
+            tx += font.width(parts.get(i)) + 8;
         }
     }
 
+    /** How wide the selection readout is with these of its parts. */
+    private int selectionReadoutWidth(List<String> parts) {
+        int w = 15 + 6 - 8;
+        for (String part : parts) w += font.width(part) + 8;
+        return w;
+    }
+
     /**
-     * The selection readout's parts, a label then its value: the chunks selected in this dimension,
-     * the blocks they cover, and the box they span; none without a selection.
+     * The selection readout's parts: the chunks selected in this dimension, then the box they span
+     * in blocks (east-west by north-south); none without a selection.
      */
     private List<String> selectionReadout() {
         MapClientService map = PocketClient.map();
@@ -2834,16 +2844,12 @@ public final class MapScreen extends Screen {
         MapChunkSelection.Extent extent = map.selection().extent(dimension);
         if (extent == null) return List.of();
         return List.of(
-                UiText.text("Selected"),
                 extent.chunks() == 1
                         ? UiText.text("1 chunk")
                         : UiText.format("%s chunks", extent.chunks()),
-                UiText.text("Area"),
-                UiText.format("%s blocks", extent.blocks()),
-                "X",
-                UiText.format("%s to %s", extent.minX(), extent.maxX()),
-                "Z",
-                UiText.format("%s to %s", extent.minZ(), extent.maxZ()));
+                UiText.format(
+                        "%s × %s blocks",
+                        extent.maxX() - extent.minX() + 1, extent.maxZ() - extent.minZ() + 1));
     }
 
     /**

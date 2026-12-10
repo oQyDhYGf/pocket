@@ -395,8 +395,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     String readout =
                             MapScreenAccess.selectionReadout((MapScreen) client.gui.screen());
                     check(
-                            readout.equals(
-                                    "Selected 3 chunks Area 768 blocks X 64 to 111 Z -16 to -1"),
+                            readout.equals("3 chunks 48 × 16 blocks"),
                             "The readout must show what is selected, not " + readout);
                 });
         context.takeScreenshot("map-chunk-selection");
