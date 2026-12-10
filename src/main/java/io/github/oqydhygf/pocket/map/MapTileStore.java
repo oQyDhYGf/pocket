@@ -1107,7 +1107,11 @@ public final class MapTileStore implements AutoCloseable {
         TileKey key = new TileKey(dimension, 0, tx, tz);
         Slot existing = lru.get(key);
         if (existing != null && existing.value instanceof MapTile tile) {
-            if (tile.removeChunk(localIdx, true)) dirtyTiles.add(key);
+            int beforeBytes = tile.estimatedBytes();
+            if (tile.removeChunk(localIdx, true)) {
+                adjustBytes(existing, tile.estimatedBytes() - beforeBytes);
+                dirtyTiles.add(key);
+            }
             return;
         }
         if (!knownMissing.contains(key)
