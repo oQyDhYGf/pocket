@@ -249,6 +249,29 @@ final class MapServerConfigTest {
     }
 
     @Test
+    void aFixedFileCanBeChangedInGameBeforeTheNextPoll() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        Files.writeString(file, "{\"allowMapFill\": tru");
+        List<String> warnings = new ArrayList<>();
+        MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, warnings::add);
+        assertFalse(watcher.loadInitial().allowMapFill, "a broken file disables the map");
+        // The admin fixes it, and changes a setting in game before the next poll reads the fix.
+        MapServerConfig fixed = new MapServerConfig();
+        fixed.allowMapSync = false;
+        fixed.save(file, msg -> fail(msg));
+        Files.setLastModifiedTime(
+                file, FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() + 5_000));
+        MapServerConfig.Edited edited = watcher.edit(next -> next.max3DAreaChunks = 64);
+        assertNull(edited.problem());
+        assertTrue(edited.config().allowMapFill);
+        assertFalse(edited.config().allowMapSync, "the fix is kept");
+        assertEquals(64, edited.config().max3DAreaChunks);
+        assertEquals(64, MapServerConfig.load(file, msg -> fail(msg)).max3DAreaChunks);
+        assertNull(watcher.poll(), "its own save is no edit to apply again");
+        assertEquals(1, warnings.size(), "the broken file was reported once: " + warnings);
+    }
+
+    @Test
     void missingFileIsCreatedWithDefaults() {
         Path file = tempDir.resolve("config").resolve("pocket-server.json");
         MapServerConfig cfg = new MapServerConfig.Watcher(file, msg -> fail(msg)).loadInitial();

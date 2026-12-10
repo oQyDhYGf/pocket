@@ -331,15 +331,17 @@ public final class MapServerConfig implements Cloneable {
         /**
          * Changes settings in game and saves them, so a later poll does not read them back as an
          * edit. The change is made to what the file holds: edits made to it by hand since it was
-         * last read are read first and kept. While the file cannot be read, nothing is saved, so
-         * the edits in it are not lost.
+         * last read are read first and kept. A file that could not be read is read again first, so
+         * a fix made since the last poll counts; while it still cannot be read, nothing is saved,
+         * so the edits in it are not lost.
          */
         synchronized Edited edit(Consumer<MapServerConfig> change) {
-            if (lastFailure != null) return new Edited(null, lastFailure);
             MapServerConfig base = latest;
             boolean reloaded = false;
             FileTime mtime = mtime(path);
-            if (base == null || (mtime != null && !mtime.equals(appliedMtime))) {
+            if (lastFailure != null
+                    || base == null
+                    || (mtime != null && !mtime.equals(appliedMtime))) {
                 base = read(mtime, "keeping the current settings");
                 if (base == null) return new Edited(null, lastFailure);
                 reloaded = true;
