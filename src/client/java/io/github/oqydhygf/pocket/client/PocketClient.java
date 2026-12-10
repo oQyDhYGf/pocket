@@ -56,12 +56,14 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.registry.RegistryIdRemapCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
 import net.minecraft.commands.CommandBuildContext;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
@@ -243,6 +245,8 @@ public class PocketClient implements ClientModInitializer {
                 });
         // Ready before the first chunk is sampled, which would otherwise wait for it.
         ClientLifecycleEvents.CLIENT_STARTED.register(client -> SurfaceData.prepare());
+        RegistryIdRemapCallback.event(BuiltInRegistries.BLOCK)
+                .register(state -> map.blockStatesRenumbered());
         ClientLifecycleEvents.CLIENT_STOPPING.register(
                 client -> {
                     flushPendingWorldClose();

@@ -91,6 +91,9 @@ public final class MapClientService {
 
     // How blocks look with the current resource packs (rebuilt after a resource reload).
     private BlockAppearance appearance;
+    // Set when Fabric renumbered the block states: the appearance, kept by number, is worked out
+    // again.
+    private boolean statesRenumbered;
     private TexturedColorizer texturedColorizer;
     private ClassicAppearance classicAppearance;
     private boolean appliedTextures;
@@ -359,6 +362,14 @@ public final class MapClientService {
         return unseenInView;
     }
 
+    /**
+     * Has how blocks look worked out again, as it is kept by block state number: Fabric numbers the
+     * states anew when joining a server whose blocks are numbered differently, and back on leaving.
+     */
+    public void blockStatesRenumbered() {
+        statesRenumbered = true;
+    }
+
     /** How blocks look in the 2D and 3D views, or {@code null} before resources are loaded. */
     public BlockAppearance appearance() {
         return appearance;
@@ -388,7 +399,7 @@ public final class MapClientService {
         boolean textured = !PocketSettings.MAP_CLASSIC_COLORS.equals(settings.map2dStyle.get());
         boolean textured3d = settings.map3dTextures.get();
         boolean rebuilt = false;
-        if (appearance == null || !appearance.isCurrent(client)) {
+        if (appearance == null || statesRenumbered || !appearance.isCurrent(client)) {
             try {
                 appearance = BlockAppearance.build(client);
             } catch (RuntimeException exception) {
@@ -398,6 +409,7 @@ public final class MapClientService {
             texturedColorizer = new TexturedColorizer(appearance);
             classicAppearance = new ClassicAppearance(appearance);
             appliedBiomes = null;
+            statesRenumbered = false;
             rebuilt = true;
         }
         Registry<Biome> biomes =

@@ -21,6 +21,8 @@ import io.github.oqydhygf.pocket.map.MapServerService;
 import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -31,6 +33,8 @@ import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.impl.registry.sync.RemapException;
+import net.fabricmc.fabric.impl.registry.sync.RemappableRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
@@ -39,9 +43,11 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.ChunkPos;
@@ -62,6 +68,7 @@ import org.lwjgl.glfw.GLFW;
 public final class WorldMapGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
+        testRenumberedBlockStates(context);
         try (TestSingleplayerContext game = createWorld(context)) {
             game.getServer().runCommand("gamerule minecraft:advance_time false");
             game.getServer().runCommand("gamerule minecraft:spawn_mobs false");
@@ -107,6 +114,64 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         });
             }
         }
+    }
+
+    /**
+     * Fabric numbers the block states anew when the client joins a server whose blocks are numbered
+     * differently, and back when it leaves. What the map works out per state number follows both
+     * ways, so glass stays glass to it. Done with no world open, as on joining.
+     */
+    private static void testRenumberedBlockStates(ClientGameTestContext context) {
+        context.runOnClient(
+                client -> {
+                    RemappableRegistry blocks = (RemappableRegistry) BuiltInRegistries.BLOCK;
+                    int glassBefore = Block.getId(Blocks.GLASS.defaultBlockState());
+                    int stoneBefore = Block.getId(Blocks.STONE.defaultBlockState());
+                    SurfaceData.prepare();
+                    PocketClient.map().refreshAppearance(client);
+                    // As a server with glass and stone the other way round would number them.
+                    Object2IntMap<Identifier> ids = new Object2IntOpenHashMap<>();
+                    for (Block block : BuiltInRegistries.BLOCK) {
+                        ids.put(
+                                BuiltInRegistries.BLOCK.getKey(block),
+                                BuiltInRegistries.BLOCK.getId(block));
+                    }
+                    Identifier glassKey = BuiltInRegistries.BLOCK.getKey(Blocks.GLASS);
+                    Identifier stoneKey = BuiltInRegistries.BLOCK.getKey(Blocks.STONE);
+                    int glassBlock = ids.getInt(glassKey);
+                    ids.put(glassKey, ids.getInt(stoneKey));
+                    ids.put(stoneKey, glassBlock);
+                    try {
+                        blocks.remap(ids, RemappableRegistry.RemapMode.REMOTE);
+                        try {
+                            int glass = Block.getId(Blocks.GLASS.defaultBlockState());
+                            int stone = Block.getId(Blocks.STONE.defaultBlockState());
+                            check(
+                                    glass == stoneBefore && stone == glassBefore,
+                                    "Precondition: glass and stone must be numbered anew");
+                            checkGlassAndStone(client, glass, stone, "renumbered");
+                        } finally {
+                            blocks.unmap();
+                        }
+                    } catch (RemapException exception) {
+                        throw new AssertionError(exception);
+                    }
+                    checkGlassAndStone(client, glassBefore, stoneBefore, "numbered back");
+                });
+    }
+
+    private static void checkGlassAndStone(Minecraft client, int glass, int stone, String when) {
+        check(
+                SurfaceData.isGlassy(glass)
+                        && !SurfaceData.isGlassy(stone)
+                        && SurfaceData.endsColumn(stone)
+                        && !SurfaceData.endsColumn(glass),
+                "Sampling must know glass from stone once the states are " + when);
+        PocketClient.map().refreshAppearance(client);
+        BlockAppearance look = PocketClient.map().appearance();
+        check(
+                look.isGlass(glass) && !look.isGlass(stone),
+                "The map's look must know glass from stone once the states are " + when);
     }
 
     /** The layer words under one column of a recorded chunk, top first. */

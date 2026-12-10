@@ -240,6 +240,11 @@ public final class VoxelChunkData {
 
     private static volatile boolean @Nullable [] colorless;
 
+    /** Forgets {@link #colorless} by state number, after Fabric renumbered the block states. */
+    static void blockStatesRenumbered() {
+        colorless = null;
+    }
+
     /** Whether a block state has no map color (air, glass...), as the 2D map treats it. */
     private static boolean colorless(int stateId) {
         if (stateId == 0) return true;

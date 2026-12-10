@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket;
 
 import io.github.oqydhygf.pocket.loot.LootService;
 import io.github.oqydhygf.pocket.map.MapServerService;
+import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.sync.ServerSync;
 import net.fabricmc.api.ModInitializer;
 
@@ -12,5 +13,6 @@ public final class PocketMod implements ModInitializer {
         ServerSync.register();
         LootService.register();
         MapServerService.register();
+        SurfaceData.forgetStatesOnRenumbering();
     }
 }

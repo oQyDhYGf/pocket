@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
 import java.util.zip.Inflater;
+import net.fabricmc.fabric.api.event.registry.RegistryIdRemapCallback;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -1728,6 +1729,23 @@ public final class SurfaceData {
      */
     public static void prepare() {
         prepareTable();
+    }
+
+    /**
+     * Forgets what was worked out per block state number, to be worked out again when next needed.
+     * Fabric's registry sync numbers the block states anew when the client joins a server whose
+     * blocks are numbered differently, and back when it leaves; until then every table by number
+     * would describe other states.
+     */
+    public static void blockStatesRenumbered() {
+        states = null;
+        VoxelChunkData.blockStatesRenumbered();
+    }
+
+    /** Forgets the tables by block state number whenever Fabric renumbers the block states. */
+    public static void forgetStatesOnRenumbering() {
+        RegistryIdRemapCallback.event(BuiltInRegistries.BLOCK)
+                .register(state -> blockStatesRenumbered());
     }
 
     private static synchronized StateTable prepareTable() {
