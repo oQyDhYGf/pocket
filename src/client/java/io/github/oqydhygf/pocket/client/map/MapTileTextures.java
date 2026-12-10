@@ -193,6 +193,11 @@ public final class MapTileTextures {
             usedThisFrame[pool] = 0;
             evictIfNeeded(pool);
         }
+        // A draw is otherwise taken up when its tile is next asked for: that of a tile the view
+        // has left would keep its place among the draws in flight, and hold up the next ones.
+        if (drawsInFlight > 0) {
+            for (Entry entry : pools[FINE].values()) finishDraw(entry);
+        }
     }
 
     private void markUsed(Entry entry) {
