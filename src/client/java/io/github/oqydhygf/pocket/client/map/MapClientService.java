@@ -127,6 +127,8 @@ public final class MapClientService {
     private final Map<Integer, SentRequest> inFlight = new HashMap<>();
     private final LongOpenHashSet inFlightChunks = new LongOpenHashSet();
     private String inFlightDim;
+    // The highest request ID the server was last told to cancel the map view's requests below.
+    private int surfaceCancelSent;
     private final Map<String, Long2LongLinkedOpenHashMap> checkedAtMillis = new HashMap<>();
     // Chunks the server could not read: retried after a delay instead of on every tick.
     private final Map<String, Long2LongLinkedOpenHashMap> unavailableUntilMillis = new HashMap<>();
@@ -607,9 +609,7 @@ public final class MapClientService {
                 && (!viewedDim.equals(inFlightDim)
                         || !anyChunkInBounds(
                                 inFlightChunks, scanMinX, scanMaxX, scanMinZ, scanMaxZ))) {
-            cancelServerWork(MapPayloads.CANCEL_SURFACE, nextRequestId);
-            inFlight.clear();
-            inFlightChunks.clear();
+            cancelViewRequests();
         }
 
         boolean sameClientDim =
@@ -801,9 +801,28 @@ public final class MapClientService {
         return reqId;
     }
 
+    /**
+     * Cancels the map view's requests, but never a refresh's. The server cancels every request
+     * below an ID, so only those sent before the oldest refresh request still awaited are
+     * cancelled; the rest stay awaited (their answers still fill the map), and are cancelled once
+     * the refresh requests before them are answered, if they are still out of view.
+     */
+    private void cancelViewRequests() {
+        int keep = Math.min(nextRequestId, refresh.oldestAwaited());
+        if (keep > surfaceCancelSent) {
+            surfaceCancelSent = keep;
+            cancelServerWork(MapPayloads.CANCEL_SURFACE, keep);
+        }
+        Iterator<Map.Entry<Integer, SentRequest>> it = inFlight.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Integer, SentRequest> entry = it.next();
+            if (entry.getKey() >= keep) continue;
+            it.remove();
+            for (long p : entry.getValue().chunks) inFlightChunks.remove(p);
+        }
+    }
+
     private void cancelServerWork(byte kind, int minKeepId) {
-        // The server drops a refresh's requests along with the map view's: they go out again.
-        if (kind == MapPayloads.CANCEL_SURFACE) refresh.requeueInFlight();
         if (!serverModActive()) return;
         try {
             if (ClientPlayNetworking.canSend(MapPayloads.CancelRequest.TYPE)) {
@@ -1048,6 +1067,7 @@ public final class MapClientService {
         inFlight.clear();
         inFlightChunks.clear();
         inFlightDim = null;
+        surfaceCancelSent = 0;
         unavailableUntilMillis.clear();
         notGeneratedUntilMillis.clear();
     }

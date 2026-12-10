@@ -86,13 +86,11 @@ final class SelectionRefresh {
     }
 
     /**
-     * Sends again what is awaited, first: the server dropped it with the map view's own requests
-     * (which it cancels when they scroll out of view).
+     * The ID of the oldest request still awaited, or {@link Integer#MAX_VALUE} if none: the map
+     * view cancels only its own requests sent before it.
      */
-    void requeueInFlight() {
-        List<long[]> awaited = new ArrayList<>(inFlight.values());
-        inFlight.clear();
-        for (int i = awaited.size() - 1; i >= 0; i--) pending.addFirst(awaited.get(i));
+    int oldestAwaited() {
+        return inFlight.isEmpty() ? Integer.MAX_VALUE : inFlight.firstIntKey();
     }
 
     void cancel() {

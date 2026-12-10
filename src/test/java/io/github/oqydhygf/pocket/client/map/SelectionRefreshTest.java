@@ -38,11 +38,12 @@ final class SelectionRefreshTest {
     }
 
     @Test
-    void sendsAFewAtATimeAndSendsAgainWhatTheServerDropped() {
+    void sendsAFewAtATimeAndKnowsWhichRequestsTheMapViewMayCancel() {
         SelectionRefresh refresh = new SelectionRefresh();
         refresh.start("minecraft:overworld", square(20));
         assertTrue(refresh.running());
         assertEquals(400, refresh.total());
+        assertEquals(Integer.MAX_VALUE, refresh.oldestAwaited(), "None awaited yet");
         long[] first = refresh.next(2);
         refresh.sent(10, first);
         long[] second = refresh.next(2);
@@ -54,10 +55,10 @@ final class SelectionRefreshTest {
         assertNull(refresh.answered(99), "Not a refresh request");
         assertEquals(128.0 / 400, refresh.progress(), 1e-9);
 
-        // The server dropped the second with the map view's requests: it goes out again first.
-        refresh.requeueInFlight();
-        assertArrayEquals(second, refresh.pendingForTest().getFirst());
-        assertEquals(3, refresh.pendingForTest().size(), "It, then the two not sent yet");
+        // The map view cancels only its requests sent before the second.
+        assertEquals(11, refresh.oldestAwaited());
+        assertEquals(2, refresh.pendingForTest().size(), "The two not sent yet");
+        assertArrayEquals(second, refresh.answered(11));
         for (int id = 20; refresh.running(); id++) {
             long[] batch = refresh.next(2);
             if (batch != null) refresh.sent(id, batch);
