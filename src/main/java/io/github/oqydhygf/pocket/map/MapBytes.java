@@ -140,16 +140,7 @@ final class MapBytes {
     int readVarInt() throws IOException {
         if (pos >= end) throw new EOFException("Truncated map data");
         int b = buf[pos++];
-        if (b >= 0) return b;
-        int result = b & 0x7F;
-        for (int shift = 7; ; shift += 7) {
-            if (pos >= end) throw new EOFException("Truncated map data");
-            b = buf[pos++];
-            // The fifth byte only has room for the top 4 of 32 bits.
-            if (shift == 28 && (b & 0xF0) != 0) throw new IOException("VarInt overflow");
-            result |= (b & 0x7F) << shift;
-            if (b >= 0) return result;
-        }
+        return b >= 0 ? b : readVarIntAfter(b & 0xFF);
     }
 
     /** A 64-bit LEB128 varint, as {@link Sink#writeVarLong} writes them. */
@@ -167,8 +158,16 @@ final class MapBytes {
 
     /** The rest of a varint whose first byte, {@code first}, was read already. */
     int readVarIntAfter(int first) throws IOException {
-        pos--;
-        return readVarInt();
+        if ((first & 0x80) == 0) return first;
+        int result = first & 0x7F;
+        for (int shift = 7; ; shift += 7) {
+            if (pos >= end) throw new EOFException("Truncated map data");
+            int b = buf[pos++];
+            // The fifth byte only has room for the top 4 of 32 bits.
+            if (shift == 28 && (b & 0xF0) != 0) throw new IOException("VarInt overflow");
+            result |= (b & 0x7F) << shift;
+            if (b >= 0) return result;
+        }
     }
 
     /** A string as {@link java.io.DataOutputStream#writeUTF} writes it. */
