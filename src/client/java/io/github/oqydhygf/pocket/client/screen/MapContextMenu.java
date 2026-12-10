@@ -29,6 +29,8 @@ final class MapContextMenu {
     static final Identifier SHOW = Pocket.id("map/show");
     static final Identifier HIDE = Pocket.id("map/hide");
     static final Identifier DELETE = Pocket.id("map/delete");
+    static final Identifier SELECT_CHUNK = Pocket.id("map/select_chunk");
+    static final Identifier CLEAR_SELECTION = Pocket.id("map/clear_selection");
 
     private static final int DANGER_TEXT = 0xFFF2A3A5;
 

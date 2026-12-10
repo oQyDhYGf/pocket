@@ -9,6 +9,7 @@ import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.map.Map3DStream;
+import io.github.oqydhygf.pocket.client.map.MapChunkSelection;
 import io.github.oqydhygf.pocket.client.map.MapClientService;
 import io.github.oqydhygf.pocket.client.map.MapHeatmap;
 import io.github.oqydhygf.pocket.client.map.MapLighting;
@@ -28,6 +29,7 @@ import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.text.UiText;
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -58,6 +60,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.joml.Matrix3x2f;
 import org.joml.Matrix4f;
@@ -111,6 +114,11 @@ public final class MapScreen extends Screen {
     // A right press in 3D pans only once it is clearly a drag: held this long or moved this far
     // past the click slop. Quicker, shorter ones are clicks, even with the mouse moving.
     private static final long RIGHT_DRAG_NANOS = 200_000_000L;
+    // A right press held this long without moving selects chunks instead of opening the menu.
+    private static final long RIGHT_HOLD_NANOS = 350_000_000L;
+    // Selected chunks: a wash over them and a line around each selected area.
+    private static final int SELECTION_WASH = 0x40EBB352;
+    private static final int SELECTION_EDGE = 0xFFEBB352;
     private static final int RIGHT_DRAG_SLOP = 24;
     private static final int LEGEND_WIDTH = 168;
     private static final int LEGEND_PAD = 6;
@@ -231,6 +239,14 @@ public final class MapScreen extends Screen {
     private double pressY;
     private long pressNanos;
     private boolean pressDragged;
+    // A right drag on the flat map selects chunks from an unselected chunk and deselects them from
+    // a selected one: the chunk it started on, the chunk it last reached, and which it does.
+    private int pressChunkX;
+    private int pressChunkZ;
+    private int selectChunkX;
+    private int selectChunkZ;
+    private boolean selectStarted;
+    private boolean selectAdds;
     // Where the last press that stayed a click (not a drag) was, for double clicks.
     private double lastClickX = Double.NaN;
     private double lastClickY;
@@ -548,6 +564,7 @@ public final class MapScreen extends Screen {
                                     button -> toggleSync()));
             syncTool.setSelected(this::syncRunning);
         }
+        addGoToField(barY, x + modeWidth + 8);
 
         // Bottom left, above the coordinates: the heatmap's legend, with its scan picker.
         heatScans = currentHeatScans();
@@ -577,7 +594,6 @@ public final class MapScreen extends Screen {
         } else {
             heatScanPicker = null;
         }
-        addGoToField(barY, x + modeWidth + 8);
 
         modeTooltipState = -1;
         updateModeButton();
@@ -1127,7 +1143,8 @@ public final class MapScreen extends Screen {
     private enum Drag {
         NONE,
         PAN,
-        ROTATE
+        ROTATE,
+        SELECT
     }
 
     @Override
@@ -1175,13 +1192,20 @@ public final class MapScreen extends Screen {
         pressNanos = System.nanoTime();
         pressDragged = false;
         lastDragNanos = pressNanos;
+        pressChunkX =
+                Math.floorDiv(
+                        (int) Math.floor(screenToWorldX(pressX, viewLogZoom, viewCenterX)), 16);
+        pressChunkZ =
+                Math.floorDiv(
+                        (int) Math.floor(screenToWorldZ(pressY, viewLogZoom, viewCenterZ)), 16);
+        selectStarted = false;
         // In 3D, left-drag orbits and right-drag pans; Ctrl or Alt with left-drag (or the middle
-        // button) also pans, for trackpads.
+        // button) also pans, for trackpads. On the flat map, right-drag selects chunks.
         boolean panHeld = event.hasControlDown() || event.hasAltDown();
         drag =
                 switch (button) {
                     case GLFW.GLFW_MOUSE_BUTTON_LEFT -> mode3D && !panHeld ? Drag.ROTATE : Drag.PAN;
-                    case GLFW.GLFW_MOUSE_BUTTON_RIGHT -> mode3D ? Drag.PAN : Drag.NONE;
+                    case GLFW.GLFW_MOUSE_BUTTON_RIGHT -> mode3D ? Drag.PAN : Drag.SELECT;
                     case GLFW.GLFW_MOUSE_BUTTON_MIDDLE -> Drag.PAN;
                     default -> Drag.NONE;
                 };
@@ -1233,6 +1257,10 @@ public final class MapScreen extends Screen {
         if (event.button() != pressButton) return super.mouseDragged(event, dx, dy);
         if (!pressDragged) pressDragged = becameDrag(event.x(), event.y());
         if (drag == Drag.NONE) return true;
+        if (drag == Drag.SELECT) {
+            if (pressDragged) paintSelection(event.x(), event.y());
+            return true;
+        }
         // A right press only moves the view once it is clearly a drag, not a click (which opens
         // the menu).
         if (pressButton == GLFW.GLFW_MOUSE_BUTTON_RIGHT && !pressDragged) return true;
@@ -1265,6 +1293,40 @@ public final class MapScreen extends Screen {
         panVelX = panVelX * 0.5 + worldDx * 0.5;
         panVelZ = panVelZ * 0.5 + worldDz * 0.5;
         return true;
+    }
+
+    /**
+     * Selects (or deselects) the chunks a right drag passed over on its way to (x, y): from the
+     * chunk it started on, so even a drag that has not moved yet marks that chunk.
+     */
+    private void paintSelection(double x, double y) {
+        MapClientService map = PocketClient.map();
+        if (map == null || dimension == null || tilt3D > 0.02) return;
+        MapChunkSelection selection = map.selection();
+        if (!selectStarted) {
+            selectStarted = true;
+            selectAdds = !selection.contains(dimension, pressChunkX, pressChunkZ);
+            selectChunkX = pressChunkX;
+            selectChunkZ = pressChunkZ;
+        }
+        int cx = Math.floorDiv((int) Math.floor(screenToWorldX(x, viewLogZoom, viewCenterX)), 16);
+        int cz = Math.floorDiv((int) Math.floor(screenToWorldZ(y, viewLogZoom, viewCenterZ)), 16);
+        selection.setLine(dimension, selectChunkX, selectChunkZ, cx, cz, selectAdds);
+        selectChunkX = cx;
+        selectChunkZ = cz;
+    }
+
+    /**
+     * Keeps a right press on the flat map selecting each frame: once held long enough it is a
+     * selection rather than a click, and the chunks the map moves under a held cursor (keys, a
+     * glide) are selected too.
+     */
+    private void continueSelection(int mouseX, int mouseY) {
+        if (drag != Drag.SELECT) return;
+        if (!pressDragged && System.nanoTime() - pressNanos >= RIGHT_HOLD_NANOS) {
+            pressDragged = true;
+        }
+        if (pressDragged) paintSelection(mouseX, mouseY);
     }
 
     /**
@@ -1756,6 +1818,7 @@ public final class MapScreen extends Screen {
         updateAnimation();
         updateModeButton();
 
+        continueSelection(mouseX, mouseY);
         if (focusGoTo) {
             focusGoTo = false;
             if (goToField != null) {
@@ -1777,6 +1840,7 @@ public final class MapScreen extends Screen {
             mapAlpha = flat;
             graphics.enableScissor(0, top, width, height);
             render2DMap(graphics, top, viewLogZoom);
+            renderChunkSelection(graphics, top);
             // Markers stay while the camera still looks straight down, under the 3D view fading in.
             if (tilt3D <= RISE_START) {
                 // Pins, then the player over them, then the named pin's tag over everything.
@@ -1795,6 +1859,8 @@ public final class MapScreen extends Screen {
         if (tilt3D > 0.0) render3DMap(graphics, top);
         if (drag == Drag.PAN && pressDragged) {
             graphics.requestCursor(CursorTypes.RESIZE_ALL);
+        } else if (drag == Drag.SELECT && pressDragged) {
+            graphics.requestCursor(CursorTypes.CROSSHAIR);
         } else if (hovered != null) {
             graphics.requestCursor(CursorTypes.POINTING_HAND);
         }
@@ -2270,6 +2336,86 @@ public final class MapScreen extends Screen {
             if (lod != null) view = textures.textureForLod(key, lod);
         }
         return view != null ? view : textures.peekTextureView(key);
+    }
+
+    /**
+     * The chunks selected in this dimension over the flat map: a wash over each, and a line along
+     * the edges where a selected area ends.
+     */
+    private void renderChunkSelection(GuiGraphicsExtractor graphics, int top) {
+        MapClientService map = PocketClient.map();
+        if (map == null || dimension == null) return;
+        MapChunkSelection selection = map.selection();
+        int count = selection.count(dimension);
+        if (count == 0) return;
+        double ppb = Math.pow(2.0, viewLogZoom);
+        int minCx =
+                Math.floorDiv((int) Math.floor(screenToWorldX(0, viewLogZoom, viewCenterX)), 16);
+        int maxCx =
+                Math.floorDiv(
+                        (int) Math.floor(screenToWorldX(width, viewLogZoom, viewCenterX)), 16);
+        int minCz =
+                Math.floorDiv((int) Math.floor(screenToWorldZ(top, viewLogZoom, viewCenterZ)), 16);
+        int maxCz =
+                Math.floorDiv(
+                        (int) Math.floor(screenToWorldZ(height, viewLogZoom, viewCenterZ)), 16);
+        int wash = fadeColor(SELECTION_WASH, mapAlpha);
+        // Lines only where a chunk is big enough on screen to show them.
+        int edge = ppb * 16.0 >= 4.0 ? fadeColor(SELECTION_EDGE, mapAlpha) : 0;
+        long visible = (long) (maxCx - minCx + 1) * (maxCz - minCz + 1);
+        if (visible <= count) {
+            for (int cz = minCz; cz <= maxCz; cz++) {
+                for (int cx = minCx; cx <= maxCx; cx++) {
+                    if (selection.contains(dimension, cx, cz)) {
+                        drawSelectedChunk(graphics, selection, cx, cz, wash, edge);
+                    }
+                }
+            }
+        } else {
+            LongIterator it = selection.chunks(dimension).iterator();
+            while (it.hasNext()) {
+                long chunk = it.nextLong();
+                int cx = ChunkPos.getX(chunk);
+                int cz = ChunkPos.getZ(chunk);
+                if (cx < minCx || cx > maxCx || cz < minCz || cz > maxCz) continue;
+                drawSelectedChunk(graphics, selection, cx, cz, wash, edge);
+            }
+        }
+    }
+
+    private void drawSelectedChunk(
+            GuiGraphicsExtractor graphics,
+            MapChunkSelection selection,
+            int cx,
+            int cz,
+            int wash,
+            int edge) {
+        // Rounded from block coordinates, so neighboring chunks meet with no gap or overlap.
+        int x0 = (int) Math.round(worldToScreenX(cx * 16.0));
+        int x1 = (int) Math.round(worldToScreenX(cx * 16.0 + 16.0));
+        int z0 = (int) Math.round(worldToScreenZ(cz * 16.0));
+        int z1 = (int) Math.round(worldToScreenZ(cz * 16.0 + 16.0));
+        if (x1 <= x0 || z1 <= z0) return;
+        graphics.fill(x0, z0, x1, z1, wash);
+        if (edge == 0) return;
+        if (!selection.contains(dimension, cx, cz - 1)) graphics.fill(x0, z0, x1, z0 + 1, edge);
+        if (!selection.contains(dimension, cx, cz + 1)) graphics.fill(x0, z1 - 1, x1, z1, edge);
+        if (!selection.contains(dimension, cx - 1, cz)) graphics.fill(x0, z0, x0 + 1, z1, edge);
+        if (!selection.contains(dimension, cx + 1, cz)) graphics.fill(x1 - 1, z0, x1, z1, edge);
+    }
+
+    private double worldToScreenX(double wx) {
+        return mapCenterScreenX() + (wx - viewCenterX) * Math.pow(2.0, viewLogZoom);
+    }
+
+    private double worldToScreenZ(double wz) {
+        return mapCenterScreenY() + (wz - viewCenterZ) * Math.pow(2.0, viewLogZoom);
+    }
+
+    /** An ARGB color with its alpha scaled by {@code alpha} (0 to 1). */
+    private static int fadeColor(int argb, float alpha) {
+        int a = Math.round((argb >>> 24) * alpha);
+        return a << 24 | (argb & 0xFFFFFF);
     }
 
     private void renderPlayerMarker(GuiGraphicsExtractor graphics, int top) {
@@ -3040,12 +3186,50 @@ public final class MapScreen extends Screen {
                                     MapActions.coordinates(target.x, target.y, target.z));
                             showNotice(UiText.component("Copied to clipboard"));
                         }));
+        MapClientService map = PocketClient.map();
+        if (map != null && rise() < 0.5) addSelectionItems(items, map.selection(), target);
         Component title =
                 target.y == null
                         ? UiText.component("X: %s  Z: %s", target.x, target.z)
                         : UiText.component("X: %s  Y: %s  Z: %s", target.x, target.y, target.z);
         contextMenu =
                 new MapContextMenu(font, title, items, (int) mx, (int) my, width, height, mapTop());
+    }
+
+    /** The flat map's chunk selection actions: for the chunk clicked, and for all of them. */
+    private void addSelectionItems(
+            List<MapContextMenu.Item> items, MapChunkSelection selection, Target target) {
+        String dim = dimension;
+        int cx = target.x >> 4;
+        int cz = target.z >> 4;
+        boolean selected = selection.contains(dim, cx, cz);
+        items.add(
+                MapContextMenu.Item.of(
+                        MapContextMenu.SELECT_CHUNK,
+                        selected
+                                ? UiText.component("Deselect chunk")
+                                : UiText.component("Select chunk"),
+                        () -> {
+                            selection.set(dim, cx, cz, !selected);
+                            if (!selected) {
+                                showNotice(
+                                        UiText.component(
+                                                "Hold right-click and drag to select more"));
+                            }
+                        }));
+        int count = selection.count(dim);
+        if (count > 0) {
+            items.add(
+                    MapContextMenu.Item.of(
+                            MapContextMenu.CLEAR_SELECTION,
+                            count == 1
+                                    ? UiText.component("Clear selection (1 chunk)")
+                                    : UiText.component("Clear selection (%s chunks)", count),
+                            () -> {
+                                selection.clear(dim);
+                                showNotice(UiText.component("Selection cleared"));
+                            }));
+        }
     }
 
     /**

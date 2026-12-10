@@ -91,6 +91,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 test3DFaithfulScene(context, game);
                 testMaxZoom(context);
                 testGoToCoordinates(context);
+                testChunkSelection(context);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
                 testSharedWaypointInChat(context);
@@ -250,6 +251,104 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                                                     .getString()
                                                                     .equals("Go to coordinates")),
                             "The go-to field must close once it went there");
+                });
+    }
+
+    /**
+     * Holding right-click and dragging selects the chunks crossed, which stay selected when the map
+     * is closed and opened again; a drag from a selected chunk deselects, and a quick right click
+     * still opens the menu.
+     */
+    private static void testChunkSelection(ClientGameTestContext context) {
+        String overworld = "minecraft:overworld";
+        context.runOnClient(client -> PocketClient.map().selection().clearAll());
+        openFlatMap(context, 88, -8, 1.0);
+
+        // 1. Held and dragged east, over three chunks.
+        rightDrag(context, 72, -8, 104, -8);
+        context.runOnClient(
+                client -> {
+                    MapChunkSelection selection = PocketClient.map().selection();
+                    check(
+                            selection.count(overworld) == 3
+                                    && selection.contains(overworld, 4, -1)
+                                    && selection.contains(overworld, 5, -1)
+                                    && selection.contains(overworld, 6, -1),
+                            "A right drag must select the chunks it crosses, not "
+                                    + selection.count(overworld));
+                    check(
+                            !((MapScreen) client.gui.screen()).contextMenuOpen(),
+                            "A right drag must not open the menu");
+                });
+        context.takeScreenshot("map-chunk-selection");
+
+        // 2. Closed and opened again, the map keeps them.
+        context.setScreen(() -> null);
+        context.runOnClient(client -> MapScreen.open(client, null));
+        context.waitForScreen(MapScreen.class);
+        context.runOnClient(
+                client ->
+                        check(
+                                PocketClient.map().selection().count(overworld) == 3,
+                                "The selection must stay when the map is opened again"));
+        openFlatMap(context, 88, -8, 1.0);
+
+        // 3. A drag from a selected chunk deselects.
+        rightDrag(context, 88, -8, 104, -8);
+        context.runOnClient(
+                client -> {
+                    MapChunkSelection selection = PocketClient.map().selection();
+                    check(
+                            selection.count(overworld) == 1 && selection.contains(overworld, 4, -1),
+                            "A drag from a selected chunk must deselect, leaving "
+                                    + selection.count(overworld));
+                });
+
+        // 4. A quick right click still opens the menu.
+        double[] spot = windowPos(context, 120, -8);
+        context.getInput().setCursorPos(spot[0], spot[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(2);
+        context.runOnClient(
+                client ->
+                        check(
+                                ((MapScreen) client.gui.screen()).contextMenuOpen(),
+                                "A right click must open the menu"));
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.getInput().setCursorPos(0, 0);
+        context.waitTick();
+        context.runOnClient(client -> PocketClient.map().selection().clearAll());
+    }
+
+    /** Holds right-click on the 2D map at one block and lets go at another, moving in steps. */
+    private static void rightDrag(
+            ClientGameTestContext context, double fromX, double fromZ, double toX, double toZ) {
+        double[] from = windowPos(context, fromX, fromZ);
+        double[] to = windowPos(context, toX, toZ);
+        var input = context.getInput();
+        input.setCursorPos(from[0], from[1]);
+        input.holdMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTick();
+        for (int i = 1; i <= 4; i++) {
+            input.setCursorPos(
+                    from[0] + (to[0] - from[0]) * i / 4, from[1] + (to[1] - from[1]) * i / 4);
+            context.waitTick();
+        }
+        input.releaseMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTick();
+        input.setCursorPos(0, 0);
+    }
+
+    /** Where a block column is on the open 2D map, in window pixels. */
+    private static double[] windowPos(ClientGameTestContext context, double x, double z) {
+        return context.computeOnClient(
+                client -> {
+                    double[] gui = MapScreenAccess.screenPos((MapScreen) client.gui.screen(), x, z);
+                    var window = client.getWindow();
+                    return new double[] {
+                        gui[0] * window.getScreenWidth() / window.getGuiScaledWidth(),
+                        gui[1] * window.getScreenHeight() / window.getGuiScaledHeight()
+                    };
                 });
     }
 

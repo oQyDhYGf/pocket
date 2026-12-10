@@ -86,6 +86,7 @@ public final class MapClientService {
     private final MapTileTextures textures = new MapTileTextures();
     private final Map3DStream voxelStream = new Map3DStream();
     private final MapSync sync = new MapSync(new SyncHost());
+    private final MapChunkSelection selection = new MapChunkSelection();
     private Consumer<MapSync> syncFinished = ignored -> {};
 
     // How blocks look with the current resource packs (rebuilt after a resource reload).
@@ -149,6 +150,11 @@ public final class MapClientService {
     /** The background sync of a whole map with the server. */
     public MapSync sync() {
         return sync;
+    }
+
+    /** The chunks selected on the map in the world the client is in. */
+    public MapChunkSelection selection() {
+        return selection;
     }
 
     /** Runs {@code listener} when a sync ends by itself (done or failed), not when cancelled. */
@@ -987,6 +993,7 @@ public final class MapClientService {
         dirtyLight.clear();
         clearInFlightNetwork();
         sync.reset();
+        selection.clearAll();
         checkedAtMillis.clear();
         textures.closeAll();
         voxelStream.clearAll();

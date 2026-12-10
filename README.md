@@ -22,7 +22,7 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 ## Features
 
 ### World Map & Waypoints
-- **2D Map** — Textured terrain with height shading, biome tinting, block light by day or night (following the world's time or fixed), a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint). Go to typed coordinates from the toolbar, and zoom in as close as you set (**Max 2D map zoom**).
+- **2D Map** — Textured terrain with height shading, biome tinting, block light by day or night (following the world's time or fixed), a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint). Go to typed coordinates from the toolbar, zoom in as close as you set (**Max 2D map zoom**), and hold right-click and drag to select chunks, which stay selected while you play in that world.
 - **3D Voxel View** — Tilt smoothly from 2D into a rotatable 3D view in singleplayer or on servers with Pocket installed.
 - **Waypoints** — Per-world waypoints with optional in-world markers and beams, plus clickable waypoint sharing in chat.
 
@@ -51,6 +51,7 @@ Keybinds can be changed under **Controls → Pocket**.
 | --- | --- |
 | Settings & tool hub | **`U`** or `/pocket` |
 | World map | **`M`** or `/pocket map` |
+| Map: center on player / select chunks | **`C`** / hold right-click and drag (from a selected chunk to deselect) |
 | Give & summon | `/pocket give`, `/pocket summon` |
 | Command editor | `/pocket command [cmd]`, or **`Ctrl+E`** (`Cmd+E`) in chat |
 | Block scans | `/pocket scan <blocks\|preset> [x1 y1 z1 x2 y2 z2]` |
