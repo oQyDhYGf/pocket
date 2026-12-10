@@ -1,6 +1,9 @@
 package io.github.oqydhygf.pocket.map;
 
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.DirectoryStream;
@@ -13,9 +16,11 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.OptionalLong;
+import java.util.function.LongPredicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.storage.RegionFileVersion;
 
 /**
  * The region files of a dimension's chunk storage, read for map sync: which regions exist, and each
@@ -126,16 +131,146 @@ public final class MapRegions {
      */
     public static boolean readHeaderFile(Path file, long[] out) throws IOException {
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
-            ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES);
-            while (header.hasRemaining() && channel.read(header) >= 0) {
-                // Read until the header is full or the file ends.
-            }
-            header.flip();
+            ByteBuffer header = readHeaderBuffer(channel);
             readHeader(header, out);
             return true;
         } catch (NoSuchFileException missing) {
             Arrays.fill(out, MapStorageAccess.STAMP_ABSENT);
             return false;
+        }
+    }
+
+    private static ByteBuffer readHeaderBuffer(FileChannel channel) throws IOException {
+        ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES);
+        while (header.hasRemaining() && channel.read(header) >= 0) {
+            // Read until the header is full or the file ends.
+        }
+        header.flip();
+        return header;
+    }
+
+    /**
+     * A closed {@code .mca} region file opened read-only directly on {@code IOWorker}, bypassing
+     * vanilla's {@code RegionFileStorage} cache so map reads do not evict and {@code fsync} active
+     * region files.
+     */
+    public static final class ReadOnlyRegion implements AutoCloseable {
+        private static final int SECTOR_BYTES = 4096;
+        private static final int EXTERNAL_STREAM_FLAG = 0x80;
+
+        private final Path folder;
+        private final FileChannel channel;
+        private final ByteBuffer header;
+
+        private ReadOnlyRegion(Path folder, FileChannel channel, ByteBuffer header) {
+            this.folder = folder;
+            this.channel = channel;
+            this.header = header;
+        }
+
+        /**
+         * Opens {@code r.<regionX>.<regionZ>.mca} read-only and reads its 8 KiB header, or returns
+         * {@code null} when the file does not exist.
+         */
+        public static ReadOnlyRegion open(Path folder, int regionX, int regionZ)
+                throws IOException {
+            Path file = folder.resolve("r." + regionX + "." + regionZ + ".mca");
+            FileChannel channel;
+            try {
+                channel = FileChannel.open(file, StandardOpenOption.READ);
+            } catch (NoSuchFileException missing) {
+                return null;
+            }
+            try {
+                return new ReadOnlyRegion(folder, channel, readHeaderBuffer(channel));
+            } catch (Throwable failure) {
+                try {
+                    channel.close();
+                } catch (IOException suppressed) {
+                    failure.addSuppressed(suppressed);
+                }
+                throw failure;
+            }
+        }
+
+        /** Fills {@code out} with the disk stamps of all {@value MapRegions#CHUNKS} chunks. */
+        public void readDiskStamps(long[] out) {
+            readHeader(header, out);
+        }
+
+        /**
+         * Reads one chunk's decompressed stream (or just its header stamp when {@code
+         * skipStreamForStamp} accepts it) without modifying or caching the file in vanilla's
+         * storage.
+         */
+        public MapStorageAccess.RawChunk readChunk(ChunkPos pos, LongPredicate skipStreamForStamp)
+                throws IOException {
+            int idx = pos.getRegionLocalX() + pos.getRegionLocalZ() * 32;
+            int at = idx * 4;
+            if (header.limit() < at + 4) return MapStorageAccess.RawChunk.ABSENT;
+            int offset = header.getInt(at);
+            int sector = offset >>> 8;
+            int sectors = offset & 0xFF;
+            if (sector < 2 || sectors == 0) return MapStorageAccess.RawChunk.ABSENT;
+            int timestamp =
+                    header.limit() >= TIMESTAMPS + at + 4 ? header.getInt(TIMESTAMPS + at) : 0;
+            long stamp = MapStorageAccess.diskStamp(offset, timestamp);
+            if (skipStreamForStamp != null && skipStreamForStamp.test(stamp)) {
+                return MapStorageAccess.RawChunk.stampOnly(stamp);
+            }
+
+            ByteBuffer buf = ByteBuffer.allocate(sectors * SECTOR_BYTES);
+            long filePos = (long) sector * SECTOR_BYTES;
+            while (buf.hasRemaining()) {
+                int read = channel.read(buf, filePos + buf.position());
+                if (read < 0) break;
+            }
+            buf.flip();
+            if (buf.remaining() < 5) return MapStorageAccess.RawChunk.ABSENT;
+
+            int length = buf.getInt();
+            byte versionByte = buf.get();
+            // Like vanilla: a zero length means the chunk was allocated but never written, even
+            // when it is marked as stored in an external file.
+            if (length == 0) return MapStorageAccess.RawChunk.ABSENT;
+            if ((versionByte & EXTERNAL_STREAM_FLAG) != 0) {
+                byte versionId = (byte) (versionByte & ~EXTERNAL_STREAM_FLAG);
+                RegionFileVersion version = RegionFileVersion.fromId(versionId);
+                if (version == null || version == RegionFileVersion.VERSION_CUSTOM) {
+                    return MapStorageAccess.RawChunk.ABSENT;
+                }
+                Path external = folder.resolve("c." + pos.x() + "." + pos.z() + ".mcc");
+                if (!Files.isRegularFile(external)) return MapStorageAccess.RawChunk.ABSENT;
+                InputStream fileStream = Files.newInputStream(external);
+                try {
+                    return new MapStorageAccess.RawChunk(
+                            null, new DataInputStream(version.wrap(fileStream)), stamp, true);
+                } catch (Throwable failure) {
+                    try {
+                        fileStream.close();
+                    } catch (IOException suppressed) {
+                        failure.addSuppressed(suppressed);
+                    }
+                    throw failure;
+                }
+            }
+
+            int streamLength = length - 1;
+            if (streamLength <= 0 || streamLength > buf.remaining()) {
+                return MapStorageAccess.RawChunk.ABSENT;
+            }
+            RegionFileVersion version = RegionFileVersion.fromId(versionByte);
+            if (version == null || version == RegionFileVersion.VERSION_CUSTOM) {
+                return MapStorageAccess.RawChunk.ABSENT;
+            }
+            InputStream raw = new ByteArrayInputStream(buf.array(), buf.position(), streamLength);
+            return new MapStorageAccess.RawChunk(
+                    null, new DataInputStream(version.wrap(raw)), stamp, true);
+        }
+
+        @Override
+        public void close() throws IOException {
+            channel.close();
         }
     }
 }

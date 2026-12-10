@@ -59,6 +59,10 @@ public interface MapStorageAccess {
     }
 
     interface RegionStorageAccess {
+        /**
+         * Reads a chunk from its open region file, or else straight from the file on disk, without
+         * opening it into the region cache.
+         */
         RawChunk pocket$readChunkStreamIfPresent(ChunkPos pos, LongPredicate skipStreamForStamp)
                 throws IOException;
 
@@ -71,48 +75,6 @@ public interface MapStorageAccess {
          * @return {@code false} (and every chunk absent) when the region has no file
          */
         boolean pocket$readRegionStamps(int regionX, int regionZ, long[] out) throws IOException;
-    }
-
-    /**
-     * Thrown instead of reading when that would evict one more region file from vanilla's full
-     * region cache this second; the map answers the chunk as unavailable and the client retries.
-     */
-    final class RegionCacheBusyException extends IOException {
-        public RegionCacheBusyException() {
-            super("Region file cache busy");
-        }
-
-        @Override
-        public synchronized Throwable fillInStackTrace() {
-            return this;
-        }
-    }
-
-    /**
-     * Allows at most {@code limit} events per second. Evicting a region file from vanilla's cache
-     * closes it, which flushes it to disk ({@code fsync}) on the {@code IOWorker} thread, so map
-     * reads that would evict are budgeted. Not thread-safe; {@code IOWorker} runs one task at a
-     * time.
-     */
-    final class EvictionBudget {
-        private static final long WINDOW_NANOS = 1_000_000_000L;
-        private final int limit;
-        private long windowStart;
-        private int used;
-
-        public EvictionBudget(int limit) {
-            this.limit = limit;
-        }
-
-        public boolean tryAcquire(long nowNanos) {
-            if (used == 0 || nowNanos - windowStart >= WINDOW_NANOS) {
-                windowStart = nowNanos;
-                used = 0;
-            }
-            if (used >= limit) return false;
-            used++;
-            return true;
-        }
     }
 
     /**

@@ -6,6 +6,7 @@ import io.github.oqydhygf.pocket.client.ProjectileTargetingGameTest;
 import io.github.oqydhygf.pocket.client.data.EntityDataGameTest;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockEncyclopediaGameTest;
 import io.github.oqydhygf.pocket.client.encyclopedia.LootDropsGameTest;
+import io.github.oqydhygf.pocket.client.map.MapRegionReadGameTest;
 import io.github.oqydhygf.pocket.client.map.WorldMapGameTest;
 import io.github.oqydhygf.pocket.client.render.BlockHitboxGameTest;
 import io.github.oqydhygf.pocket.client.render.BlockRangeGameTest;
@@ -91,7 +92,12 @@ public final class PocketGameTests implements FabricClientGameTest {
                     new CommandEditorGameTest().runTest(commandContext);
                     new GiveSummonGameTest().runTest(commandContext);
                 });
-        suites.put("map", new WorldMapGameTest());
+        suites.put(
+                "map",
+                mapContext -> {
+                    new WorldMapGameTest().runTest(mapContext);
+                    new MapRegionReadGameTest().runTest(mapContext);
+                });
 
         Set<String> selected =
                 new LinkedHashSet<>(

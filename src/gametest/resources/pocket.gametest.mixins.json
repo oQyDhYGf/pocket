@@ -3,11 +3,13 @@
   "package": "io.github.oqydhygf.pocket.client.gametest.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "IOWorkerStorageAccessor",
     "MapClientServiceAccessor",
     "MapStorageReadsMixin",
     "MapSurfaceResponsesMixin",
     "MapVanillaServerMixin",
     "OperatorsMixin",
+    "RegionFileOpensMixin",
     "SuppressExplosionEffectsMixin"
   ],
   "injectors": {"defaultRequire": 1}

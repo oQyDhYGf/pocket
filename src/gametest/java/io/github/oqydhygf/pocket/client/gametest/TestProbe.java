@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.gametest;
 
 import io.github.oqydhygf.pocket.map.MapPayloads;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
@@ -9,6 +10,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class TestProbe {
     /** Chunk NBT tags the server parsed from storage. */
     public static final AtomicLong storageReads = new AtomicLong();
+
+    /** Region files vanilla opened (absolute and normalized), in order. */
+    public static final List<Path> regionFileOpens = new CopyOnWriteArrayList<>();
 
     /** Surface answers the client received, in order. */
     public static final List<MapPayloads.SurfaceResponse> responses = new CopyOnWriteArrayList<>();
