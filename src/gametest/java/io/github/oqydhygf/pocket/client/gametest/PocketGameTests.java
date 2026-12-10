@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.gametest;
 
 import io.github.oqydhygf.pocket.Pocket;
+import io.github.oqydhygf.pocket.client.MiningGameTest;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.ProjectileTargetingGameTest;
 import io.github.oqydhygf.pocket.client.data.EntityDataGameTest;
@@ -58,6 +59,7 @@ public final class PocketGameTests implements FabricClientGameTest {
         suites.put("tracker", new EntityTrackerGameTest());
         suites.put("hitboxes", new BlockHitboxGameTest());
         suites.put("targeting", new ProjectileTargetingGameTest());
+        suites.put("mining", new MiningGameTest());
         suites.put(
                 "ranges",
                 rangeContext -> {

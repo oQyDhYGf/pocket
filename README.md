@@ -38,6 +38,11 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 - **Nether Portals** — Scaled other-dimension chunk borders and portal linking range preview (`/pocket portal`).
 - **Projectile Reach Limit** — Optionally cap how far away your crosshair targets hittable projectiles (like fireballs or shulker bullets).
 
+### Mining
+- **Wall Helper** — Refuses to break any block with one of the **Wall blocks** (block IDs or `#tags`, glass by default) above it within the **Wall range**, so digging under a marked column never opens it.
+- **Floor Helper** — Refuses to break blocks below your feet.
+- Sneak to break a protected block anyway with **Bypass while sneaking**. Each helper says why it kept a block in chat, above the hotbar, both (**On**) or not at all, as its message setting chooses.
+
 ### Block Scans & Encyclopedias
 - **Block Scans** — Highlight specific blocks or `#tags` across loaded chunks or a target area (`/pocket scan <blocks>`), save reusable presets, and use the built-in `#pocket:immovable` tag to find piston-immovable blocks.
 - **Block & Entity Encyclopedias** — Searchable, filterable catalogs with rotatable 3D previews, hitboxes, stats, and properties.

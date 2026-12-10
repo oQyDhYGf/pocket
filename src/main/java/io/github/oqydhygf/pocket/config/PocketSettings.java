@@ -15,6 +15,7 @@ public final class PocketSettings {
                     UiText.mark("Block hitboxes"),
                     UiText.mark("Portals"),
                     UiText.mark("Scan rendering"),
+                    UiText.mark("Mining"),
                     UiText.mark("Map"),
                     UiText.mark("Rendering"));
     public static final int ITEM_GROUPS = 4;
@@ -32,6 +33,12 @@ public final class PocketSettings {
     public static final String MAP_TIME_WORLD = UiText.mark("World time");
     public static final String MAP_TIME_DAY = UiText.mark("Day");
     public static final String MAP_TIME_NIGHT = UiText.mark("Night");
+    public static final String MESSAGE_ON = UiText.mark("On");
+    public static final String MESSAGE_CHAT = UiText.mark("Chat");
+    public static final String MESSAGE_ACTION_BAR = UiText.mark("Action bar");
+    public static final String MESSAGE_OFF = UiText.mark("Off");
+    private static final List<String> MESSAGE_PLACES =
+            List.of(MESSAGE_ON, MESSAGE_CHAT, MESSAGE_ACTION_BAR, MESSAGE_OFF);
 
     public final ConfigStore store;
     public final Setting<Boolean> overlays;
@@ -73,6 +80,13 @@ public final class PocketSettings {
     public final Setting<Boolean> portalThroughWalls;
     public final Setting<Double> scanLineThickness;
     public final Setting<Boolean> projectileLimitEnabled;
+    public final Setting<Boolean> wallHelper;
+    public final Setting<String> wallBlocks;
+    public final Setting<Double> wallRange;
+    public final Setting<String> wallMessage;
+    public final Setting<Boolean> floorHelper;
+    public final Setting<String> floorMessage;
+    public final Setting<Boolean> miningBypassSneaking;
     public final Setting<Double> projectileRange;
     public final Setting<Boolean> explosions;
     public final Setting<Integer> explosionColor;
@@ -203,6 +217,62 @@ public final class PocketSettings {
                         .inSection("Interaction control")
                         .withUnit("blocks")
                         .requires(projectileLimitEnabled);
+        wallHelper =
+                toggle(
+                                "mining.wall.enabled",
+                                "Mining",
+                                "Wall helper",
+                                "Stop yourself from breaking a block that has one of the wall blocks above it, so digging under a marked column never opens it.",
+                                false)
+                        .inSection("Wall helper", 0);
+        wallBlocks =
+                store.register(
+                                Setting.text(
+                                        "mining.wall.blocks",
+                                        "Mining",
+                                        "Wall blocks",
+                                        "Blocks that protect the column below them: block IDs or #tags, separated by commas, e.g. glass,#logs. minecraft: is optional.",
+                                        "minecraft:glass"))
+                        .inSection("Wall helper", 0)
+                        .summarizedAs("Block IDs or #tags, e.g. glass,#logs")
+                        .requires(wallHelper);
+        wallRange =
+                number(
+                                "mining.wall.range",
+                                "Mining",
+                                "Wall range",
+                                "How far above a block to look for a wall block.",
+                                384,
+                                1,
+                                4096,
+                                true)
+                        .inSection("Wall helper", 0)
+                        .withUnit("blocks")
+                        .requires(wallHelper);
+        wallMessage =
+                blockedMessage("mining.wall.message", "Wall helper message")
+                        .inSection("Wall helper", 0)
+                        .requires(wallHelper);
+        floorHelper =
+                toggle(
+                                "mining.floor.enabled",
+                                "Mining",
+                                "Floor helper",
+                                "Stop yourself from breaking blocks below your feet.",
+                                false)
+                        .inSection("Floor helper", 10);
+        floorMessage =
+                blockedMessage("mining.floor.message", "Floor helper message")
+                        .inSection("Floor helper", 10)
+                        .requires(floorHelper);
+        miningBypassSneaking =
+                toggle(
+                                "mining.bypassWhileSneaking",
+                                "Mining",
+                                "Bypass while sneaking",
+                                "Break protected blocks anyway while sneaking.",
+                                false)
+                        .inSection("Behavior", 20);
         explosions =
                 toggle(
                                 "explosions.enabled",
@@ -1318,6 +1388,18 @@ public final class PocketSettings {
                                 true));
         color.withFaceOpacity(opacity).withFaceFill(fill);
         return opacity;
+    }
+
+    /** Where a helper says why it refused something. */
+    private Setting<String> blockedMessage(String key, String label) {
+        return store.register(
+                Setting.choice(
+                        key,
+                        "Mining",
+                        label,
+                        "Where to say why a block was not broken. On: in chat and above the hotbar.",
+                        MESSAGE_ACTION_BAR,
+                        MESSAGE_PLACES));
     }
 
     /** How wide an overlay's lines are drawn, in pixels. */
