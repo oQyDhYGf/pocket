@@ -72,7 +72,7 @@ import org.lwjgl.glfw.GLFW;
  */
 public final class MapScreen extends Screen {
     private static final double MIN_LOG_ZOOM = -5.0; // 1/32 px per block (LOD 5)
-    private static final double MAX_LOG_ZOOM = 4.0; // 16 px per block
+    // The closest zoom is a setting (16 px per block and up).
     private static final double MAX_WORLD_COORD = 30_000_000.0;
     private static final double MIN_ORBIT_PITCH = Math.toRadians(-85.0);
     private static final double MAX_ORBIT_PITCH = Math.toRadians(88.0);
@@ -362,6 +362,14 @@ public final class MapScreen extends Screen {
         return dimension;
     }
 
+    /**
+     * Where the view is headed and how it is shown (tests): its target center x and z, its target
+     * zoom, the zoom drawn now, and how far it is tilted into 3D.
+     */
+    double[] viewForTest() {
+        return new double[] {targetCenterX, targetCenterZ, targetLogZoom, viewLogZoom, tilt3D};
+    }
+
     /** Where a world column is on the 2D map, in GUI pixels (tests). */
     double[] screenPosForTest(double x, double z) {
         return screenPos(x, 0, z);
@@ -392,7 +400,7 @@ public final class MapScreen extends Screen {
     public void setViewImmediate(double cx, double cz, double logZoom) {
         viewCenterX = targetCenterX = clampCoord(cx);
         viewCenterZ = targetCenterZ = clampCoord(cz);
-        viewLogZoom = targetLogZoom = Math.clamp(logZoom, MIN_LOG_ZOOM, MAX_LOG_ZOOM);
+        viewLogZoom = targetLogZoom = Math.clamp(logZoom, MIN_LOG_ZOOM, maxLogZoom());
         hasZoomAnchor = false;
         lastViewMoveNanos = System.nanoTime();
     }
@@ -715,7 +723,7 @@ public final class MapScreen extends Screen {
         if (state != null) {
             viewCenterX = targetCenterX = clampCoord(state.centerX);
             viewCenterZ = targetCenterZ = clampCoord(state.centerZ);
-            viewLogZoom = targetLogZoom = state.logZoom;
+            viewLogZoom = targetLogZoom = Math.min(state.logZoom, maxLogZoom());
         } else if (minecraft != null
                 && minecraft.player != null
                 && minecraft.level != null
@@ -914,12 +922,17 @@ public final class MapScreen extends Screen {
         return visibleBlocks / (2.0 * halfFovTan());
     }
 
+    /** The closest the 2D map zooms in (log2 of pixels per block), from the settings. */
+    private static double maxLogZoom() {
+        return Math.log(Math.max(16.0, PocketClient.settings().mapMaxZoom.get())) / Math.log(2.0);
+    }
+
     private void sync2DZoomFrom3D() {
         double visibleBlocks = Math.max(8.0, orbitDistance * 2.0 * halfFovTan());
         double ppb = Math.max(1, height - mapTop()) / visibleBlocks;
         viewLogZoom =
                 targetLogZoom =
-                        Math.clamp(Math.log(ppb) / Math.log(2.0), MIN_LOG_ZOOM, MAX_LOG_ZOOM);
+                        Math.clamp(Math.log(ppb) / Math.log(2.0), MIN_LOG_ZOOM, maxLogZoom());
     }
 
     private int currentMax3DArea() {
@@ -1331,7 +1344,7 @@ public final class MapScreen extends Screen {
 
     /** Zooms the 2D map by {@code steps} powers of two, keeping the point under the cursor. */
     private void zoom2DAt(double mouseX, double mouseY, double steps) {
-        double nextZoom = Math.clamp(targetLogZoom + steps, MIN_LOG_ZOOM, MAX_LOG_ZOOM);
+        double nextZoom = Math.clamp(targetLogZoom + steps, MIN_LOG_ZOOM, maxLogZoom());
         if (nextZoom == targetLogZoom) return;
         anchorScreenX = mouseX;
         anchorScreenY = mouseY;
@@ -1532,7 +1545,7 @@ public final class MapScreen extends Screen {
             if (forward != 0 || right != 0) moveCenter(right * speed, -forward * speed, false);
             if (zoom != 0) {
                 targetLogZoom =
-                        Math.clamp(targetLogZoom + zoom * 2.4 * dt, MIN_LOG_ZOOM, MAX_LOG_ZOOM);
+                        Math.clamp(targetLogZoom + zoom * 2.4 * dt, MIN_LOG_ZOOM, maxLogZoom());
                 hasZoomAnchor = false;
             }
         }
@@ -1623,6 +1636,8 @@ public final class MapScreen extends Screen {
         lastFrameNanos = now;
         double alpha = 1.0 - Math.exp(-SMOOTH_RATE * dt);
         applyHeldKeys(dt);
+        // The closest zoom may have been lowered in the settings since.
+        targetLogZoom = Math.min(targetLogZoom, maxLogZoom());
         updateDarkness(dt);
 
         // A flicked map keeps moving and slows down.

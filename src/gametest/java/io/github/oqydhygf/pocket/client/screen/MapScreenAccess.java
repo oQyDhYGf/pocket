@@ -38,6 +38,14 @@ public final class MapScreenAccess {
         return screen.pan3DForTest(dx, dy);
     }
 
+    /**
+     * The view's target center x and z, its target zoom, the zoom drawn now, and how far it is
+     * tilted into 3D (0 flat).
+     */
+    public static double[] view(MapScreen screen) {
+        return screen.viewForTest();
+    }
+
     /** Where a world column is on the 2D map, in GUI pixels. */
     public static double[] screenPos(MapScreen screen, double x, double z) {
         return screen.screenPosForTest(x, z);

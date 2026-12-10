@@ -89,6 +89,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testSeeThroughGallery(context, game);
                 testLightByDayAndNight(context, game);
                 test3DFaithfulScene(context, game);
+                testMaxZoom(context);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
                 testSharedWaypointInChat(context);
@@ -177,6 +178,46 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 (z >> 4) << 4,
                 PocketClient.map().texturedColorizer());
         return argb[((z & 15) << 4) | (x & 15)];
+    }
+
+    /** Opens the map flat (not in 3D) over a spot, at a zoom (log2 of pixels per block). */
+    private static void openFlatMap(
+            ClientGameTestContext context, double x, double z, double logZoom) {
+        context.runOnClient(
+                client -> {
+                    if (!(client.gui.screen() instanceof MapScreen)) MapScreen.open(client, null);
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    if (screen.is3DMode()) MapScreenAccess.setMode3D(screen, false);
+                });
+        context.waitFor(
+                client -> MapScreenAccess.view((MapScreen) client.gui.screen())[4] == 0.0, 200);
+        context.runOnClient(
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(x, z, logZoom));
+        context.waitTicks(4);
+    }
+
+    /** The max zoom setting lets the 2D map zoom in closer, and takes it back out when lowered. */
+    private static void testMaxZoom(ClientGameTestContext context) {
+        openFlatMap(context, 79, -5.5, 4.0);
+        context.runOnClient(
+                client -> {
+                    PocketClient.settings().mapMaxZoom.edit("64");
+                    ((MapScreen) client.gui.screen()).setViewImmediate(79, -5.5, 6.0);
+                });
+        context.waitTicks(6);
+        context.runOnClient(
+                client ->
+                        check(
+                                MapScreenAccess.view((MapScreen) client.gui.screen())[3] == 6.0,
+                                "The map must zoom to 64 px per block when allowed"));
+        context.takeScreenshot("map-2d-zoom-64");
+        context.runOnClient(client -> PocketClient.settings().mapMaxZoom.edit("16"));
+        context.waitTicks(2);
+        context.runOnClient(
+                client ->
+                        check(
+                                MapScreenAccess.view((MapScreen) client.gui.screen())[2] <= 4.0,
+                                "A lowered limit must take the map back out"));
     }
 
     /** How waypoints shared in chat look there. */

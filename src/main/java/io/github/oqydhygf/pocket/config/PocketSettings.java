@@ -143,6 +143,7 @@ public final class PocketSettings {
     public final Setting<String> mapTime;
     public final Setting<Boolean> map3dTextures;
     public final Setting<Boolean> mapCaverns;
+    public final Setting<Double> mapMaxZoom;
     public final Setting<Boolean> mapLive3DUpdates;
     public final Setting<Boolean> waypointsInGame;
     public final Setting<Boolean> waypointBeams;
@@ -1156,6 +1157,18 @@ public final class PocketSettings {
                                 "Show Nether caverns",
                                 "Show the caverns under the bedrock roof instead of the roof, in 2D and 3D.",
                                 false)
+                        .inSection("Appearance", -5);
+        mapMaxZoom =
+                number(
+                                "map.maxZoom",
+                                "Map",
+                                "Max 2D map zoom",
+                                "How far the 2D map zooms in: how many pixels one block covers at the closest zoom.",
+                                16,
+                                16,
+                                128,
+                                true)
+                        .withUnit("px")
                         .inSection("Appearance", -5);
         mapLive3DUpdates =
                 toggle(
