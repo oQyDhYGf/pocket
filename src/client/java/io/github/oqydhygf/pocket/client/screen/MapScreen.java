@@ -124,6 +124,10 @@ public final class MapScreen extends Screen {
     // The chunk under the cursor: a faint wash and outline.
     private static final int HOVER_WASH = 0x14FFFFFF;
     private static final int HOVER_EDGE = 0x50FFFFFF;
+    // The chunk outlined in the last frame, if any (tests).
+    private boolean outlineShown;
+    private int outlinedChunkX;
+    private int outlinedChunkZ;
     // The single pixels the selection washed this frame, far out where chunks share them.
     private final LongOpenHashSet selectionPixels = new LongOpenHashSet();
 
@@ -415,6 +419,18 @@ public final class MapScreen extends Screen {
     /** The middle of the open menu's row labeled {@code label}, in GUI pixels, or null (tests). */
     int[] contextMenuRowForTest(String label) {
         return contextMenu == null ? null : contextMenu.rowCenter(label);
+    }
+
+    /**
+     * The chunk outlined under the cursor (or at a selected area's far corner), or null (tests).
+     */
+    int[] outlinedChunkForTest() {
+        return outlineShown ? new int[] {outlinedChunkX, outlinedChunkZ} : null;
+    }
+
+    /** The notice shown last, or null before any (tests). */
+    String noticeForTest() {
+        return notice;
     }
 
     /** The selection readout as shown, or an empty string without a selection (tests). */
@@ -2465,6 +2481,7 @@ public final class MapScreen extends Screen {
      */
     private void renderChunkHover(
             GuiGraphicsExtractor graphics, int top, int mouseX, int mouseY, Waypoint hovered) {
+        outlineShown = false;
         if (contextMenu != null || tilt3D > 0.02) return;
         if ((drag == Drag.PAN || drag == Drag.ROTATE) && pressDragged) return;
         if (Math.pow(2.0, viewLogZoom) * 16.0 < 6.0) return;
@@ -2481,6 +2498,9 @@ public final class MapScreen extends Screen {
             cx = chunkXAt(mouseX);
             cz = chunkZAt(mouseY);
         }
+        outlineShown = true;
+        outlinedChunkX = cx;
+        outlinedChunkZ = cz;
         int x0 = (int) Math.round(worldToScreenX(cx * 16.0));
         int x1 = (int) Math.round(worldToScreenX(cx * 16.0 + 16.0));
         int z0 = (int) Math.round(worldToScreenZ(cz * 16.0));

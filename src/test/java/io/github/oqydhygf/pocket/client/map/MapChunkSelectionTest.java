@@ -66,6 +66,26 @@ final class MapChunkSelectionTest {
         assertTrue(selection.contains(OVERWORLD, 0, 0));
         assertTrue(selection.contains(OVERWORLD, 1 - side, 0));
         assertFalse(selection.contains(OVERWORLD, -side, 0));
+        // Along both sides at once, and the other way.
+        selection.selectArea(NETHER, 3, -7, 3 + 9_999, -7 + 600);
+        assertEquals(side * side, selection.count(NETHER));
+        assertEquals(
+                new MapChunkSelection.Extent(
+                        side * side,
+                        3 << 4,
+                        -7 << 4,
+                        ((3 + side) << 4) - 1,
+                        ((-7 + side) << 4) - 1),
+                selection.extent(NETHER));
+    }
+
+    @Test
+    void anAreasCornerStopsWhereAnAreaCanSpanNoFurther() {
+        int side = MapChunkSelection.MAX_AREA_SIDE;
+        assertEquals(5, MapChunkSelection.areaCorner(0, 5));
+        assertEquals(-5, MapChunkSelection.areaCorner(0, -5));
+        assertEquals(side - 1, MapChunkSelection.areaCorner(0, side));
+        assertEquals(10 - (side - 1), MapChunkSelection.areaCorner(10, -100_000));
     }
 
     @Test

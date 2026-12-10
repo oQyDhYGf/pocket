@@ -491,6 +491,14 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         double[] spot = windowPos(context, 120, -8);
         context.getInput().setCursorPos(spot[0], spot[1]);
         context.waitTicks(2);
+        context.runOnClient(
+                client -> {
+                    int[] outlined = MapScreenAccess.outlinedChunk((MapScreen) client.gui.screen());
+                    check(
+                            outlined != null && outlined[0] == 7 && outlined[1] == -1,
+                            "The chunk under the cursor must be outlined, not "
+                                    + Arrays.toString(outlined));
+                });
         context.takeScreenshot("map-chunk-hover");
 
         // 7. A quick right click away from the selection opens the menu and clears it.
@@ -544,9 +552,15 @@ public final class WorldMapGameTest implements FabricClientGameTest {
 
         // 9. Forget deletes the selected chunks from the saved map, once confirmed, and the
         // selection with them.
+        // A quick right click on the selection keeps it.
         context.getInput().setCursorPos(selected[0], selected[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
         context.waitTicks(2);
+        context.runOnClient(
+                client ->
+                        check(
+                                PocketClient.map().selection().count(overworld) == 3,
+                                "A right click on the selection must keep it"));
         clickMenuRow(context, "Forget chunks");
         context.waitTicks(2);
         context.takeScreenshot("map-forget-confirm");
@@ -590,6 +604,26 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 });
         context.waitTicks(4);
         context.takeScreenshot("map-chunk-selection-far");
+
+        // 11. A drag further than an area can span selects as far as it can, and says so.
+        openFlatMap(context, 0, -8, -4.0);
+        rightDrag(context, -4392, -8, 4392, -8);
+        context.runOnClient(
+                client -> {
+                    MapChunkSelection selection = PocketClient.map().selection();
+                    int side = MapChunkSelection.MAX_AREA_SIDE;
+                    check(
+                            selection.count(overworld) == side
+                                    && selection.contains(overworld, -275, -1)
+                                    && selection.contains(overworld, -275 + side - 1, -1)
+                                    && !selection.contains(overworld, -275 + side, -1),
+                            "A drag past the most an area spans must stop there, not "
+                                    + selection.count(overworld));
+                    String notice = MapScreenAccess.notice((MapScreen) client.gui.screen());
+                    check(
+                            notice != null && notice.contains(String.valueOf(side)),
+                            "A capped area must say so, not " + notice);
+                });
         context.runOnClient(client -> PocketClient.map().selection().clearAll());
     }
 

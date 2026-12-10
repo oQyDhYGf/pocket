@@ -57,6 +57,16 @@ public final class MapScreenAccess {
         return screen.contextMenuRowForTest(label);
     }
 
+    /** The chunk outlined under the cursor (or at a selected area's far corner), or null. */
+    public static int[] outlinedChunk(MapScreen screen) {
+        return screen.outlinedChunkForTest();
+    }
+
+    /** The notice shown last, or null before any. */
+    public static String notice(MapScreen screen) {
+        return screen.noticeForTest();
+    }
+
     /** The selection readout as shown, or an empty string without a selection. */
     public static String selectionReadout(MapScreen screen) {
         return screen.selectionReadoutForTest();
