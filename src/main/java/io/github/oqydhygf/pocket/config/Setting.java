@@ -51,6 +51,7 @@ public final class Setting<T> {
     private List<Setting<Boolean>> requirements = List.of();
     private Setting<Double> faceOpacity;
     private Setting<Boolean> faceFill;
+    private Setting<Double> rangeEnd;
 
     private Setting(
             String key,
@@ -301,6 +302,7 @@ public final class Setting<T> {
 
     public Setting<T> withUnit(String unit) {
         if (kind != Kind.NUMBER) throw new IllegalArgumentException("Units require a number");
+        if (rangeEnd != null) throw new IllegalArgumentException("Set the unit before the range");
         this.unit = UiText.mark(unit);
         return this;
     }
@@ -362,6 +364,32 @@ public final class Setting<T> {
 
     public Setting<Boolean> faceFill() {
         return faceFill;
+    }
+
+    /**
+     * Makes this number the low end of a range whose high end is edited beside it in the same row.
+     * The ends' allowed values must not overlap, so the low end never passes the high end.
+     */
+    public Setting<T> withRangeEnd(Setting<Double> end) {
+        if (kind != Kind.NUMBER
+                || rangeEnd != null
+                || parentSetting != null
+                || !options.isEmpty()
+                || end == this
+                || end.kind != Kind.NUMBER
+                || end.parentSetting != null
+                || !end.options.isEmpty()
+                || end.rangeEnd != null
+                || max > end.min
+                || !category.equals(end.category))
+            throw new IllegalArgumentException("Invalid range end: " + end.key);
+        rangeEnd = end;
+        end.parentSetting = this;
+        return this;
+    }
+
+    public Setting<Double> rangeEnd() {
+        return rangeEnd;
     }
 
     /**

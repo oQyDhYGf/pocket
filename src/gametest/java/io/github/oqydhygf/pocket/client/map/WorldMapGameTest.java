@@ -328,6 +328,18 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         check(
                                 MapScreenAccess.view((MapScreen) client.gui.screen())[2] <= 4.0,
                                 "A lowered limit must take the map back out"));
+        context.runOnClient(
+                client -> {
+                    PocketClient.settings().mapMinZoom.edit("2");
+                    ((MapScreen) client.gui.screen()).setViewImmediate(79, -5.5, -3.0);
+                });
+        context.waitTicks(2);
+        context.runOnClient(
+                client ->
+                        check(
+                                MapScreenAccess.view((MapScreen) client.gui.screen())[3] == 1.0,
+                                "The map must not zoom out past the min zoom"));
+        context.runOnClient(client -> PocketClient.settings().mapMinZoom.edit("0.03125"));
     }
 
     /** The go-to tool centers the map on typed coordinates, then closes its field. */

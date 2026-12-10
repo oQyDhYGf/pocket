@@ -143,6 +143,7 @@ public final class PocketSettings {
     public final Setting<String> mapTime;
     public final Setting<Boolean> map3dTextures;
     public final Setting<Boolean> mapCaverns;
+    public final Setting<Double> mapMinZoom;
     public final Setting<Double> mapMaxZoom;
     public final Setting<Boolean> mapLive3DUpdates;
     public final Setting<Integer> mapSelectionColor;
@@ -1170,7 +1171,19 @@ public final class PocketSettings {
                                 16,
                                 128,
                                 true)
+                        .withUnit("px");
+        mapMinZoom =
+                number(
+                                "map.minZoom",
+                                "Map",
+                                "2D map zoom",
+                                "How far the 2D map zooms out (left) and in (right): how many pixels one block covers at the farthest and the closest zoom.",
+                                0.03125,
+                                0.03125,
+                                16,
+                                false)
                         .withUnit("px")
+                        .withRangeEnd(mapMaxZoom)
                         .inSection("Appearance", -5);
         mapSelectionColor =
                 color(

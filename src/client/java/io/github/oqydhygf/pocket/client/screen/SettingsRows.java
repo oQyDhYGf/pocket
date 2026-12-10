@@ -76,6 +76,32 @@ final class SettingsRows {
         return button;
     }
 
+    /** A number field that edits its setting as typed, keeping invalid text as a red draft. */
+    private EditBox numberField(
+            Setting<?> setting, int width, java.util.function.Consumer<Boolean> validity) {
+        EditBox edit =
+                new PocketEditBox(
+                        font,
+                        0,
+                        0,
+                        width,
+                        PocketStyle.CONTROL_HEIGHT,
+                        Component.literal(setting.label()));
+        edit.setMaxLength(24);
+        edit.setValue(screen.numberDraft(setting));
+        boolean valid = !screen.hasNumberDraft(setting);
+        validity.accept(valid);
+        edit.setTextColor(valid ? TEXT : PocketStyle.RED);
+        edit.setResponder(
+                value -> {
+                    boolean accepted = setting.edit(value);
+                    screen.numberDraft(setting, value, accepted);
+                    validity.accept(accepted);
+                    edit.setTextColor(accepted ? TEXT : PocketStyle.RED);
+                });
+        return edit;
+    }
+
     private static Component optionLabel(Setting.Option option) {
         boolean enabled = (Boolean) option.setting().get();
         return UiText.component("%s: %s", option.label(), UiText.text(enabled ? "On" : "Off"))
@@ -106,13 +132,19 @@ final class SettingsRows {
         private final SectionKey headingKey;
         private final Setting<?> setting;
         private final AbstractWidget control;
+
+        /** The high end of a range, edited right of {@link #control}; null for other rows. */
+        private final AbstractWidget endControl;
+
         private final List<AbstractWidget> controls;
         private final boolean stacked;
         private final List<FormattedCharSequence> label;
         private final List<FormattedCharSequence> description;
         private final int indent;
         private final int unitWidth;
+        private final int rangeGap;
         private boolean valid = true;
+        private boolean endValid = true;
         private String tooltipState = "";
 
         Row(String heading, SectionKey key) {
@@ -191,10 +223,12 @@ final class SettingsRows {
                                 .dimmedWhen(() -> !subsectionToggle.prerequisite().isEmpty());
                 controls = List.of(control, toggle);
             }
+            endControl = null;
             stacked = false;
             label = List.of();
             description = List.of();
             unitWidth = 0;
+            rangeGap = 0;
         }
 
         Row(Setting<?> setting) {
@@ -203,10 +237,11 @@ final class SettingsRows {
             headingKey = null;
             indent = setting.subsection().isEmpty() ? 0 : SUBSECTION_INDENT;
             int rowWidth = screen.rowWidth() - 4 - indent;
+            Setting<Double> rangeEnd = setting.rangeEnd();
             int controlWidth =
                     switch (setting.kind()) {
                         case BOOLEAN -> PocketStyle.SWITCH_WIDTH + 8;
-                        case NUMBER -> 74;
+                        case NUMBER -> rangeEnd == null ? 74 : 60;
                         case CHOICE -> Math.min(120, rowWidth / 2);
                         case TEXT -> rowWidth - 12;
                         case COLOR -> 86;
@@ -239,9 +274,15 @@ final class SettingsRows {
                     setting.kind() == Setting.Kind.NUMBER && !setting.unit().isEmpty()
                             ? font.width(setting.unit()) + 4
                             : 0;
+            rangeGap = rangeEnd == null ? 0 : font.width("–") + 4;
+            endControl =
+                    rangeEnd == null
+                            ? null
+                            : numberField(rangeEnd, controlWidth, accepted -> endValid = accepted);
             int controlsWidth =
                     controlWidth
                             + unitWidth
+                            + (endControl == null ? 0 : rangeGap + controlWidth + 4)
                             + extra.stream().mapToInt(widget -> widget.getWidth() + 4).sum();
             stacked = setting.kind() != Setting.Kind.TEXT && rowWidth - controlsWidth - 22 < 90;
             int textWidth =
@@ -285,6 +326,8 @@ final class SettingsRows {
                                 controlWidth);
             } else if (setting.kind() == Setting.Kind.COLOR) {
                 control = colorControl(setting, controlWidth, true);
+            } else if (setting.kind() == Setting.Kind.NUMBER) {
+                control = numberField(setting, controlWidth, accepted -> valid = accepted);
             } else {
                 EditBox edit =
                         new PocketEditBox(
@@ -294,32 +337,40 @@ final class SettingsRows {
                                 controlWidth,
                                 PocketStyle.CONTROL_HEIGHT,
                                 Component.literal(setting.label()));
-                edit.setMaxLength(
-                        setting.kind() == Setting.Kind.TEXT ? Setting.MAX_TEXT_LENGTH : 24);
-                if (setting.kind() == Setting.Kind.TEXT && !summary.isBlank())
-                    edit.setHint(UiText.component(summary));
-                edit.setValue(
-                        setting.kind() == Setting.Kind.NUMBER
-                                ? screen.numberDraft(setting)
-                                : setting.displayValue());
-                valid = setting.kind() != Setting.Kind.NUMBER || !screen.hasNumberDraft(setting);
-                edit.setTextColor(valid ? TEXT : PocketStyle.RED);
+                edit.setMaxLength(Setting.MAX_TEXT_LENGTH);
+                if (!summary.isBlank()) edit.setHint(UiText.component(summary));
+                edit.setValue(setting.displayValue());
                 edit.setResponder(
                         value -> {
                             valid = setting.edit(value);
-                            if (setting.kind() == Setting.Kind.NUMBER)
-                                screen.numberDraft(setting, value, valid);
                             edit.setTextColor(valid ? TEXT : PocketStyle.RED);
                         });
                 control = edit;
             }
             controls = new ArrayList<>();
             controls.add(control);
+            if (endControl != null) controls.add(endControl);
             controls.addAll(extra);
         }
 
         private String number(double value) {
-            return value == Math.rint(value) ? Long.toString((long) value) : Double.toString(value);
+            return value == Math.rint(value)
+                    ? Long.toString((long) value)
+                    : java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
+        }
+
+        /** The values a number setting accepts, with its unit. */
+        private String allowed(Setting<?> number) {
+            return UiText.format(
+                            number.integral() ? "whole numbers from %s to %s" : "%s to %s",
+                            number(number.min()),
+                            number(number.max()))
+                    + (number.unit().isEmpty() ? "" : " " + number.unit());
+        }
+
+        /** The field the unit follows: the high end of a range, else the main control. */
+        private AbstractWidget unitOwner() {
+            return endControl == null ? control : endControl;
         }
 
         private boolean controlBelow() {
@@ -377,7 +428,8 @@ final class SettingsRows {
             int groupWidth =
                     controls.stream().mapToInt(AbstractWidget::getWidth).sum()
                             + (controls.size() - 1) * 4
-                            + unitWidth;
+                            + unitWidth
+                            + (endControl == null ? 0 : rangeGap);
             int x =
                     setting.kind() == Setting.Kind.TEXT
                             ? getContentX() + 6 + indent
@@ -389,7 +441,8 @@ final class SettingsRows {
             for (AbstractWidget widget : controls) {
                 widget.setX(x);
                 widget.setY(y);
-                x += widget.getWidth() + 4 + (widget == control ? unitWidth : 0);
+                x += widget.getWidth() + 4 + (widget == unitOwner() ? unitWidth : 0);
+                if (widget == control && endControl != null) x += rangeGap;
             }
         }
 
@@ -416,7 +469,7 @@ final class SettingsRows {
             boolean toggle = setting.kind() == Setting.Kind.BOOLEAN;
             boolean on = toggle && (Boolean) setting.get();
             int labelColor =
-                    !valid
+                    !valid || !endValid
                             ? PocketStyle.RED
                             : !applies
                                     ? PocketStyle.FAINT
@@ -444,12 +497,14 @@ final class SettingsRows {
                     getY() + getHeight(),
                     PocketStyle.LINE);
             position();
+            if (endControl != null)
+                graphics.text(font, "–", control.getRight() + 4, control.getY() + 5, MUTED, false);
             if (unitWidth > 0)
                 graphics.text(
                         font,
                         setting.unit(),
-                        control.getRight() + 4,
-                        control.getY() + 5,
+                        unitOwner().getRight() + 4,
+                        unitOwner().getY() + 5,
                         MUTED,
                         false);
             // The tooltip adds what the row does not already show: never the label again.
@@ -461,22 +516,31 @@ final class SettingsRows {
             String explanation = setting.description();
             if (!explanation.isBlank() && !explanation.equals(setting.summary()))
                 details.add(explanation);
-            if (setting.kind() == Setting.Kind.NUMBER)
+            Setting<Double> rangeEnd = setting.rangeEnd();
+            if (rangeEnd != null)
                 details.add(
                         UiText.format(
-                                        setting.integral()
-                                                ? "Allowed: whole numbers from %s to %s"
-                                                : "Allowed: %s to %s",
-                                        number(setting.min()),
-                                        number(setting.max()))
-                                + (setting.unit().isEmpty() ? "" : " " + setting.unit()));
-            if (!valid) details.add(UiText.format("Using %s.", setting.displayValue()));
+                                "Allowed: %s on the left, %s on the right",
+                                allowed(setting), allowed(rangeEnd)));
+            else if (setting.kind() == Setting.Kind.NUMBER)
+                details.add(UiText.format("Allowed: %s", allowed(setting)));
+            if (!valid || !endValid)
+                details.add(
+                        UiText.format(
+                                "Using %s.",
+                                rangeEnd == null
+                                        ? setting.displayValue()
+                                        : setting.displayValue()
+                                                + " – "
+                                                + rangeEnd.displayValue()));
             if (!prerequisite.isEmpty())
                 details.add(UiText.format("Turn on %s for this to apply.", prerequisite));
             String tooltip = String.join("\n", details);
             if (!tooltip.equals(tooltipState)) {
-                control.setTooltip(
-                        tooltip.isEmpty() ? null : Tooltip.create(UiText.component(tooltip)));
+                for (AbstractWidget field :
+                        endControl == null ? List.of(control) : List.of(control, endControl))
+                    field.setTooltip(
+                            tooltip.isEmpty() ? null : Tooltip.create(UiText.component(tooltip)));
                 tooltipState = tooltip;
             }
             controls.forEach(widget -> widget.extractRenderState(graphics, mouseX, mouseY, delta));

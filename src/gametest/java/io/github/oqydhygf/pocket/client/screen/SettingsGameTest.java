@@ -387,6 +387,10 @@ public final class SettingsGameTest implements FabricClientGameTest {
         context.takeScreenshot("pocket-settings-expanded-search");
         context.runOnClient(client -> search(client.gui.screen()).setValue("Sculk sensor ranges"));
         context.takeScreenshot("pocket-settings-sensor-ranges");
+        clickButton(context, "Map");
+        context.runOnClient(client -> search(client.gui.screen()).setValue("2D map zoom"));
+        context.takeScreenshot("pocket-settings-map-zoom");
+        clickButton(context, "Ranges");
         context.runOnClient(
                 client -> search(client.gui.screen()).setValue("Pressure plate search ranges"));
         clickButton(context, "Off");

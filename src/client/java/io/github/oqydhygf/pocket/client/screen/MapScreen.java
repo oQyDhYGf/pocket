@@ -77,8 +77,7 @@ import org.lwjgl.glfw.GLFW;
  * per-dimension switching, and GPU-resident 3D voxel orbit view.
  */
 public final class MapScreen extends Screen {
-    private static final double MIN_LOG_ZOOM = -5.0; // 1/32 px per block (LOD 5)
-    // The closest zoom is a setting (16 px per block and up).
+    // The zoom range is a setting: from 1/32 px per block (LOD 5) up to 128.
     private static final double MAX_WORLD_COORD = 30_000_000.0;
     private static final double MIN_ORBIT_PITCH = Math.toRadians(-85.0);
     private static final double MAX_ORBIT_PITCH = Math.toRadians(88.0);
@@ -462,7 +461,7 @@ public final class MapScreen extends Screen {
     public void setViewImmediate(double cx, double cz, double logZoom) {
         viewCenterX = targetCenterX = clampCoord(cx);
         viewCenterZ = targetCenterZ = clampCoord(cz);
-        viewLogZoom = targetLogZoom = Math.clamp(logZoom, MIN_LOG_ZOOM, maxLogZoom());
+        viewLogZoom = targetLogZoom = Math.clamp(logZoom, minLogZoom(), maxLogZoom());
         hasZoomAnchor = false;
         lastViewMoveNanos = System.nanoTime();
     }
@@ -798,18 +797,18 @@ public final class MapScreen extends Screen {
         if (state != null) {
             viewCenterX = targetCenterX = clampCoord(state.centerX);
             viewCenterZ = targetCenterZ = clampCoord(state.centerZ);
-            viewLogZoom = targetLogZoom = Math.min(state.logZoom, maxLogZoom());
+            viewLogZoom = targetLogZoom = Math.clamp(state.logZoom, minLogZoom(), maxLogZoom());
         } else if (minecraft != null
                 && minecraft.player != null
                 && minecraft.level != null
                 && nextDimension.equals(minecraft.level.dimension().identifier().toString())) {
             viewCenterX = targetCenterX = clampCoord(minecraft.player.getX());
             viewCenterZ = targetCenterZ = clampCoord(minecraft.player.getZ());
-            viewLogZoom = targetLogZoom = 0.0;
+            viewLogZoom = targetLogZoom = Math.clamp(0.0, minLogZoom(), maxLogZoom());
         } else {
             viewCenterX = targetCenterX = 0.0;
             viewCenterZ = targetCenterZ = 0.0;
-            viewLogZoom = targetLogZoom = 0.0;
+            viewLogZoom = targetLogZoom = Math.clamp(0.0, minLogZoom(), maxLogZoom());
         }
         updateFocusYForCenter(true);
         applyRoofCutSetting();
@@ -997,6 +996,12 @@ public final class MapScreen extends Screen {
         return visibleBlocks / (2.0 * halfFovTan());
     }
 
+    /** The farthest the 2D map zooms out (log2 of pixels per block), from the settings. */
+    private static double minLogZoom() {
+        return Math.log(Math.clamp(PocketClient.settings().mapMinZoom.get(), 1.0 / 32, 16.0))
+                / Math.log(2.0);
+    }
+
     /** The closest the 2D map zooms in (log2 of pixels per block), from the settings. */
     private static double maxLogZoom() {
         return Math.log(Math.max(16.0, PocketClient.settings().mapMaxZoom.get())) / Math.log(2.0);
@@ -1007,7 +1012,7 @@ public final class MapScreen extends Screen {
         double ppb = Math.max(1, height - mapTop()) / visibleBlocks;
         viewLogZoom =
                 targetLogZoom =
-                        Math.clamp(Math.log(ppb) / Math.log(2.0), MIN_LOG_ZOOM, maxLogZoom());
+                        Math.clamp(Math.log(ppb) / Math.log(2.0), minLogZoom(), maxLogZoom());
     }
 
     private int currentMax3DArea() {
@@ -1501,7 +1506,7 @@ public final class MapScreen extends Screen {
 
     /** Zooms the 2D map by {@code steps} powers of two, keeping the point under the cursor. */
     private void zoom2DAt(double mouseX, double mouseY, double steps) {
-        double nextZoom = Math.clamp(targetLogZoom + steps, MIN_LOG_ZOOM, maxLogZoom());
+        double nextZoom = Math.clamp(targetLogZoom + steps, minLogZoom(), maxLogZoom());
         if (nextZoom == targetLogZoom) return;
         anchorScreenX = mouseX;
         anchorScreenY = mouseY;
@@ -1719,7 +1724,7 @@ public final class MapScreen extends Screen {
             if (forward != 0 || right != 0) moveCenter(right * speed, -forward * speed, false);
             if (zoom != 0) {
                 targetLogZoom =
-                        Math.clamp(targetLogZoom + zoom * 2.4 * dt, MIN_LOG_ZOOM, maxLogZoom());
+                        Math.clamp(targetLogZoom + zoom * 2.4 * dt, minLogZoom(), maxLogZoom());
                 hasZoomAnchor = false;
             }
         }
@@ -1810,8 +1815,8 @@ public final class MapScreen extends Screen {
         lastFrameNanos = now;
         double alpha = 1.0 - Math.exp(-SMOOTH_RATE * dt);
         applyHeldKeys(dt);
-        // The closest zoom may have been lowered in the settings since.
-        targetLogZoom = Math.min(targetLogZoom, maxLogZoom());
+        // The zoom range may have been changed in the settings since.
+        targetLogZoom = Math.clamp(targetLogZoom, minLogZoom(), maxLogZoom());
         updateDarkness(dt);
 
         // A flicked map keeps moving and slows down.
