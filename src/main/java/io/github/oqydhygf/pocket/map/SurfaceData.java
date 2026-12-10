@@ -701,8 +701,8 @@ public final class SurfaceData {
                 return;
             }
             out.block = packBlock(lookup.stateId(lx, h, lz), lookup.biomeId(lx, h, lz));
-            int count = sampleLayers(lookup, minY, lx, h, lz, out.layers, 0);
-            out.column = packColumn(count, lightOver(lookup, lx, h, lz));
+            int sampled = sampleLayers(lookup, minY, lx, h, lz, out.layers, 0);
+            out.column = withLight(sampled, lightOver(lookup, lx, h, lz));
         } finally {
             lookup.release();
         }
@@ -951,9 +951,9 @@ public final class SurfaceData {
                     columnsOut[blockOff + idx] = 0;
                     continue;
                 }
-                int count = sampleLayers(lookup, minY, lx, y, lz, layers, total);
-                total += count;
-                columnsOut[blockOff + idx] = packColumn(count, lightOver(lookup, lx, y, lz));
+                int sampled = sampleLayers(lookup, minY, lx, y, lz, layers, total);
+                total += layerCount(sampled);
+                columnsOut[blockOff + idx] = withLight(sampled, lightOver(lookup, lx, y, lz));
             }
         }
         return total == 0 ? NO_LAYERS : Arrays.copyOf(layers, total);
@@ -975,7 +975,9 @@ public final class SurfaceData {
      * lower half) belongs to the layer, or surface, at its top. Nothing is recorded under a surface
      * that ends the column itself.
      *
-     * @return how many layers it wrote
+     * @return the column's word without its light: how many layers it wrote, marked {@link
+     *     #withUnknownBelow} when it kept {@value #MAX_LAYERS} with more still under them, so the
+     *     column is not taken for one open to the void
      */
     private static int sampleLayers(
             BlockColorAt lookup, int minY, int lx, int y, int lz, int[] out, int at) {
@@ -984,7 +986,7 @@ public final class SurfaceData {
         // The lowest block of the run of the layer (or surface) just above.
         int runBottom = y;
         int n = 0;
-        for (int fy = y - 1; fy >= minY && n < MAX_LAYERS; fy--) {
+        for (int fy = y - 1; fy >= minY; fy--) {
             if (lookup.isSectionEmpty(fy >> 4)) {
                 // Skip to the top of the section below.
                 fy &= ~15;
@@ -996,12 +998,13 @@ public final class SurfaceData {
                 runBottom = fy;
                 continue;
             }
+            if (n == MAX_LAYERS) return withUnknownBelow(packColumn(n, 0));
             out[at + n++] = packLayer(y - fy, state);
             above = state;
             runBottom = fy;
             if (endsColumn(state)) break;
         }
-        return n;
+        return packColumn(n, 0);
     }
 
     private static SimpleBitStorage bitStorage(int bits, long[] raw) {

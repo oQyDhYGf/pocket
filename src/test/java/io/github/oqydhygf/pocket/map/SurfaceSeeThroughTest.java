@@ -40,7 +40,7 @@ final class SurfaceSeeThroughTest {
      * One sampled column at (0, 0) of a chunk built from {@code blocks} (y to state): its color,
      * height, surface block and layers (top first).
      */
-    private record Column(int color, short height, int block, int[] layers) {
+    private record Column(int color, short height, int block, int word, int[] layers) {
         int layer(int k) {
             return SurfaceData.layerState(layers[k]);
         }
@@ -100,6 +100,7 @@ final class SurfaceSeeThroughTest {
                 (colors[0] & 0xFF) >> 2,
                 heights[0],
                 SurfaceData.blockState(blockWords[0]),
+                columns[0],
                 Arrays.copyOf(layers, count));
     }
 
@@ -279,6 +280,30 @@ final class SurfaceSeeThroughTest {
         }
         Column c = sample(tower);
         assertEquals(SurfaceData.MAX_LAYERS, c.layers().length);
+        // The floors and stone under the last one kept are not known, but they are there: the
+        // column must not look open to the void.
+        assertTrue(SurfaceData.isUnknownBelow(c.word()), "More lies under the layers kept");
+
+        // Floors over nothing at all: open to the void, however many there are. (Stained glass,
+        // since plain glass with nothing under it has no map color to be recorded by.)
+        Map<Integer, BlockState> floating = new HashMap<>();
+        for (int k = 0; k <= SurfaceData.MAX_LAYERS; k++) {
+            floating.put(10 + 2 * k, Blocks.STAINED_GLASS.pick(DyeColor.RED).defaultBlockState());
+        }
+        c = sample(floating);
+        assertEquals(SurfaceData.MAX_LAYERS, c.layers().length);
+        assertFalse(SurfaceData.isUnknownBelow(c.word()), "Only the void lies under them");
+
+        // As many layers as are kept, the last on the stone: everything is known.
+        Map<Integer, BlockState> exact = column(0, Blocks.STONE);
+        for (int k = 1; k < SurfaceData.MAX_LAYERS; k++) {
+            exact.put(10 + 2 * k, Blocks.GLASS.defaultBlockState());
+        }
+        exact.put(10 + 2 * SurfaceData.MAX_LAYERS, Blocks.GLASS.defaultBlockState());
+        c = sample(exact);
+        assertEquals(SurfaceData.MAX_LAYERS, c.layers().length);
+        assertEquals(id(Blocks.STONE), c.layer(SurfaceData.MAX_LAYERS - 1));
+        assertFalse(SurfaceData.isUnknownBelow(c.word()));
     }
 
     @Test

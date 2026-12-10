@@ -155,6 +155,45 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         + ")");
     }
 
+    /**
+     * A tower of more glass floors than a column keeps, over stone: what lies under the floors kept
+     * is not recorded, but it is there, so the column lies on its classic color (the stone), not on
+     * the dark of the void.
+     */
+    private static void checkTallGlassTower() {
+        int glass = Block.getId(Blocks.GLASS.defaultBlockState());
+        byte[] packed = new byte[SurfaceData.COLUMNS];
+        Arrays.fill(packed, SurfaceData.packColor(MapColor.STONE.id, (short) 64, (short) 64));
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(glass, -1));
+        int[] layers = new int[SurfaceData.COLUMNS * SurfaceData.MAX_LAYERS];
+        for (int i = 0; i < layers.length; i++) {
+            layers[i] = SurfaceData.packLayer(2 * (i % SurfaceData.MAX_LAYERS + 1), glass);
+        }
+        int[] shade = new int[SurfaceData.COLUMNS];
+        Arrays.fill(shade, SurfaceData.FLAT_SHADE);
+        int[] columns = new int[SurfaceData.COLUMNS];
+        Arrays.fill(
+                columns,
+                SurfaceData.withUnknownBelow(SurfaceData.packColumn(SurfaceData.MAX_LAYERS, 0)));
+        TexturedColorizer colorizer = PocketClient.map().texturedColorizer();
+        TexturedColorizer.Columns tower = new TexturedColorizer.Columns();
+        colorizer.resolve(packed, blocks, columns, layers, 0, shade, shade, 0, 0, tower);
+        int stone =
+                TexturedColorizer.multiply(SurfaceData.baseArgb(packed[0]), tower.floorShade[0]);
+        check(
+                tower.open[0] && tower.under[0] == stone,
+                "Glass floors over stone must lie on the stone's color, not "
+                        + Integer.toHexString(tower.under[0]));
+        // The same floors over nothing at all do lie on the void.
+        Arrays.fill(columns, SurfaceData.packColumn(SurfaceData.MAX_LAYERS, 0));
+        TexturedColorizer.Columns floating = new TexturedColorizer.Columns();
+        colorizer.resolve(packed, blocks, columns, layers, 0, shade, shade, 0, 0, floating);
+        check(
+                floating.open[0] && floating.under[0] == TexturedColorizer.VOID,
+                "Glass floors over nothing must lie on the void");
+    }
+
     /** The colour the 2D map draws at a block column of a loaded tile, with relief shading. */
     private static int drawnColor(MapTile tile, int x, int z) {
         int localIdx = MapTile.localIndex(x >> 4, z >> 4);
@@ -2381,6 +2420,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             ((pad >>> 8) & 0xFF) > 45,
                             "A lily pad must be drawn green, not " + Integer.toHexString(pad));
                     checkOlderFrozenRiver();
+                    checkTallGlassTower();
                     ((MapScreen) client.gui.screen()).setViewImmediate(72, -22, 2.5);
                 });
         context.waitTicks(6);
