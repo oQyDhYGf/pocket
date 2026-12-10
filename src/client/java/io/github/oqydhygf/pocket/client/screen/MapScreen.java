@@ -2435,9 +2435,13 @@ public final class MapScreen extends Screen {
         // Lines only where a chunk is big enough on screen to show them.
         int edge = ppb * 16.0 >= 4.0 ? fadeColor(SELECTION_EDGE, mapAlpha) : 0;
         MapChunkSelection.Extent extent = selection.extent(dimension);
+        // On whole screen pixels, as the map under it is drawn: whole GUI pixels (several screen
+        // pixels each) made it step against the map while zooming.
+        int line = beginScreenPixels(graphics);
         if (extent.filled()) {
             // An area, however many chunks: drawn whole, as its chunks would be together.
-            drawSelectedArea(graphics, extent, wash, edge);
+            drawSelectedArea(graphics, extent, wash, edge, line);
+            graphics.pose().popMatrix();
             return;
         }
         int minCx =
@@ -2456,7 +2460,7 @@ public final class MapScreen extends Screen {
             for (int cz = minCz; cz <= maxCz; cz++) {
                 for (int cx = minCx; cx <= maxCx; cx++) {
                     if (selection.contains(dimension, cx, cz)) {
-                        drawSelectedChunk(graphics, selection, cx, cz, wash, edge);
+                        drawSelectedChunk(graphics, selection, cx, cz, wash, edge, line);
                     }
                 }
             }
@@ -2467,9 +2471,10 @@ public final class MapScreen extends Screen {
                 int cx = ChunkPos.getX(chunk);
                 int cz = ChunkPos.getZ(chunk);
                 if (cx < minCx || cx > maxCx || cz < minCz || cz > maxCz) continue;
-                drawSelectedChunk(graphics, selection, cx, cz, wash, edge);
+                drawSelectedChunk(graphics, selection, cx, cz, wash, edge, line);
             }
         }
+        graphics.pose().popMatrix();
     }
 
     /**
@@ -2501,16 +2506,19 @@ public final class MapScreen extends Screen {
         outlineShown = true;
         outlinedChunkX = cx;
         outlinedChunkZ = cz;
-        int x0 = (int) Math.round(worldToScreenX(cx * 16.0));
-        int x1 = (int) Math.round(worldToScreenX(cx * 16.0 + 16.0));
-        int z0 = (int) Math.round(worldToScreenZ(cz * 16.0));
-        int z1 = (int) Math.round(worldToScreenZ(cz * 16.0 + 16.0));
+        // On whole screen pixels, like the selection (see renderChunkSelection).
+        int line = beginScreenPixels(graphics);
+        int x0 = screenPixelX(cx * 16.0);
+        int x1 = screenPixelX(cx * 16.0 + 16.0);
+        int z0 = screenPixelZ(cz * 16.0);
+        int z1 = screenPixelZ(cz * 16.0 + 16.0);
         int edge = fadeColor(HOVER_EDGE, mapAlpha);
         graphics.fill(x0, z0, x1, z1, fadeColor(HOVER_WASH, mapAlpha));
-        graphics.fill(x0, z0, x1, z0 + 1, edge);
-        graphics.fill(x0, z1 - 1, x1, z1, edge);
-        graphics.fill(x0, z0 + 1, x0 + 1, z1 - 1, edge);
-        graphics.fill(x1 - 1, z0 + 1, x1, z1 - 1, edge);
+        graphics.fill(x0, z0, x1, z0 + line, edge);
+        graphics.fill(x0, z1 - line, x1, z1, edge);
+        graphics.fill(x0, z0 + line, x0 + line, z1 - line, edge);
+        graphics.fill(x1 - line, z0 + line, x1, z1 - line, edge);
+        graphics.pose().popMatrix();
     }
 
     /**
@@ -2518,23 +2526,21 @@ public final class MapScreen extends Screen {
      * chunks drawn one by one (see drawSelectedChunk), the last at least a pixel past its start.
      */
     private void drawSelectedArea(
-            GuiGraphicsExtractor graphics, MapChunkSelection.Extent extent, int wash, int edge) {
-        int x0 = (int) Math.round(worldToScreenX(extent.minX()));
-        int x1 =
-                Math.max(
-                        (int) Math.round(worldToScreenX(extent.maxX() - 15)) + 1,
-                        (int) Math.round(worldToScreenX(extent.maxX() + 1)));
-        int z0 = (int) Math.round(worldToScreenZ(extent.minZ()));
-        int z1 =
-                Math.max(
-                        (int) Math.round(worldToScreenZ(extent.maxZ() - 15)) + 1,
-                        (int) Math.round(worldToScreenZ(extent.maxZ() + 1)));
+            GuiGraphicsExtractor graphics,
+            MapChunkSelection.Extent extent,
+            int wash,
+            int edge,
+            int line) {
+        int x0 = screenPixelX(extent.minX());
+        int x1 = Math.max(screenPixelX(extent.maxX() - 15) + 1, screenPixelX(extent.maxX() + 1));
+        int z0 = screenPixelZ(extent.minZ());
+        int z1 = Math.max(screenPixelZ(extent.maxZ() - 15) + 1, screenPixelZ(extent.maxZ() + 1));
         graphics.fill(x0, z0, x1, z1, wash);
         if (edge == 0) return;
-        graphics.fill(x0, z0, x1, z0 + 1, edge);
-        graphics.fill(x0, z1 - 1, x1, z1, edge);
-        graphics.fill(x0, z0, x0 + 1, z1, edge);
-        graphics.fill(x1 - 1, z0, x1, z1, edge);
+        graphics.fill(x0, z0, x1, z0 + line, edge);
+        graphics.fill(x0, z1 - line, x1, z1, edge);
+        graphics.fill(x0, z0, x0 + line, z1, edge);
+        graphics.fill(x1 - line, z0, x1, z1, edge);
     }
 
     private void drawSelectedChunk(
@@ -2543,21 +2549,49 @@ public final class MapScreen extends Screen {
             int cx,
             int cz,
             int wash,
-            int edge) {
+            int edge,
+            int line) {
         // Rounded from block coordinates, so neighboring chunks meet with no gap or overlap; at
         // least a pixel each, as far out a chunk spans less (or it would show as stripes).
-        int x0 = (int) Math.round(worldToScreenX(cx * 16.0));
-        int x1 = Math.max(x0 + 1, (int) Math.round(worldToScreenX(cx * 16.0 + 16.0)));
-        int z0 = (int) Math.round(worldToScreenZ(cz * 16.0));
-        int z1 = Math.max(z0 + 1, (int) Math.round(worldToScreenZ(cz * 16.0 + 16.0)));
+        int x0 = screenPixelX(cx * 16.0);
+        int x1 = Math.max(x0 + 1, screenPixelX(cx * 16.0 + 16.0));
+        int z0 = screenPixelZ(cz * 16.0);
+        int z1 = Math.max(z0 + 1, screenPixelZ(cz * 16.0 + 16.0));
         // Far out several chunks share a pixel: washed once, like the rest of the selection.
         if (x1 - x0 == 1 && z1 - z0 == 1 && !selectionPixels.add(ChunkPos.pack(x0, z0))) return;
         graphics.fill(x0, z0, x1, z1, wash);
         if (edge == 0) return;
-        if (!selection.contains(dimension, cx, cz - 1)) graphics.fill(x0, z0, x1, z0 + 1, edge);
-        if (!selection.contains(dimension, cx, cz + 1)) graphics.fill(x0, z1 - 1, x1, z1, edge);
-        if (!selection.contains(dimension, cx - 1, cz)) graphics.fill(x0, z0, x0 + 1, z1, edge);
-        if (!selection.contains(dimension, cx + 1, cz)) graphics.fill(x1 - 1, z0, x1, z1, edge);
+        if (!selection.contains(dimension, cx, cz - 1)) graphics.fill(x0, z0, x1, z0 + line, edge);
+        if (!selection.contains(dimension, cx, cz + 1)) graphics.fill(x0, z1 - line, x1, z1, edge);
+        if (!selection.contains(dimension, cx - 1, cz)) graphics.fill(x0, z0, x0 + line, z1, edge);
+        if (!selection.contains(dimension, cx + 1, cz)) graphics.fill(x1 - line, z0, x1, z1, edge);
+    }
+
+    /**
+     * Pushes a pose in which GUI rectangles land on whole screen pixels rather than whole GUI
+     * pixels, for {@link #screenPixelX} and {@link #screenPixelZ}; the caller pops it. Returns a
+     * line one GUI pixel wide, in screen pixels.
+     */
+    private int beginScreenPixels(GuiGraphicsExtractor graphics) {
+        float g = (float) guiScale();
+        graphics.pose().pushMatrix();
+        graphics.pose().scale(1.0F / g, 1.0F / g);
+        return Math.max(1, Math.round(g));
+    }
+
+    /** The screen pixel column nearest a world x (see beginScreenPixels). */
+    private int screenPixelX(double wx) {
+        return (int) Math.round(worldToScreenX(wx) * guiScale());
+    }
+
+    /** The screen pixel row nearest a world z (see beginScreenPixels). */
+    private int screenPixelZ(double wz) {
+        return (int) Math.round(worldToScreenZ(wz) * guiScale());
+    }
+
+    /** Screen pixels per GUI pixel. */
+    private double guiScale() {
+        return minecraft == null ? 1.0 : minecraft.getWindow().getGuiScale();
     }
 
     private double worldToScreenX(double wx) {
@@ -3138,7 +3172,7 @@ public final class MapScreen extends Screen {
 
     /** A GUI coordinate on the nearest whole screen pixel, where markers are drawn sharpest. */
     private double onScreenPixel(double coordinate) {
-        double g = minecraft == null ? 1.0 : minecraft.getWindow().getGuiScale();
+        double g = guiScale();
         return Math.round(coordinate * g) / g;
     }
 
