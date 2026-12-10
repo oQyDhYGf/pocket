@@ -256,6 +256,8 @@ public final class MapScreen extends Screen {
     private int selectChunkX;
     private int selectChunkZ;
     private boolean selectStarted;
+    // Whether this drag has said that its area stopped growing at the most an area spans.
+    private boolean selectCapShown;
     // Where the cursor last dragged to: the area follows it once a frame, not on every event.
     private double selectCursorX;
     private double selectCursorY;
@@ -1226,6 +1228,7 @@ public final class MapScreen extends Screen {
                 Math.floorDiv(
                         (int) Math.floor(screenToWorldZ(pressY, viewLogZoom, viewCenterZ)), 16);
         selectStarted = false;
+        selectCapShown = false;
         // In 3D, left-drag orbits and right-drag pans; Ctrl or Alt with left-drag (or the middle
         // button) also pans, for trackpads. On the flat map, right-drag selects chunks.
         boolean panHeld = event.hasControlDown() || event.hasAltDown();
@@ -1335,12 +1338,22 @@ public final class MapScreen extends Screen {
         if (map == null || dimension == null || tilt3D > 0.02) return;
         int cx = Math.floorDiv((int) Math.floor(screenToWorldX(x, viewLogZoom, viewCenterX)), 16);
         int cz = Math.floorDiv((int) Math.floor(screenToWorldZ(y, viewLogZoom, viewCenterZ)), 16);
-        // Rebuilt only when the cursor reaches another chunk: a wide area is many chunks.
-        if (selectStarted && cx == selectChunkX && cz == selectChunkZ) return;
+        // The far corner, pulled in where the cursor is further than an area can span.
+        int toX = MapChunkSelection.areaCorner(pressChunkX, cx);
+        int toZ = MapChunkSelection.areaCorner(pressChunkZ, cz);
+        if ((toX != cx || toZ != cz) && !selectCapShown) {
+            selectCapShown = true;
+            showNotice(
+                    UiText.component(
+                            "Areas span at most %s chunks a side",
+                            MapChunkSelection.MAX_AREA_SIDE));
+        }
+        // Rebuilt only when the corner reaches another chunk: a wide area is many chunks.
+        if (selectStarted && toX == selectChunkX && toZ == selectChunkZ) return;
         selectStarted = true;
-        selectChunkX = cx;
-        selectChunkZ = cz;
-        map.selection().selectArea(dimension, pressChunkX, pressChunkZ, cx, cz);
+        selectChunkX = toX;
+        selectChunkZ = toZ;
+        map.selection().selectArea(dimension, pressChunkX, pressChunkZ, toX, toZ);
     }
 
     /**
@@ -2436,22 +2449,32 @@ public final class MapScreen extends Screen {
     /**
      * A faint outline of the chunk under the cursor on the flat map, where a right drag would start
      * (or end) a selection: only once chunks are big enough on screen to point at, and not while
-     * the map is moved or a menu, a waypoint or a button is under the cursor.
+     * the map is moved or a menu, a waypoint or a button is under the cursor. While a right drag
+     * selects, it marks the area's far corner instead, which stops where an area can span no
+     * further.
      */
     private void renderChunkHover(
             GuiGraphicsExtractor graphics, int top, int mouseX, int mouseY, Waypoint hovered) {
-        if (mouseY < top || contextMenu != null || hovered != null || tilt3D > 0.02) return;
+        if (contextMenu != null || tilt3D > 0.02) return;
         if ((drag == Drag.PAN || drag == Drag.ROTATE) && pressDragged) return;
         if (Math.pow(2.0, viewLogZoom) * 16.0 < 6.0) return;
-        for (GuiEventListener child : children()) {
-            if (child.isMouseOver(mouseX, mouseY)) return;
+        int cx;
+        int cz;
+        if (drag == Drag.SELECT && pressDragged && selectStarted) {
+            cx = selectChunkX;
+            cz = selectChunkZ;
+        } else {
+            if (mouseY < top || hovered != null) return;
+            for (GuiEventListener child : children()) {
+                if (child.isMouseOver(mouseX, mouseY)) return;
+            }
+            cx =
+                    Math.floorDiv(
+                            (int) Math.floor(screenToWorldX(mouseX, viewLogZoom, viewCenterX)), 16);
+            cz =
+                    Math.floorDiv(
+                            (int) Math.floor(screenToWorldZ(mouseY, viewLogZoom, viewCenterZ)), 16);
         }
-        int cx =
-                Math.floorDiv(
-                        (int) Math.floor(screenToWorldX(mouseX, viewLogZoom, viewCenterX)), 16);
-        int cz =
-                Math.floorDiv(
-                        (int) Math.floor(screenToWorldZ(mouseY, viewLogZoom, viewCenterZ)), 16);
         int x0 = (int) Math.round(worldToScreenX(cx * 16.0));
         int x1 = (int) Math.round(worldToScreenX(cx * 16.0 + 16.0));
         int z0 = (int) Math.round(worldToScreenZ(cz * 16.0));

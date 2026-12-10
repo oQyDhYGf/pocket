@@ -78,8 +78,8 @@ public final class MapChunkSelection {
      * chunks: a corner further than that from the first is pulled in.
      */
     public void selectArea(String dimension, int fromX, int fromZ, int toX, int toZ) {
-        toX = Math.clamp(toX, fromX - (MAX_AREA_SIDE - 1), fromX + (MAX_AREA_SIDE - 1));
-        toZ = Math.clamp(toZ, fromZ - (MAX_AREA_SIDE - 1), fromZ + (MAX_AREA_SIDE - 1));
+        toX = areaCorner(fromX, toX);
+        toZ = areaCorner(fromZ, toZ);
         int minX = Math.min(fromX, toX);
         int maxX = Math.max(fromX, toX);
         int minZ = Math.min(fromZ, toZ);
@@ -94,6 +94,14 @@ public final class MapChunkSelection {
                 dimension,
                 new Extent(
                         chunks.size(), minX << 4, minZ << 4, (maxX << 4) + 15, (maxZ << 4) + 15));
+    }
+
+    /**
+     * Where along one side an area from chunk {@code from} towards chunk {@code to} ends: {@code
+     * to}, or the furthest chunk an area can span to on that side.
+     */
+    public static int areaCorner(int from, int to) {
+        return Math.clamp(to, from - (MAX_AREA_SIDE - 1), from + (MAX_AREA_SIDE - 1));
     }
 
     /** How many chunks of a dimension are selected. */

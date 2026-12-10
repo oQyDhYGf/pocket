@@ -111,6 +111,7 @@
   "pocket.text.arbitrary.e18da5d2": "Arbitrary",
   "pocket.text.area.1f44ad": "Area",
   "pocket.text.area_outlines.d6ed8e84": "Area outlines",
+  "pocket.text.areas_span_at_most_s_chunks_a_side.c17ab96a": "Areas span at most %s chunks a side",
   "pocket.text.armor.3c9711f": "Armor",
   "pocket.text.armor_trim_design_needs_a_material_too.a53c88c4": "Armor trim design. Needs a material too.",
   "pocket.text.arrow_detection_boxes_for_wooden_buttons_shape_follows_mount.bf9d25f6": "Arrow detection boxes for wooden buttons. Shape follows mounting face, orientation, and pressed state.",
