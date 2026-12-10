@@ -302,11 +302,19 @@ public final class MapServerConfig implements Cloneable {
      * broken it is re-read on every poll (a fix may land within the same mtime tick), but each
      * distinct failure is reported only once.
      */
+    /**
+     * A change made in game ({@link Watcher#edit}): the settings to apply now (or {@code null} for
+     * none) and why the change was not saved (or {@code null} once it is).
+     */
+    record Edited(@Nullable MapServerConfig config, @Nullable String problem) {}
+
     static final class Watcher {
         private final Path path;
         private final Consumer<String> warning;
         private FileTime appliedMtime;
         private String lastFailure;
+        // What the file held when it was last read or written.
+        private @Nullable MapServerConfig latest;
 
         Watcher(Path path, Consumer<String> warning) {
             this.path = path;
@@ -321,20 +329,42 @@ public final class MapServerConfig implements Cloneable {
         }
 
         /**
-         * Saves settings changed in game, so a later poll does not read them back as an edit. While
-         * the file cannot be read, nothing is saved, so the edits in it are not lost.
-         *
-         * @return why nothing was saved, or null once it is
+         * Changes settings in game and saves them, so a later poll does not read them back as an
+         * edit. The change is made to what the file holds: edits made to it by hand since it was
+         * last read are read first and kept. While the file cannot be read, nothing is saved, so
+         * the edits in it are not lost.
          */
-        synchronized @Nullable String save(MapServerConfig cfg) {
-            if (lastFailure != null) return lastFailure;
+        synchronized Edited edit(Consumer<MapServerConfig> change) {
+            if (lastFailure != null) return new Edited(null, lastFailure);
+            MapServerConfig base = latest;
+            boolean reloaded = false;
+            FileTime mtime = mtime(path);
+            if (base == null || (mtime != null && !mtime.equals(appliedMtime))) {
+                base = read(mtime, "keeping the current settings");
+                if (base == null) return new Edited(null, lastFailure);
+                reloaded = true;
+            }
+            MapServerConfig next = base.copy();
+            change.accept(next);
             try {
-                cfg.write(path);
+                next.write(path);
             } catch (IOException exception) {
-                return "Could not save server map config " + path + ": " + exception.getMessage();
+                // What was read by hand still applies, as a poll would have applied it.
+                return new Edited(
+                        reloaded ? base : null,
+                        "Could not save server map config " + path + ": " + exception.getMessage());
             }
             appliedMtime = mtime(path);
-            return null;
+            latest = next;
+            return new Edited(next, null);
+        }
+
+        /**
+         * Whether settings read by {@link #poll} are still what the file holds: a change made in
+         * game since then was made over them, so they are not applied over it.
+         */
+        synchronized boolean isLatest(MapServerConfig cfg) {
+            return cfg == latest;
         }
 
         /** Returns the new config when the file changed and reads cleanly, else {@code null}. */
@@ -359,6 +389,7 @@ public final class MapServerConfig implements Cloneable {
             lastFailure = null;
             // A missing file was just written with the defaults.
             appliedMtime = mtime != null ? mtime : mtime(path);
+            latest = cfg;
             return cfg;
         }
 

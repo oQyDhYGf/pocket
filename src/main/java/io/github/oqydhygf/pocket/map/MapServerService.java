@@ -531,19 +531,17 @@ public final class MapServerService {
     }
 
     /**
-     * Changes the config in game ({@link MapServerCommand}): saves it to the file, then applies it.
+     * Changes the config in game ({@link MapServerCommand}): saves the change to the file, over any
+     * edits made to it by hand since it was last read, then applies it.
      *
      * @return why it was not changed, or null once it is
      */
     static @Nullable String changeConfig(MinecraftServer server, Consumer<MapServerConfig> edit) {
         MapServerConfig.Watcher watcher = configWatcher;
         if (watcher == null) return "the world map service is not running";
-        MapServerConfig next = config.copy();
-        edit.accept(next);
-        String problem = watcher.save(next);
-        if (problem != null) return problem;
-        applyConfig(server, next);
-        return null;
+        MapServerConfig.Edited edited = watcher.edit(edit);
+        if (edited.config() != null) applyConfig(server, edited.config());
+        return edited.problem();
     }
 
     /** Applies an updated config at runtime and notifies connected players (also used by tests). */
@@ -1178,7 +1176,9 @@ public final class MapServerService {
                             if (reloaded != null) {
                                 server.execute(
                                         () -> {
-                                            if (activeServer == server) {
+                                            // Not over a change made in game since.
+                                            if (activeServer == server
+                                                    && watcher.isLatest(reloaded)) {
                                                 applyConfig(server, reloaded);
                                             }
                                         });

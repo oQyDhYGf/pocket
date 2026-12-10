@@ -8,6 +8,7 @@ import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -172,13 +173,65 @@ final class MapServerConfigTest {
         Path file = tempDir.resolve("pocket-server.json");
         MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, msg -> fail(msg));
         MapServerConfig cfg = watcher.loadInitial();
-        ((MapServerConfig.Amount) MapServerConfig.option("max3DAreaChunks")).set().accept(cfg, 64);
-        ((MapServerConfig.Toggle) MapServerConfig.option("allow3DView")).set().accept(cfg, false);
-        assertNull(watcher.save(cfg));
+        MapServerConfig.Edited edited =
+                watcher.edit(
+                        next -> {
+                            ((MapServerConfig.Amount) MapServerConfig.option("max3DAreaChunks"))
+                                    .set()
+                                    .accept(next, 64);
+                            ((MapServerConfig.Toggle) MapServerConfig.option("allow3DView"))
+                                    .set()
+                                    .accept(next, false);
+                        });
+        assertNull(edited.problem());
+        assertEquals(64, edited.config().max3DAreaChunks);
+        assertTrue(cfg.allow3DView, "the settings in use are not changed in place");
         assertNull(watcher.poll(), "its own save is no edit to apply again");
         MapServerConfig reloaded = MapServerConfig.load(file, msg -> fail(msg));
         assertEquals(64, reloaded.max3DAreaChunks);
         assertFalse(reloaded.allow3DView);
+    }
+
+    @Test
+    void settingsChangedInGameKeepEditsMadeByHandSinceTheLastRead() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, msg -> fail(msg));
+        watcher.loadInitial();
+        handEdit(file, cfg -> cfg.allowMapSync = false);
+        MapServerConfig.Edited edited = watcher.edit(next -> next.max3DAreaChunks = 64);
+        assertNull(edited.problem());
+        assertFalse(edited.config().allowMapSync, "the edit by hand applies too");
+        assertEquals(64, edited.config().max3DAreaChunks);
+        MapServerConfig saved = MapServerConfig.load(file, msg -> fail(msg));
+        assertFalse(saved.allowMapSync, "the edit by hand is kept in the file");
+        assertEquals(64, saved.max3DAreaChunks);
+        assertNull(watcher.poll());
+    }
+
+    @Test
+    void aReloadReadBeforeAChangeInGameIsNotAppliedOverIt() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, msg -> fail(msg));
+        watcher.loadInitial();
+        handEdit(file, cfg -> cfg.allowMapSync = false);
+        // Read off the server thread, and not applied yet when the change is made in game.
+        MapServerConfig polled = watcher.poll();
+        assertNotNull(polled);
+        assertTrue(watcher.isLatest(polled));
+        MapServerConfig.Edited edited = watcher.edit(next -> next.max3DAreaChunks = 64);
+        assertFalse(edited.config().allowMapSync, "made over the edit by hand");
+        assertEquals(64, edited.config().max3DAreaChunks);
+        assertFalse(watcher.isLatest(polled), "the older reload would undo the change");
+        assertTrue(watcher.isLatest(edited.config()));
+    }
+
+    /** Edits a config file as an admin would, a little later than it was last written. */
+    private static void handEdit(Path file, Consumer<MapServerConfig> edit) throws Exception {
+        FileTime before = Files.getLastModifiedTime(file);
+        MapServerConfig cfg = MapServerConfig.load(file, msg -> fail(msg));
+        edit.accept(cfg);
+        cfg.save(file, msg -> fail(msg));
+        Files.setLastModifiedTime(file, FileTime.fromMillis(before.toMillis() + 5_000));
     }
 
     @Test
@@ -188,9 +241,10 @@ final class MapServerConfigTest {
         Files.writeString(file, broken);
         List<String> warnings = new ArrayList<>();
         MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, warnings::add);
-        MapServerConfig cfg = watcher.loadInitial();
-        cfg.allowMapFill = true;
-        assertNotNull(watcher.save(cfg), "the edits in the broken file are kept");
+        watcher.loadInitial();
+        MapServerConfig.Edited edited = watcher.edit(cfg -> cfg.allowMapFill = true);
+        assertNotNull(edited.problem(), "the edits in the broken file are kept");
+        assertNull(edited.config());
         assertEquals(broken, Files.readString(file));
     }
 
