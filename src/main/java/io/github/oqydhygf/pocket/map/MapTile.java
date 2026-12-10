@@ -67,6 +67,8 @@ public final class MapTile {
     private final byte[] status = new byte[CHUNKS_PER_TILE];
     private final short[] slots = new short[CHUNKS_PER_TILE];
     private final long[] hashes = new long[CHUNKS_PER_TILE];
+    // Which chunks' hashes are worked out: a loaded tile hashes a chunk only when it is asked for.
+    private final long[] hashed = new long[CHUNKS_PER_TILE / 64];
     private final long[] stamps = new long[CHUNKS_PER_TILE];
     private byte[] colors = new byte[0];
     private short[] heights = new short[0];
@@ -103,8 +105,36 @@ public final class MapTile {
         return status[localIdx];
     }
 
+    /**
+     * The chunk's {@link SurfaceData#hashCanonical} fingerprint, 0 when it is not present. Worked
+     * out on first use: drawing a loaded tile never needs it, only comparing it with a server's.
+     */
     public long hash(int localIdx) {
+        if (status[localIdx] != SurfaceData.STATUS_PRESENT) return 0L;
+        if (!isHashed(localIdx)) {
+            int slot = slots[localIdx];
+            int off = slot * SurfaceData.COLUMNS;
+            setHash(
+                    localIdx,
+                    SurfaceData.hashCanonical(
+                            colors, off, heights, off, blocks, columns, off, layers[slot]));
+        }
         return hashes[localIdx];
+    }
+
+    /** Whether a chunk's hash is worked out already (see {@link #hash}). */
+    boolean isHashed(int localIdx) {
+        return (hashed[localIdx >>> 6] & (1L << (localIdx & 63))) != 0;
+    }
+
+    private void setHash(int localIdx, long hash) {
+        hashes[localIdx] = hash;
+        hashed[localIdx >>> 6] |= 1L << (localIdx & 63);
+    }
+
+    private void forgetHash(int localIdx) {
+        hashes[localIdx] = 0L;
+        hashed[localIdx >>> 6] &= ~(1L << (localIdx & 63));
     }
 
     public long stamp(int localIdx) {
@@ -284,7 +314,9 @@ public final class MapTile {
                         blockOff,
                         newLayers);
         byte oldStatus = status[localIdx];
-        if (oldStatus == SurfaceData.STATUS_PRESENT && hashes[localIdx] == newHash) {
+        // A chunk not hashed yet is compared by its contents alone.
+        if (oldStatus == SurfaceData.STATUS_PRESENT
+                && (!isHashed(localIdx) || hashes[localIdx] == newHash)) {
             int off = slots[localIdx] * SurfaceData.COLUMNS;
             if (Arrays.equals(
                             colors,
@@ -303,6 +335,7 @@ public final class MapTile {
                     && wordsEqual(blocks, off, srcBlocks, blockOff)
                     && wordsEqual(columns, off, srcColumns, blockOff)
                     && Arrays.equals(layers[slots[localIdx]], newLayers)) {
+                setHash(localIdx, newHash);
                 if (stamp != 0 && stamps[localIdx] != stamp) {
                     stamps[localIdx] = stamp;
                     if (markDirty) dirtyDisk = true;
@@ -320,7 +353,7 @@ public final class MapTile {
         setLayers(slot, newLayers);
         if (oldStatus != SurfaceData.STATUS_PRESENT) presentCount++;
         status[localIdx] = SurfaceData.STATUS_PRESENT;
-        hashes[localIdx] = newHash;
+        setHash(localIdx, newHash);
         stamps[localIdx] = stamp;
         markChunkVisuallyDirty(localIdx);
         if (markDirty) {
@@ -394,7 +427,7 @@ public final class MapTile {
         if (status[localIdx] != SurfaceData.STATUS_PRESENT) return false;
         presentCount--;
         status[localIdx] = SurfaceData.STATUS_ABSENT;
-        hashes[localIdx] = 0;
+        forgetHash(localIdx);
         stamps[localIdx] = 0;
         setLayers(slots[localIdx], SurfaceData.NO_LAYERS);
         markChunkVisuallyDirty(localIdx);
@@ -406,15 +439,12 @@ public final class MapTile {
     }
 
     /**
-     * Recomputes hash and marks dirty after an in-place column update on a loaded chunk. Clears any
-     * previous server stamp because the chunk has local live modifications.
+     * Marks a loaded chunk changed after in-place column updates: its hash is worked out again when
+     * next asked for. Clears any previous server stamp because the chunk has local live
+     * modifications.
      */
     public void commitInPlaceChange(int localIdx) {
-        int slot = slots[localIdx];
-        int off = slot * SurfaceData.COLUMNS;
-        hashes[localIdx] =
-                SurfaceData.hashCanonical(
-                        colors, off, heights, off, blocks, columns, off, layers[slot]);
+        forgetHash(localIdx);
         stamps[localIdx] = 0;
         markChunkVisuallyDirty(localIdx);
         dirtyDisk = true;
@@ -649,22 +679,11 @@ public final class MapTile {
             tile.slotCount = present;
             for (int i = 0; i < present; i++) {
                 int localIdx = snap.presentIndices[i] & 0xFFFF;
-                int off = i * SurfaceData.COLUMNS;
                 tile.slots[localIdx] = (short) i;
                 tile.status[localIdx] = SurfaceData.STATUS_PRESENT;
                 tile.stamps[localIdx] = snap.presentStamps[i];
                 // Snapshot layers are never changed in place, so the tile may share them.
                 tile.setLayers(i, snap.layers[i]);
-                tile.hashes[localIdx] =
-                        SurfaceData.hashCanonical(
-                                tile.colors,
-                                off,
-                                tile.heights,
-                                off,
-                                tile.blocks,
-                                tile.columns,
-                                off,
-                                tile.layers[i]);
                 tile.presentCount++;
             }
         }
@@ -887,16 +906,6 @@ public final class MapTile {
                 tile.slots[localIdx] = (short) i;
                 tile.status[localIdx] = SurfaceData.STATUS_PRESENT;
                 tile.stamps[localIdx] = stamp;
-                tile.hashes[localIdx] =
-                        SurfaceData.hashCanonical(
-                                tile.colors,
-                                off,
-                                tile.heights,
-                                off,
-                                tile.blocks,
-                                tile.columns,
-                                off,
-                                chunkLayers);
                 tile.presentCount++;
             }
             requireEnd(in);

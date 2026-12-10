@@ -66,6 +66,62 @@ final class MapTileStoreTest {
     }
 
     @Test
+    void loadedTilesHashTheirChunksOnlyWhenAsked() throws Exception {
+        MapTile tile = new MapTile(0, 0);
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        short[] h70 = flatHeights((short) 70);
+        int idx = MapTile.localIndex(3, 4);
+        int other = MapTile.localIndex(5, 4);
+        tile.putChunk(idx, grass, 0, h64, 0, 7L, true);
+        tile.putChunk(other, grass, 0, h70, 0, 8L, true);
+        Path file = tempDir.resolve("t.0.0.umap");
+        MapTile.writeFile(file, tile.snapshot());
+
+        MapTile loaded = MapTile.readFile(file, 0, 0);
+        assertFalse(loaded.isHashed(idx), "Loading a tile to draw it hashes nothing");
+        assertFalse(loaded.isHashed(other));
+        long expected = SurfaceData.hashCanonical(grass, 0, h64, 0, null, null, 0, null);
+        assertEquals(expected, loaded.hash(idx));
+        assertTrue(loaded.isHashed(idx));
+        assertFalse(loaded.isHashed(other), "Only the chunk asked for");
+        assertEquals(0L, loaded.hash(MapTile.localIndex(9, 9)), "Absent chunks hash to 0");
+
+        // The same chunk again, before its hash was worked out, is no change.
+        int before = loaded.version();
+        assertFalse(loaded.putChunk(other, grass, 0, h70, 0, 8L, true));
+        assertEquals(before, loaded.version());
+        assertFalse(loaded.isDirtyDisk());
+        assertEquals(
+                SurfaceData.hashCanonical(grass, 0, h70, 0, null, null, 0, null),
+                loaded.hash(other));
+
+        // Copies of a snapshot hash lazily too, and an in-place change is hashed afresh.
+        MapTile copy = MapTile.fromSnapshot(loaded.snapshot());
+        assertFalse(copy.isHashed(idx));
+        assertEquals(expected, copy.hash(idx));
+        SurfaceData.Column column = new SurfaceData.Column();
+        column.color = MapColor.STONE.id;
+        column.height = 90;
+        assertTrue(copy.updateColumn(idx, 17, column));
+        copy.commitInPlaceChange(idx);
+        assertFalse(copy.isHashed(idx));
+        int off = copy.chunkDataOffset(idx);
+        assertEquals(
+                SurfaceData.hashCanonical(
+                        copy.colorsArray(),
+                        off,
+                        copy.heightsArray(),
+                        off,
+                        copy.blocksArray(),
+                        copy.columnsArray(),
+                        off,
+                        copy.layersOf(idx)),
+                copy.hash(idx));
+        assertNotEquals(expected, copy.hash(idx));
+    }
+
+    @Test
     void storeSeparatesDimensionsPropagatesLodsAndReloadsAfterEviction() throws Exception {
         String world = "singleplayer:/tmp/test-world";
         byte[] grass = solidColors(MapColor.GRASS);
