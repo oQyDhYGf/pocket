@@ -4,12 +4,22 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.netty.buffer.Unpooled;
 import java.util.BitSet;
+import net.minecraft.SharedConstants;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.ChunkPos;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 final class MapPayloadsTest {
+    @BeforeAll
+    static void bootstrap() {
+        // Dimension heights are checked against the dimension type's limits.
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
     @Test
     void surfaceRequestCodecRoundTripsAndIsCompact() {
         long[] chunks = {
@@ -160,11 +170,23 @@ final class MapPayloadsTest {
                         false,
                         MapPayloads.DENY_DISABLED,
                         64,
-                        java.util.List.of(Identifier.parse("minecraft:overworld")),
+                        java.util.List.of(
+                                new MapPayloads.Dimension(
+                                        Identifier.parse("minecraft:overworld"), -64, 384),
+                                new MapPayloads.Dimension(
+                                        Identifier.parse("example:deep"), -2032, 4064),
+                                new MapPayloads.Dimension(
+                                        Identifier.parse("example:broken"), 2000, 384)),
                         MapPayloads.DENY_OPS_ONLY));
         MapPayloads.Capabilities decoded = MapPayloads.Capabilities.CODEC.decode(buf);
         assertEquals(MapPayloads.DENY_OPS_ONLY, decoded.denyFastSync());
         assertEquals(64, decoded.max3DAreaChunks());
-        assertEquals(1, decoded.dimensions().size());
+        assertEquals(3, decoded.dimensions().size());
+        MapPayloads.Dimension overworld = decoded.dimensions().getFirst();
+        assertEquals(Identifier.parse("minecraft:overworld"), overworld.id());
+        assertEquals(-64, overworld.minY());
+        assertEquals(319, overworld.maxY());
+        assertEquals(2031, decoded.dimensions().get(1).maxY(), "The tallest a world can be");
+        assertEquals(0, decoded.dimensions().get(2).height(), "Past the top of any world");
     }
 }

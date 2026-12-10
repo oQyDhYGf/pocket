@@ -11,6 +11,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.dimension.DimensionType;
 
 /**
  * Compact binary custom payloads for server-assisted 2D map surfaces and 3D voxel streaming.
@@ -60,7 +61,7 @@ public final class MapPayloads {
             boolean can3D,
             byte deny3DReason,
             int max3DAreaChunks,
-            List<Identifier> dimensions,
+            List<Dimension> dimensions,
             byte denyFastSync)
             implements CustomPacketPayload {
         public static final Type<Capabilities> TYPE = new Type<>(channel("caps"));
@@ -74,7 +75,10 @@ public final class MapPayloads {
                             int dimCount = Math.min(p.dimensions.size(), MAX_DIMENSIONS);
                             buf.writeVarInt(dimCount);
                             for (int i = 0; i < dimCount; i++) {
-                                Identifier.STREAM_CODEC.encode(buf, p.dimensions.get(i));
+                                Dimension dim = p.dimensions.get(i);
+                                Identifier.STREAM_CODEC.encode(buf, dim.id());
+                                buf.writeVarInt(dim.minY());
+                                buf.writeVarInt(dim.height());
                             }
                             buf.writeByte(p.denyFastSync);
                         },
@@ -84,9 +88,12 @@ public final class MapPayloads {
                             byte deny3D = buf.readByte();
                             int max3D = buf.readVarInt();
                             int dimCount = Math.clamp(buf.readVarInt(), 0, MAX_DIMENSIONS);
-                            List<Identifier> dims = new ArrayList<>(dimCount);
+                            List<Dimension> dims = new ArrayList<>(dimCount);
                             for (int i = 0; i < dimCount; i++) {
-                                dims.add(Identifier.STREAM_CODEC.decode(buf));
+                                Identifier id = Identifier.STREAM_CODEC.decode(buf);
+                                int minY = buf.readVarInt();
+                                int height = buf.readVarInt();
+                                dims.add(Dimension.checked(id, minY, height));
                             }
                             byte denyFast = buf.readByte();
                             return new Capabilities(
@@ -96,6 +103,28 @@ public final class MapPayloads {
         @Override
         public Type<Capabilities> type() {
             return TYPE;
+        }
+    }
+
+    /**
+     * A dimension of the server, with its lowest block Y and how many blocks high it is: the client
+     * cannot tell for one it is not in, as it is not told which dimension type each one has. {@code
+     * height} is 0 when unknown.
+     */
+    public record Dimension(Identifier id, int minY, int height) {
+        /** As sent, or with height 0 when the server sent heights no world can have. */
+        static Dimension checked(Identifier id, int minY, int height) {
+            boolean valid =
+                    height >= DimensionType.MIN_HEIGHT
+                            && height <= DimensionType.Y_SIZE
+                            && minY >= DimensionType.MIN_Y
+                            && minY <= DimensionType.MAX_Y + 1 - height;
+            return valid ? new Dimension(id, minY, height) : new Dimension(id, 0, 0);
+        }
+
+        /** The highest block Y. */
+        public int maxY() {
+            return minY + height - 1;
         }
     }
 

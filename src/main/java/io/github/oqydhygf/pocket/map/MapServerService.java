@@ -705,9 +705,11 @@ public final class MapServerService {
                 allow3D
                         ? MapPayloads.DENY_NONE
                         : !cfg.allow3DView ? MapPayloads.DENY_DISABLED : MapPayloads.DENY_OPS_ONLY;
-        List<Identifier> dims = new ArrayList<>();
+        List<MapPayloads.Dimension> dims = new ArrayList<>();
         for (ServerLevel lvl : player.level().getServer().getAllLevels()) {
-            dims.add(lvl.dimension().identifier());
+            dims.add(
+                    new MapPayloads.Dimension(
+                            lvl.dimension().identifier(), lvl.getMinY(), lvl.getHeight()));
         }
         ServerPlayNetworking.send(
                 player,

@@ -832,6 +832,21 @@ public final class MapClientService {
         }
     }
 
+    /**
+     * The lowest and highest block Y of dimension {@code dim} as the server reported them, or
+     * {@code null} when it did not (no server mod, or not one of its dimensions).
+     */
+    public int @Nullable [] serverDimensionHeight(String dim) {
+        MapPayloads.Capabilities caps = serverCaps;
+        if (caps == null) return null;
+        for (MapPayloads.Dimension known : caps.dimensions()) {
+            if (known.height() > 0 && known.id().toString().equals(dim)) {
+                return new int[] {known.minY(), known.maxY()};
+            }
+        }
+        return null;
+    }
+
     private void onCapabilities(MapPayloads.Capabilities payload) {
         // Permissions can change mid-session (operator status, config): drop work the server
         // will no longer answer instead of waiting for it.
@@ -844,8 +859,8 @@ public final class MapClientService {
         serverCaps = payload;
         capsConnection = Minecraft.getInstance().getConnection();
         serverDimensions.clear();
-        for (Identifier id : payload.dimensions()) {
-            String name = id.toString();
+        for (MapPayloads.Dimension dim : payload.dimensions()) {
+            String name = dim.id().toString();
             serverDimensions.add(name);
             if (store != null) store.registerDimension(name);
         }

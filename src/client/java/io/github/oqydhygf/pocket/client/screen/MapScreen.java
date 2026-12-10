@@ -2678,8 +2678,9 @@ public final class MapScreen extends Screen {
     }
 
     /**
-     * The lowest and highest block of a dimension: the world's own where the player is, else its
-     * dimension type's, else the overworld's.
+     * The lowest and highest block of a dimension: the world's own where the player is, else as the
+     * server mod reports it, else that of the dimension type of the same name, else the player's
+     * world's.
      */
     private int[] worldHeight(String dim) {
         ClientLevel level = minecraft == null ? null : minecraft.level;
@@ -2687,6 +2688,10 @@ public final class MapScreen extends Screen {
         if (dim.equals(level.dimension().identifier().toString())) {
             return new int[] {level.getMinY(), level.getMinY() + level.getHeight() - 1};
         }
+        // The client is not told which dimension type another dimension has. Without the server
+        // mod, only vanilla's dimensions share their type's name.
+        int[] reported = PocketClient.map().serverDimensionHeight(dim);
+        if (reported != null) return reported;
         Identifier id = Identifier.tryParse(dim);
         var type =
                 id == null
