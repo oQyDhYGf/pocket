@@ -226,6 +226,9 @@ public final class MapScreen extends Screen {
     // The level of the image pyramid shown last frame (see MapLevels).
     private int shownLevel;
 
+    // How far (in log2 of the zoom) the view must still be from where it is zooming to for the
+    // levels it passes on the way not to be read.
+    private static final double SWEEP_ZOOM = 0.35;
     private List<BlockScanner.HeatScan> heatScans = List.of();
     private MapContextMenu contextMenu;
     private boolean mode3D;
@@ -2057,10 +2060,34 @@ public final class MapScreen extends Screen {
 
         double halfW = width * 0.5 / ppb;
         double halfH = (height - top) * 0.5 / ppb;
-        // What is on screen: its tiles are read nearest its center first, and those that leave
-        // it before they are read are not read at all.
+        // Where the zoom is heading: the view it settles at, and its level. Zooming far, the
+        // levels swept past on the way are only drawn from what is at hand, never read: the
+        // level the zoom ends at is read instead, for the area it ends on.
+        double targetPpb = Math.pow(2.0, targetLogZoom);
+        double targetHalfW = width * 0.5 / targetPpb;
+        double targetHalfH = (height - top) * 0.5 / targetPpb;
+        double targetX =
+                hasZoomAnchor
+                        ? anchorWorldX - (anchorScreenX - mapCenterScreenX()) / targetPpb
+                        : targetCenterX;
+        double targetZ =
+                hasZoomAnchor
+                        ? anchorWorldZ - (anchorScreenY - mapCenterScreenY()) / targetPpb
+                        : targetCenterZ;
+        int targetLod = MapLevels.level(1.0 / (targetPpb * Math.max(1.0, guiScale)), desiredLod);
+        boolean sweeping =
+                Math.abs(targetLogZoom - logZoom) > SWEEP_ZOOM && targetLod != desiredLod;
         store.setViewport(
-                new MapTileStore.Viewport(surfaceKey(), viewCenterX, viewCenterZ, halfW, halfH));
+                new MapTileStore.Viewport(
+                        surfaceKey(),
+                        viewCenterX,
+                        viewCenterZ,
+                        halfW,
+                        halfH,
+                        targetX,
+                        targetZ,
+                        targetHalfW,
+                        targetHalfH));
         double minWorldX = viewCenterX - halfW;
         double maxWorldX = viewCenterX + halfW;
         double minWorldZ = viewCenterZ - halfH;
@@ -2113,7 +2140,7 @@ public final class MapScreen extends Screen {
                                 tx,
                                 tz,
                                 logZoom >= MapDetailLayer.DETAIL_FADE_START,
-                                true);
+                                !sweeping);
                 if (view != null) {
                     blitMap(graphics, view, sampler, sx0, sy0, sx1, sy1, 0.0F, 1.0F, 0.0F, 1.0F);
                     // A level built before recent changes: the changed tiles, drawn over it.
@@ -2137,7 +2164,7 @@ public final class MapScreen extends Screen {
                             sy0,
                             sx1,
                             sy1,
-                            true);
+                            !sweeping);
                     if (desiredLod > 0) {
                         drawFinerFallback(
                                 graphics, store, textures, linearSampler, desiredLod, tx, tz, 0);
@@ -2164,6 +2191,24 @@ public final class MapScreen extends Screen {
                 darkness());
         renderHeatmap(graphics, top, ppb);
 
+        if (sweeping) {
+            // The level the zoom ends at, over the area it ends on, nearest its center first.
+            int targetBlocks = MapTile.TILE_PIXELS << targetLod;
+            int fromTx = Math.floorDiv((int) Math.floor(targetX - targetHalfW), targetBlocks);
+            int toTx = Math.floorDiv((int) Math.floor(targetX + targetHalfW), targetBlocks);
+            int fromTz = Math.floorDiv((int) Math.floor(targetZ - targetHalfH), targetBlocks);
+            int toTz = Math.floorDiv((int) Math.floor(targetZ + targetHalfH), targetBlocks);
+            for (int tz = fromTz; tz <= toTz; tz++) {
+                for (int tx = fromTx; tx <= toTx; tx++) {
+                    MapTileStore.TileKey key =
+                            new MapTileStore.TileKey(surfaceKey(), targetLod, tx, tz);
+                    if (textures.cleanView(store, key) == null) {
+                        store.requestViewTileAsync(surfaceKey(), targetLod, tx, tz);
+                    }
+                }
+            }
+            return;
+        }
         // Prefetch 1 tile ring ahead in the direction of panning.
         int leadX = Math.abs(panVelX) > 2.0 ? (panVelX > 0 ? 1 : -1) : 0;
         int leadZ = Math.abs(panVelZ) > 2.0 ? (panVelZ > 0 ? 1 : -1) : 0;
