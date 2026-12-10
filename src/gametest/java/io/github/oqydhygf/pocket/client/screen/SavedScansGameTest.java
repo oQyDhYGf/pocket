@@ -614,6 +614,9 @@ public final class SavedScansGameTest implements FabricClientGameTest {
                             return local[0].saveStatus() == ScanPersistence.Status.FAILED;
                         },
                         300);
+                // The screen turns its retry button on and off as it ticks, so a save that ends
+                // between two ticks shows on the button only after the next one.
+                context.waitTick();
                 context.runOnClient(
                         client -> {
                             check(
@@ -652,6 +655,7 @@ public final class SavedScansGameTest implements FabricClientGameTest {
                             return local[0].saveStatus() == ScanPersistence.Status.SAVED;
                         },
                         300);
+                context.waitTick();
                 context.runOnClient(
                         client -> {
                             check(
