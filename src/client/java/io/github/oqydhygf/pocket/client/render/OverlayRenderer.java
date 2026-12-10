@@ -54,6 +54,7 @@ public final class OverlayRenderer {
     private final ExplosionExposure exposure;
     private final BlockHitboxRenderer blockHitboxes;
     private final NetherOverlay nether;
+    private final ProtectedColumns protectedColumns;
     private ClientLevel world;
     private long explosionTicks;
     private List<Entity> entityRangeTargets = List.of();
@@ -82,6 +83,7 @@ public final class OverlayRenderer {
         this.exposure = new ExplosionExposure(settings, server);
         this.blockHitboxes = new BlockHitboxRenderer(settings, server);
         this.nether = new NetherOverlay(settings);
+        this.protectedColumns = new ProtectedColumns(settings);
         for (ExplosionKind kind : ExplosionKind.values())
             explosionKinds.put(
                     kind,
@@ -105,6 +107,10 @@ public final class OverlayRenderer {
 
     public NetherOverlay nether() {
         return nether;
+    }
+
+    public ProtectedColumns protectedColumns() {
+        return protectedColumns;
     }
 
     EntityTracker entityTracker() {
@@ -231,6 +237,7 @@ public final class OverlayRenderer {
         exposure.tick(client);
         blockHitboxes.tick(client);
         nether.tick(client);
+        protectedColumns.tick(client);
         server.requestPistons(client, blockHitboxes.drainPistonQueries());
         server.requestShulkers(client, blockHitboxes.drainShulkerQueries());
         if (world == null) return;
@@ -299,6 +306,7 @@ public final class OverlayRenderer {
             drawEntities(client, camera, partialTick);
             entityTracker.draw(camera);
             nether.draw(client, camera);
+            protectedColumns.draw();
         }
         client.levelRenderer.addMainThreadGizmos(collector.drainGizmos());
     }

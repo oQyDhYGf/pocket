@@ -87,6 +87,9 @@ public final class PocketSettings {
     public final Setting<Boolean> floorHelper;
     public final Setting<String> floorMessage;
     public final Setting<Boolean> miningBypassSneaking;
+    public final Setting<Boolean> wallHighlight;
+    public final Setting<Integer> wallHighlightColor;
+    public final Setting<Double> wallHighlightRange;
     public final Setting<Double> projectileRange;
     public final Setting<Boolean> explosions;
     public final Setting<Integer> explosionColor;
@@ -273,6 +276,37 @@ public final class PocketSettings {
                                 "Break protected blocks anyway while sneaking.",
                                 false)
                         .inSection("Behavior", 20);
+        wallHighlight =
+                toggle(
+                                "mining.wall.highlight",
+                                "Mining",
+                                "Protected columns",
+                                "Show the nearby blocks that wall blocks protect, even while the Wall helper is off.",
+                                false)
+                        .inSection("Protected columns", 5)
+                        .requires(overlays);
+        wallHighlightColor =
+                color(
+                        "mining.wall.highlight.color",
+                        "Mining",
+                        "Protected column color",
+                        "",
+                        0xFFFF5030);
+        faceOpacity(wallHighlightColor, true);
+        wallHighlight.withOption(wallHighlightColor);
+        wallHighlightRange =
+                number(
+                                "mining.wall.highlight.range",
+                                "Mining",
+                                "Protected column range",
+                                "How far around you, sideways and up or down, protected blocks are shown.",
+                                16,
+                                1,
+                                48,
+                                true)
+                        .inSection("Protected columns", 5)
+                        .withUnit("blocks")
+                        .requires(wallHighlight);
         explosions =
                 toggle(
                                 "explosions.enabled",

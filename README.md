@@ -40,6 +40,7 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 
 ### Mining
 - **Wall Helper** — Refuses to break any block with one of the **Wall blocks** (block IDs or `#tags`, glass by default) above it within the **Wall range**, so digging under a marked column never opens it.
+- **Protected Columns** — Shows the nearby blocks that wall blocks protect, within the **Protected column range** around you, in the **Protected column color**; this works even while the Wall Helper is off.
 - **Floor Helper** — Refuses to break blocks below your feet.
 - Sneak to break a protected block anyway with **Bypass while sneaking**. Each helper says why it kept a block in chat, above the hotbar, both (**On**) or not at all, as its message setting chooses.
 

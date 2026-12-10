@@ -7,6 +7,7 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.createWo
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.fullscreenShots;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.prepareGround;
 
+import io.github.oqydhygf.pocket.client.render.ProtectedColumns;
 import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -93,6 +94,39 @@ public final class MiningGameTest implements FabricClientGameTest {
             context.runOnClient(client -> checkLayout(client.gui.screen()));
             fullscreenShots(context, "pocket-mining-settings");
             context.setScreen(() -> null);
+
+            // The highlight works even with the Wall helper off, as it is here.
+            place(game, WALL, "air");
+            context.runOnClient(client -> client.gui.hud.getChat().clearMessages(true));
+            game.getServer().runCommand("fill 2 10 6 7 10 6 minecraft:glass");
+            place(game, new BlockPos(4, 9, 2), "glass");
+            game.getServer().runCommand("tp @a 0 6 -3 facing 4.5 6 4");
+            game.getConnection().waitForClientboundPackets();
+            context.runOnClient(
+                    client -> {
+                        settings.wallRange.edit("6");
+                        settings.wallHighlight.edit("true");
+                    });
+            context.waitTicks(12);
+            context.runOnClient(
+                    client -> {
+                        var columns = PocketClient.overlays().protectedColumns().columns();
+                        check(
+                                columns.contains(new ProtectedColumns.Column(4, 2, 3, 8)),
+                                "A wall block must protect the wall range below it: " + columns);
+                        check(
+                                columns.contains(new ProtectedColumns.Column(2, 6, 4, 9)),
+                                "Each wall block in a row must protect its own column: " + columns);
+                        check(columns.size() == 7, "Only columns under glass: " + columns);
+                    });
+            context.takeScreenshot("pocket-mining-protected-columns");
+            context.runOnClient(client -> settings.wallHighlight.edit("false"));
+            context.waitTick();
+            context.runOnClient(
+                    client ->
+                            check(
+                                    PocketClient.overlays().protectedColumns().columns().isEmpty(),
+                                    "Turning the highlight off must forget its columns"));
         }
     }
 

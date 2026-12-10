@@ -88,7 +88,7 @@ public final class MiningGuard {
         return null;
     }
 
-    static boolean isWall(BlockState state, Set<Block> blocks) {
+    public static boolean isWall(BlockState state, Set<Block> blocks) {
         // Air never protects anything, even if a tag lists it.
         return !state.isAir() && blocks.contains(state.getBlock());
     }
@@ -97,7 +97,7 @@ public final class MiningGuard {
      * The blocks the list names, parsed again only when the list or the world's registries change.
      * Each entry is parsed on its own, so one typo does not switch off the rest.
      */
-    static Set<Block> wallBlocks(RegistryAccess registries, String list) {
+    public static Set<Block> wallBlocks(RegistryAccess registries, String list) {
         if (list.equals(parsedList) && registries == parsedRegistries) return wallBlocks;
         BlockListArgument parser = new BlockListArgument(registries);
         Set<Block> blocks = new HashSet<>();
