@@ -325,5 +325,27 @@ final class MapServerServiceTest {
         }
     }
 
+    @Test
+    void disconnectingAPlayerCancelsTheirBatches() {
+        MapServerService.PlayerState player =
+                new MapServerService.PlayerState(null, new MapServerConfig(), () -> true);
+        MapServerService.SurfaceBatch batch =
+                new MapServerService.SurfaceBatch(
+                        player,
+                        Identifier.parse("minecraft:overworld"),
+                        1,
+                        new long[] {0L},
+                        new long[1],
+                        new long[1],
+                        false,
+                        true,
+                        true);
+        player.syncSurfaces.add(batch);
+        assertFalse(batch.cancelled());
+        player.disconnect();
+        assertTrue(batch.cancelled());
+        assertFalse(player.hasWork());
+    }
+
     private static final double CHECK = MapTokenBucket.CHECK_COST;
 }

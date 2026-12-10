@@ -233,6 +233,7 @@ public final class MapServerService {
         volatile int minKeepSurfaceId;
         volatile int minKeepVoxelId;
         volatile int minKeepSyncId;
+        volatile boolean disconnected;
         // A sync's latest region listing and header requests, waiting for their turn.
         MapPayloads.SyncRegionsRequest pendingListing;
         MapPayloads.SyncHeadersRequest pendingHeaders;
@@ -260,6 +261,15 @@ public final class MapServerService {
             long now = System.nanoTime();
             this.surfaceTokens = new MapTokenBucket(cfg.mapFillChunksPerSecond, now);
             this.voxelTokens = new MapTokenBucket(cfg.view3DChunksPerSecond, now);
+        }
+
+        void disconnect() {
+            disconnected = true;
+            surfaces.clear();
+            syncSurfaces.clear();
+            voxels.clear();
+            pendingListing = null;
+            pendingHeaders = null;
         }
 
         boolean hasWork() {
@@ -381,7 +391,8 @@ public final class MapServerService {
 
         @Override
         boolean cancelled() {
-            return requestId < (sync ? owner.minKeepSyncId : owner.minKeepSurfaceId);
+            return owner.disconnected
+                    || requestId < (sync ? owner.minKeepSyncId : owner.minKeepSurfaceId);
         }
 
         @Override
@@ -416,7 +427,7 @@ public final class MapServerService {
 
         @Override
         boolean cancelled() {
-            return requestId < owner.minKeepVoxelId;
+            return owner.disconnected || requestId < owner.minKeepVoxelId;
         }
 
         @Override
@@ -526,7 +537,8 @@ public final class MapServerService {
                 (handler, server) ->
                         server.execute(
                                 () -> {
-                                    players.remove(handler);
+                                    PlayerState removed = players.remove(handler);
+                                    if (removed != null) removed.disconnect();
                                     knownVanillaClients.remove(handler);
                                 }));
         ServerTickEvents.END_SERVER_TICK.register(MapServerService::onEndServerTick);
