@@ -224,7 +224,7 @@ final class ScanWorld {
                     ScanSnapshot.storedText(entry.getKey())
                             + ScanSnapshot.storedText(entry.getValue().dimension())
                             + ScanSnapshot.storedText(entry.getValue().query())
-                            + 33;
+                            + (entry.getValue().areaColor() == null ? 34 : 38);
         return new long[] {entries, bytes};
     }
 

@@ -202,6 +202,11 @@ public final class SavedScansGameTest implements FabricClientGameTest {
             context.runOnClient(
                     client -> topField(client.gui.screen(), "Hex color").setValue("#FFAA0080"));
             context.clickScreenButton("Done");
+            clickButton(context, "Area color");
+            context.waitForScreen(ColorPickerScreen.class);
+            context.runOnClient(
+                    client -> topField(client.gui.screen(), "Hex color").setValue("#FF55AA"));
+            context.clickScreenButton("Done");
             context.runOnClient(
                     client -> {
                         check(
@@ -212,6 +217,13 @@ public final class SavedScansGameTest implements FabricClientGameTest {
                                 PocketClient.scans().color(ids[1], "minecraft:diamond_ore")
                                         == PocketClient.settings().scanColor.get(),
                                 "Colors must not leak to overlapping scans");
+                        check(
+                                PocketClient.scans().areaColor(ids[0]) == 0xFFFF55AA,
+                                "A scan's area takes its own color");
+                        check(
+                                PocketClient.scans().areaColor(ids[1])
+                                        == PocketClient.settings().scanAreaColor.get(),
+                                "Other scans' areas keep following the setting");
                         checkLayout(client.gui.screen());
                         detailList(client.gui.screen()).setScrollAmount(0);
                     });

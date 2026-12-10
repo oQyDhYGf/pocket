@@ -19,6 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /** Coalesces saves per world and retains failed snapshots until an acknowledged commit. */
 public final class ScanStore implements AutoCloseable {
@@ -82,7 +83,10 @@ public final class ScanStore implements AutoCloseable {
         }
     }
 
-    /** Metadata for one search. All section, query, color and pending maps use its scan ID. */
+    /**
+     * Metadata for one search. All section, query, color and pending maps use its scan ID. A null
+     * {@code areaColor} follows the scan area color setting.
+     */
     public record ScanInfo(
             String dimension,
             String query,
@@ -93,7 +97,8 @@ public final class ScanStore implements AutoCloseable {
             int maxX,
             int maxY,
             int maxZ,
-            boolean areaVisible) {
+            boolean areaVisible,
+            @Nullable Integer areaColor) {
         public ScanInfo {
             Objects.requireNonNull(dimension);
             Objects.requireNonNull(query);
@@ -101,9 +106,51 @@ public final class ScanStore implements AutoCloseable {
                 throw new IllegalArgumentException("Reversed scan bounds");
         }
 
+        /** A scan whose area follows the scan area color setting. */
+        public ScanInfo(
+                String dimension,
+                String query,
+                long createdAt,
+                int minX,
+                int minY,
+                int minZ,
+                int maxX,
+                int maxY,
+                int maxZ,
+                boolean areaVisible) {
+            this(
+                    dimension,
+                    query,
+                    createdAt,
+                    minX,
+                    minY,
+                    minZ,
+                    maxX,
+                    maxY,
+                    maxZ,
+                    areaVisible,
+                    null);
+        }
+
         public ScanInfo withAreaVisible(boolean visible) {
             return new ScanInfo(
-                    dimension, query, createdAt, minX, minY, minZ, maxX, maxY, maxZ, visible);
+                    dimension, query, createdAt, minX, minY, minZ, maxX, maxY, maxZ, visible,
+                    areaColor);
+        }
+
+        public ScanInfo withAreaColor(@Nullable Integer color) {
+            return new ScanInfo(
+                    dimension,
+                    query,
+                    createdAt,
+                    minX,
+                    minY,
+                    minZ,
+                    maxX,
+                    maxY,
+                    maxZ,
+                    areaVisible,
+                    color);
         }
     }
 

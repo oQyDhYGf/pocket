@@ -258,6 +258,29 @@ public final class BlockScanner {
         active.persistence.requestSave();
     }
 
+    /** The color of a scan's area: its own, or the scan area color setting. */
+    public int areaColor(ScanId id) {
+        ScanWorld world = worlds.get(id.world);
+        var info = world == null ? null : world.scans.get(id.scan);
+        return areaColor(info);
+    }
+
+    private int areaColor(ScanStore.@Nullable ScanInfo info) {
+        return info == null || info.areaColor() == null
+                ? settings.scanAreaColor.get()
+                : info.areaColor();
+    }
+
+    public void setAreaColor(Minecraft client, ScanId id, int color) {
+        synchronize(client);
+        if (active == null || !active.key.equals(id.world)) return;
+        var info = active.scans.get(id.scan);
+        if (info == null || Objects.equals(info.areaColor(), color)) return;
+        active.scans.put(id.scan, info.withAreaColor(color));
+        active.persistence.changed();
+        active.persistence.requestSave();
+    }
+
     public void setAreaVisible(Minecraft client, ScanId id, boolean visible) {
         synchronize(client);
         if (active == null || !active.key.equals(id.world)) return;
@@ -1141,7 +1164,7 @@ public final class BlockScanner {
                                         Gizmos.cuboid(
                                                 areaBox(bounds(info)),
                                                 Strokes.box(
-                                                        settings.scanAreaColor.get(),
+                                                        areaColor(info),
                                                         settings.scanAreaLineThickness.get(),
                                                         0));
                                 if (settings.scanAreaThroughWalls.get())
@@ -1302,6 +1325,47 @@ public final class BlockScanner {
                 Comparator.<HeatScan>comparingLong(scan -> active.scans.get(scan.id()).createdAt())
                         .reversed());
         return out;
+    }
+
+    /**
+     * A saved scan's area as the map shows it: its bounds, its area color, and which of its chunks
+     * it has yet to check ({@code pending} accepts chunks packed as {@link ChunkPos#pack}; null
+     * when none are left).
+     */
+    public record MapArea(String id, Bounds bounds, int color, @Nullable LongPredicate pending) {}
+
+    /**
+     * The areas of a dimension's saved scans that are shown (see {@link #setAreaVisible}), oldest
+     * first, so newer ones lie over them.
+     */
+    public List<MapArea> mapAreas(String dimension) {
+        if (active == null) return List.of();
+        List<MapArea> out = new ArrayList<>();
+        for (String id : active.inDimension(dimension)) {
+            var info = active.scans.get(id);
+            if (info == null || !info.areaVisible()) continue;
+            out.add(new MapArea(id, bounds(info), areaColor(info), pendingIn(id)));
+        }
+        out.sort(Comparator.comparingLong(area -> active.scans.get(area.id()).createdAt()));
+        return out;
+    }
+
+    /**
+     * The chunks of a scan's area that it has yet to check, or null when none are left. Chunks a
+     * scan leaves out count as checked, so they never show as pending.
+     */
+    private @Nullable LongPredicate pendingIn(String scan) {
+        List<Area> pending =
+                active.areas.stream()
+                        .filter(area -> area.scanId.equals(scan) && area.remaining() > 0)
+                        .toList();
+        if (pending.isEmpty()) return null;
+        return chunk -> {
+            int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
+            for (Area area : pending)
+                if (area.bounds.containsChunk(x, z) && !area.checked.contains(chunk)) return true;
+            return false;
+        };
     }
 
     /**

@@ -103,6 +103,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testGoToCoordinates(context);
                 testChunkSelection(context);
                 testSelectionScan(context, game);
+                testScanAreas(context, game);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
                 testSharedWaypointInChat(context);
@@ -761,6 +762,86 @@ public final class WorldMapGameTest implements FabricClientGameTest {
     }
 
     /** Clicks the open right-click menu's row labeled {@code label}. */
+    /**
+     * Saved scan areas on the 2D map: each in its own area color, with the chunks its scan has yet
+     * to check shaded, and only for scans whose area is shown.
+     */
+    private static void testScanAreas(ClientGameTestContext context, TestSingleplayerContext game) {
+        GameTestSupport.deleteScans(context);
+        String overworld = "minecraft:overworld";
+        // Something for the scan around the player to find: one with nothing found and nothing
+        // left to check is forgotten.
+        BlockPos emerald = new BlockPos(4, 12, 4);
+        game.getServer().runCommand("setblock 4 12 4 minecraft:emerald_block");
+        game.getConnection().waitForClientboundPackets();
+        context.waitFor(client -> client.level.getBlockState(emerald).is(Blocks.EMERALD_BLOCK));
+        BlockScanner.ScanId[] ids = new BlockScanner.ScanId[3];
+        context.runOnClient(
+                client -> {
+                    PocketClient.map().selection().clearAll();
+                    BlockScanner scans = PocketClient.scans();
+                    // Reaches well past the loaded chunks, which leaves most of it to check.
+                    var wide =
+                            scans.start(
+                                    client,
+                                    Set.of(Blocks.GOLD_BLOCK),
+                                    new BlockScanner.Bounds(-120, -64, -88, 391, 319, 167));
+                    // Around the player: checked at once.
+                    var near =
+                            scans.start(
+                                    client,
+                                    Set.of(Blocks.EMERALD_BLOCK),
+                                    new BlockScanner.Bounds(-40, 0, -40, 39, 20, 39));
+                    var hidden =
+                            scans.start(
+                                    client,
+                                    Set.of(Blocks.DIRT),
+                                    new BlockScanner.Bounds(-200, 0, 200, -100, 20, 300));
+                    check(
+                            wide.accepted() && near.accepted() && hidden.accepted(),
+                            "The scans for the map must start");
+                    ids[0] = wide.id();
+                    ids[1] = near.id();
+                    ids[2] = hidden.id();
+                    scans.setAreaVisible(client, ids[0], true);
+                    scans.setAreaVisible(client, ids[1], true);
+                    scans.setAreaColor(client, ids[0], 0xFFFF55AA);
+                });
+        context.waitFor(client -> !PocketClient.scans().busy(), 600);
+        context.runOnClient(
+                client -> {
+                    var areas = PocketClient.scans().mapAreas(overworld);
+                    check(areas.size() == 2, "Only areas shown must be on the map: " + areas);
+                    var wide = areas.get(0);
+                    var near = areas.get(1);
+                    check(
+                            wide.id().equals(ids[0].scan()) && wide.color() == 0xFFFF55AA,
+                            "The wide area must keep its own color");
+                    check(
+                            near.color() == PocketClient.settings().scanAreaColor.get(),
+                            "An area without its own color must follow the setting");
+                    check(
+                            near.pending() == null,
+                            "An area checked in full must have nothing pending");
+                    check(
+                            wide.pending() != null
+                                    && wide.pending().test(ChunkPos.pack(24, 10))
+                                    && !wide.pending().test(ChunkPos.pack(0, 0)),
+                            "Far chunks must be pending and the player's must not");
+                });
+        openFlatMap(context, 136, 40, -1.0);
+        context.takeScreenshot("map-scan-areas");
+        openFlatMap(context, 120, 40, 1.0);
+        context.takeScreenshot("map-scan-areas-close");
+        openFlatMap(context, 136, 40, -4.0);
+        context.takeScreenshot("map-scan-areas-far");
+        context.runOnClient(client -> PocketClient.settings().mapScanAreas.edit("false"));
+        openFlatMap(context, 136, 40, -1.0);
+        context.takeScreenshot("map-scan-areas-off");
+        context.runOnClient(client -> PocketClient.settings().mapScanAreas.reset());
+        GameTestSupport.deleteScans(context);
+    }
+
     private static void clickMenuRow(ClientGameTestContext context, String label) {
         double[] point =
                 context.computeOnClient(
