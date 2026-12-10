@@ -7,6 +7,7 @@ import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
+import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
@@ -15,7 +16,12 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
 
 /**
  * LRU cache of GPU textures for 2D map tiles across all LOD levels.
@@ -25,6 +31,11 @@ import org.jspecify.annotations.Nullable;
  * DynamicTexture}s and uploading only dirty 16×16 chunk sub-rectangles (1 KiB) on live block edits
  * instead of the entire 1 MiB tile texture.
  *
+ * <p>Whole level-0 tiles are drawn on worker threads ({@link #DRAW_THREADS}), from a snapshot of
+ * the tile and the ring of relief around it taken on the render thread, into pixels ready to copy
+ * into the staging image in one go: the render thread only copies and uploads them. The tile's
+ * previous image stays on screen meanwhile.
+ *
  * <p>Frame safety: textures used during the current or previous frame are never closed until a
  * later frame. The cache grows past its base cap when one screenful needs more tiles, and shrinks
  * back in {@link #beginFrame} as soon as those tiles leave the screen.
@@ -33,10 +44,45 @@ public final class MapTileTextures {
     // Bounds of the base texture cap, which follows the 2D map cache size.
     private static final int MIN_BASE_TEXTURES = 16;
     private static final int MAX_BASE_TEXTURES = 48;
-    private static final int MAX_NEW_UPLOADS_PER_FRAME = 4;
-    private static final int MAX_PARTIAL_CHUNKS_BEFORE_FULL = 192;
+    // Whole images copied to the GPU per frame: about a millisecond each.
+    private static final int MAX_UPLOADS_PER_FRAME = 8;
+    // More changed chunks than this are drawn as a whole tile, off the render thread.
+    private static final int MAX_PARTIAL_CHUNKS_BEFORE_FULL = 48;
+    // Whole tiles being drawn at once, each holding a snapshot of up to a few MiB.
+    private static final int MAX_DRAWS_IN_FLIGHT = 8;
+    private static final int DRAW_THREADS =
+            Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 2);
+    private static final int PIXELS = MapTile.TILE_PIXELS * MapTile.TILE_PIXELS;
     // The eight tiles around a tile, as (dx, dz) pairs. Its edge chunks shade against them.
     private static final int[] AROUND = {-1, -1, 0, -1, 1, -1, -1, 0, 1, 0, -1, 1, 0, 1, 1, 1};
+
+    private static final ExecutorService DRAWERS =
+            Executors.newFixedThreadPool(
+                    DRAW_THREADS,
+                    Thread.ofPlatform()
+                            .daemon()
+                            .priority(Thread.NORM_PRIORITY - 1)
+                            .name("pocket-map-draw-", 0)
+                            .factory());
+
+    /** A whole level-0 tile being drawn off the render thread, and what it is drawn from. */
+    private static final class Draw {
+        final long revision;
+        final int colorSignature;
+        final long[] aroundEdges;
+        final CompletableFuture<int[]> pixels;
+
+        Draw(
+                long revision,
+                int colorSignature,
+                long[] aroundEdges,
+                CompletableFuture<int[]> pixels) {
+            this.revision = revision;
+            this.colorSignature = colorSignature;
+            this.aroundEdges = aroundEdges;
+            this.pixels = pixels;
+        }
+    }
 
     private static final class Entry {
         final GpuTexture texture;
@@ -51,6 +97,8 @@ public final class MapTileTextures {
         final long[] aroundEdges = new long[8];
         // Palette the level-0 image was drawn with; a new palette redraws it.
         int colorSignature;
+        // The whole tile being drawn for it, if any.
+        @Nullable Draw draw;
 
         Entry(GpuTexture texture, GpuTextureView view) {
             this.texture = texture;
@@ -65,15 +113,20 @@ public final class MapTileTextures {
 
     private final LinkedHashMap<MapTileStore.TileKey, Entry> cache =
             new LinkedHashMap<>(64, 0.75f, true);
+    // Pixel buffers of finished draws, kept for the next ones.
+    private final ConcurrentLinkedQueue<int[]> spareBuffers = new ConcurrentLinkedQueue<>();
     private final long[] dirtyMaskScratch = new long[16];
+    private final long[] scratchMask = new long[16];
     private final int[] chunkPixelsScratch = new int[SurfaceData.COLUMNS];
+    private final int[] abgrScratch = new int[PIXELS];
     private final short[] surfaceWindow = new short[SurfaceData.WINDOW_CELLS];
     private final short[] floorWindow = new short[SurfaceData.WINDOW_CELLS];
-    private final TileRelief relief = new TileRelief();
     private NativeImage fullStaging;
     private NativeImage chunkStaging;
     private int baseCapacity = MAX_BASE_TEXTURES;
-    private int newUploadsThisFrame;
+    private int uploadsThisFrame;
+    private int drawsInFlight;
+    private boolean warnedDrawFailure;
     private long frame;
     private int usedThisFrame;
     private int peakUsedPerFrame;
@@ -102,7 +155,7 @@ public final class MapTileTextures {
 
     public void beginFrame() {
         frame++;
-        newUploadsThisFrame = 0;
+        uploadsThisFrame = 0;
         // Decay the screenful estimate slowly so zooming back in releases excess GPU textures.
         peakUsedPerFrame = Math.max(usedThisFrame, peakUsedPerFrame - 1);
         usedThisFrame = 0;
@@ -115,6 +168,11 @@ public final class MapTileTextures {
             usedThisFrame++;
             if (usedThisFrame > peakUsedPerFrame) peakUsedPerFrame = usedThisFrame;
         }
+    }
+
+    /** Whether whole tiles are being drawn off the render thread, to be uploaded. */
+    public boolean isDrawing() {
+        return drawsInFlight > 0;
     }
 
     /**
@@ -135,7 +193,9 @@ public final class MapTileTextures {
      */
     public @Nullable GpuTextureView cleanView(MapTileStore store, MapTileStore.TileKey key) {
         Entry entry = cache.get(key);
-        if (entry == null || !entry.initialized || entry.view.isClosed()) return null;
+        if (entry == null) return null;
+        finishDraw(entry);
+        if (!entry.initialized || entry.view.isClosed()) return null;
         if (entry.revision != store.revision(key)) return null;
         if (key.level() == 0
                 && (entry.colorSignature != SurfaceData.colorizer().signature()
@@ -164,61 +224,168 @@ public final class MapTileTextures {
         return changed;
     }
 
+    /** The edge revisions of the tiles around a level-0 tile now, 0 for those not in RAM. */
+    private static long[] aroundEdges(MapTileStore store, MapTileStore.TileKey key) {
+        long[] edges = new long[8];
+        for (int k = 0; k < 8; k++) {
+            int tx = key.tx() + AROUND[k * 2];
+            int tz = key.tz() + AROUND[k * 2 + 1];
+            if (store.peekLoadedTile(key.dimension(), tx, tz) != null) {
+                edges[k] = store.edgeRevision(key.dimension(), tx, tz);
+            }
+        }
+        return edges;
+    }
+
     /**
      * Returns the GPU texture for a level-0 {@link MapTile}, drawing what changed since it was last
      * drawn: the chunks that changed, the edges facing tiles around it (in RAM, whose heights shade
-     * its edge chunks so tile edges match) that changed or loaded, or all of it.
+     * its edge chunks so tile edges match) that changed or loaded, or all of it, off the render
+     * thread. Returns the previous image (or {@code null} when there is none) while it is drawn.
      */
     public GpuTextureView textureForLevel0(
             MapTileStore store, MapTileStore.TileKey key, MapTile tile) {
         Entry entry = obtain(key, "l0");
         if (entry == null) return null;
+        finishDraw(entry);
+        if (entry.draw != null) {
+            // Being drawn whole: what changed since is drawn once it is up.
+            return shown(entry);
+        }
         int signature = SurfaceData.colorizer().signature();
         long revision = store.revision(key);
-        boolean isNew = !entry.initialized;
-        boolean sameLook = !isNew && entry.colorSignature == signature;
+        boolean sameLook = entry.initialized && entry.colorSignature == signature;
         int changedAround = sameLook ? changedAround(store, key, entry) : 0;
         if (sameLook && entry.revision == revision && changedAround == 0) {
             // Read again, the tile holds what its texture shows: there is nothing to draw.
-            if (tile.isTextureDirtyAll()) tile.consumeDirtyTextureMask(dirtyMaskScratch);
+            if (tile.isTextureDirtyAll()) tile.consumeDirtyTextureMask(scratchMask);
             markUsed(entry);
             return entry.view;
         }
         // What changed is known chunk by chunk, unless the tile was just read and changed since.
         boolean full = !sameLook || (entry.revision != revision && tile.isTextureDirtyAll());
-        if (full && newUploadsThisFrame >= MAX_NEW_UPLOADS_PER_FRAME) {
-            // Redraws are spread over frames; the previous image stays meanwhile.
-            if (isNew) return null;
-            markUsed(entry);
-            return entry.view;
+        int dirtyChunks = 0;
+        if (!full) {
+            Arrays.fill(dirtyMaskScratch, 0L);
+            // Content unchanged (only the tiles around it): its own chunks need no drawing.
+            if (entry.revision != revision) tile.peekDirtyTextureMask(dirtyMaskScratch);
+            if (changedAround != 0) markEdges(changedAround, dirtyMaskScratch);
+            dirtyChunks = countBits(dirtyMaskScratch);
+            // Too many to draw here: the whole tile is drawn off the render thread.
+            full = dirtyChunks >= MAX_PARTIAL_CHUNKS_BEFORE_FULL;
         }
-        Arrays.fill(dirtyMaskScratch, 0L);
-        tile.consumeDirtyTextureMask(dirtyMaskScratch);
-        if (entry.revision == revision) Arrays.fill(dirtyMaskScratch, 0L);
-        if (!full && changedAround != 0) markEdges(changedAround, dirtyMaskScratch);
-        int dirtyChunks = full ? MapTile.CHUNKS_PER_TILE : countBits(dirtyMaskScratch);
-        MapTile.Tiles around = (tx, tz) -> store.peekLoadedTile(key.dimension(), tx, tz);
-        if (full || dirtyChunks >= MAX_PARTIAL_CHUNKS_BEFORE_FULL) {
-            NativeImage staging = ensureFullStaging();
-            writeFullTileToImage(tile, around, staging);
-            RenderSystem.getDevice().createCommandEncoder().writeToTexture(entry.texture, staging);
-        } else if (dirtyChunks > 0) {
+        if (full) {
+            startDraw(store, key, tile, entry, revision, signature);
+            return shown(entry);
+        }
+        tile.consumeDirtyTextureMask(scratchMask);
+        if (dirtyChunks > 0) {
+            MapTile.Tiles around = (tx, tz) -> store.peekLoadedTile(key.dimension(), tx, tz);
             uploadDirtyChunks(tile, around, dirtyMaskScratch, entry.texture);
         }
-        entry.colorSignature = signature;
         entry.revision = revision;
-        for (int k = 0; k < 8; k++) {
-            int tx = key.tx() + AROUND[k * 2];
-            int tz = key.tz() + AROUND[k * 2 + 1];
-            entry.aroundEdges[k] =
-                    store.peekLoadedTile(key.dimension(), tx, tz) == null
-                            ? 0L
-                            : store.edgeRevision(key.dimension(), tx, tz);
-        }
-        entry.initialized = true;
-        if (full) newUploadsThisFrame++;
+        System.arraycopy(aroundEdges(store, key), 0, entry.aroundEdges, 0, 8);
         markUsed(entry);
         return entry.view;
+    }
+
+    /** The image to draw for an entry being drawn: its previous one, or none yet. */
+    private @Nullable GpuTextureView shown(Entry entry) {
+        if (!entry.initialized) return null;
+        markUsed(entry);
+        return entry.view;
+    }
+
+    /**
+     * Starts drawing a whole tile off the render thread, from a snapshot of it and the ring of
+     * relief around it taken now; the changes the tile gets meanwhile are drawn after it.
+     */
+    private void startDraw(
+            MapTileStore store,
+            MapTileStore.TileKey key,
+            MapTile tile,
+            Entry entry,
+            long revision,
+            int signature) {
+        if (drawsInFlight >= MAX_DRAWS_IN_FLIGHT) return; // started on a later frame
+        // From here on, the tile's changes are drawn after this draw.
+        tile.consumeDirtyTextureMask(scratchMask);
+        MapTile.Snapshot snap = tile.snapshot();
+        TileRelief.Border border =
+                TileRelief.Border.of(
+                        key.tx(),
+                        key.tz(),
+                        (tx, tz) -> store.peekLoadedTile(key.dimension(), tx, tz));
+        SurfaceData.Colorizer colorizer = SurfaceData.colorizer();
+        int[] buffer = spareBuffers.poll();
+        int[] pixels = buffer != null ? buffer : new int[PIXELS];
+        drawsInFlight++;
+        entry.draw =
+                new Draw(
+                        revision,
+                        signature,
+                        aroundEdges(store, key),
+                        CompletableFuture.supplyAsync(
+                                () -> drawTile(snap, border, colorizer, pixels), DRAWERS));
+    }
+
+    /** Draws a whole tile into {@code pixels} as the staging image holds them (ABGR). */
+    private static int[] drawTile(
+            MapTile.Snapshot snap,
+            TileRelief.Border border,
+            SurfaceData.Colorizer colorizer,
+            int[] pixels) {
+        MapTile.rasterizeSnapshotArgb(snap, border, pixels, colorizer);
+        for (int i = 0; i < pixels.length; i++) pixels[i] = abgr(pixels[i]);
+        return pixels;
+    }
+
+    /** An ARGB color as {@link NativeImage} keeps it in memory (ABGR). */
+    private static int abgr(int argb) {
+        return (argb & 0xFF00FF00) | ((argb >>> 16) & 0xFF) | ((argb & 0xFF) << 16);
+    }
+
+    /** Uploads an entry's finished whole-tile draw, if it has one, as far as this frame allows. */
+    private void finishDraw(Entry entry) {
+        Draw draw = entry.draw;
+        if (draw == null || !draw.pixels.isDone()) return;
+        if (draw.pixels.isCompletedExceptionally()) {
+            entry.draw = null;
+            drawsInFlight--;
+            if (!warnedDrawFailure) {
+                warnedDrawFailure = true;
+                Pocket.LOGGER.warn("Map: could not draw a tile", draw.pixels.exceptionNow());
+            }
+            // Not tried again until the tile changes.
+            entry.revision = draw.revision;
+            entry.colorSignature = draw.colorSignature;
+            System.arraycopy(draw.aroundEdges, 0, entry.aroundEdges, 0, 8);
+            return;
+        }
+        if (uploadsThisFrame >= MAX_UPLOADS_PER_FRAME) return;
+        entry.draw = null;
+        drawsInFlight--;
+        int[] pixels = draw.pixels.join();
+        if (!entry.texture.isClosed()) {
+            uploadWhole(entry.texture, pixels);
+            entry.revision = draw.revision;
+            entry.colorSignature = draw.colorSignature;
+            System.arraycopy(draw.aroundEdges, 0, entry.aroundEdges, 0, 8);
+            entry.initialized = true;
+        }
+        recycle(pixels);
+    }
+
+    private void recycle(int[] pixels) {
+        if (spareBuffers.size() < 4) spareBuffers.add(pixels);
+    }
+
+    /** Copies a whole image (ABGR, as the staging image keeps it) to a texture in one go. */
+    private void uploadWhole(GpuTexture texture, int[] abgr) {
+        NativeImage staging = ensureFullStaging();
+        MemoryUtil.memIntBuffer(staging.getPointer(), PIXELS).put(0, abgr);
+        RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, staging);
+        uploadsThisFrame++;
     }
 
     /**
@@ -231,20 +398,12 @@ public final class MapTileTextures {
         if (entry == null) return null;
         long revision = store.revision(key);
         if (!entry.initialized || entry.revision != revision) {
-            boolean isNew = !entry.initialized;
-            if (isNew && newUploadsThisFrame >= MAX_NEW_UPLOADS_PER_FRAME) return null;
-            NativeImage staging = ensureFullStaging();
+            if (uploadsThisFrame >= MAX_UPLOADS_PER_FRAME) return shown(entry);
             int[] argb = lod.argb;
-            for (int y = 0; y < MapTile.TILE_PIXELS; y++) {
-                int row = y * MapTile.TILE_PIXELS;
-                for (int x = 0; x < MapTile.TILE_PIXELS; x++) {
-                    staging.setPixel(x, y, argb[row + x]);
-                }
-            }
-            RenderSystem.getDevice().createCommandEncoder().writeToTexture(entry.texture, staging);
+            for (int i = 0; i < PIXELS; i++) abgrScratch[i] = abgr(argb[i]);
+            uploadWhole(entry.texture, abgrScratch);
             entry.revision = revision;
             entry.initialized = true;
-            if (isNew) newUploadsThisFrame++;
         }
         markUsed(entry);
         return entry.view;
@@ -253,7 +412,7 @@ public final class MapTileTextures {
     private Entry obtain(MapTileStore.TileKey key, String label) {
         Entry entry = cache.get(key);
         if (entry != null) return entry;
-        if (newUploadsThisFrame >= MAX_NEW_UPLOADS_PER_FRAME) return null;
+        if (uploadsThisFrame >= MAX_UPLOADS_PER_FRAME) return null;
         GpuDevice device = RenderSystem.getDevice();
         GpuTexture texture =
                 device.createTexture(
@@ -289,9 +448,7 @@ public final class MapTileTextures {
     }
 
     public void closeAll() {
-        for (Entry entry : cache.values()) {
-            entry.close();
-        }
+        for (Entry entry : cache.values()) close(entry);
         cache.clear();
         if (fullStaging != null) {
             fullStaging.close();
@@ -305,6 +462,17 @@ public final class MapTileTextures {
         usedThisFrame = 0;
     }
 
+    /** Closes an entry's texture; a draw still running for it is dropped when done. */
+    private void close(Entry entry) {
+        Draw draw = entry.draw;
+        if (draw != null) {
+            entry.draw = null;
+            drawsInFlight--;
+            draw.pixels.thenAccept(this::recycle);
+        }
+        entry.close();
+    }
+
     private void evictIfNeeded() {
         int capacity = capacity();
         if (cache.size() <= capacity) return;
@@ -315,7 +483,7 @@ public final class MapTileTextures {
             // textures.
             if (candidate.lastUsedFrame >= frame - 1) continue;
             it.remove();
-            candidate.close();
+            close(candidate);
         }
     }
 
@@ -341,19 +509,6 @@ public final class MapTileTextures {
         return total;
     }
 
-    private void writeFullTileToImage(MapTile tile, MapTile.Tiles around, NativeImage image) {
-        // Each column's relief once for the whole tile, rather than once per chunk it borders.
-        relief.fill(tile, around);
-        for (int localIdx = 0; localIdx < MapTile.CHUNKS_PER_TILE; localIdx++) {
-            int lcx = localIdx & MapTile.TILE_MASK;
-            int lcz = localIdx >>> MapTile.TILE_SHIFT;
-            if (tile.status(localIdx) == SurfaceData.STATUS_PRESENT) {
-                relief.windows(localIdx, surfaceWindow, floorWindow);
-            }
-            writeOneChunkToImage(tile, localIdx, image, lcx << 4, lcz << 4);
-        }
-    }
-
     private void uploadDirtyChunks(
             MapTile tile, MapTile.Tiles around, long[] mask16, GpuTexture texture) {
         NativeImage staging = ensureChunkStaging();
@@ -366,50 +521,41 @@ public final class MapTileTextures {
                 int localIdx = (word << 6) | bit;
                 int dstX = (localIdx & MapTile.TILE_MASK) << 4;
                 int dstY = (localIdx >>> MapTile.TILE_SHIFT) << 4;
-                if (tile.status(localIdx) == SurfaceData.STATUS_PRESENT) {
-                    tile.reliefWindows(localIdx, around, surfaceWindow, floorWindow);
-                }
-                writeOneChunkToImage(tile, localIdx, staging, 0, 0);
+                writeOneChunkToImage(tile, around, localIdx, staging);
                 encoder.writeToTexture(texture, staging, 0, 0, dstX, dstY);
             }
         }
     }
 
-    /** Draws one chunk, shaded by the relief windows already filled for it. */
+    /** Draws one chunk into the 16×16 staging image. */
     private void writeOneChunkToImage(
-            MapTile tile, int localIdx, NativeImage image, int imgX, int imgY) {
+            MapTile tile, MapTile.Tiles around, int localIdx, NativeImage image) {
         int lcx = localIdx & MapTile.TILE_MASK;
         int lcz = localIdx >>> MapTile.TILE_SHIFT;
-        byte status = tile.status(localIdx);
-        if (status != SurfaceData.STATUS_PRESENT) {
-            for (int lz = 0; lz < SurfaceData.CHUNK_SIDE; lz++) {
-                for (int lx = 0; lx < SurfaceData.CHUNK_SIDE; lx++) {
-                    image.setPixel(imgX + lx, imgY + lz, 0);
-                }
-            }
-            return;
-        }
-        int off = tile.chunkDataOffset(localIdx);
-        SurfaceData.rasterizeChunkArgb(
-                tile.colorsArray(),
-                off,
-                tile.blocksArray(),
-                tile.columnsArray(),
-                off,
-                tile.layersOf(localIdx),
-                surfaceWindow,
-                floorWindow,
-                chunkPixelsScratch,
-                0,
-                0,
-                SurfaceData.CHUNK_SIDE,
-                ((tile.tileX << MapTile.TILE_SHIFT) + lcx) << 4,
-                ((tile.tileZ << MapTile.TILE_SHIFT) + lcz) << 4);
-        for (int lz = 0; lz < SurfaceData.CHUNK_SIDE; lz++) {
-            int row = lz << 4;
-            for (int lx = 0; lx < SurfaceData.CHUNK_SIDE; lx++) {
-                image.setPixel(imgX + lx, imgY + lz, chunkPixelsScratch[row + lx]);
+        if (tile.status(localIdx) != SurfaceData.STATUS_PRESENT) {
+            Arrays.fill(chunkPixelsScratch, 0);
+        } else {
+            int off = tile.chunkDataOffset(localIdx);
+            tile.reliefWindows(localIdx, around, surfaceWindow, floorWindow);
+            SurfaceData.rasterizeChunkArgb(
+                    tile.colorsArray(),
+                    off,
+                    tile.blocksArray(),
+                    tile.columnsArray(),
+                    off,
+                    tile.layersOf(localIdx),
+                    surfaceWindow,
+                    floorWindow,
+                    chunkPixelsScratch,
+                    0,
+                    0,
+                    SurfaceData.CHUNK_SIDE,
+                    ((tile.tileX << MapTile.TILE_SHIFT) + lcx) << 4,
+                    ((tile.tileZ << MapTile.TILE_SHIFT) + lcz) << 4);
+            for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+                chunkPixelsScratch[i] = abgr(chunkPixelsScratch[i]);
             }
         }
+        MemoryUtil.memIntBuffer(image.getPointer(), SurfaceData.COLUMNS).put(0, chunkPixelsScratch);
     }
 }
