@@ -223,6 +223,8 @@ public final class MapScreen extends Screen {
 
     private final MapHeatmap heatmap = new MapHeatmap();
     private final MapDetailLayer detail = new MapDetailLayer();
+    // The level of the image pyramid shown last frame (see MapLevels).
+    private int shownLevel;
     private List<BlockScanner.HeatScan> heatScans = List.of();
     private MapContextMenu contextMenu;
     private boolean mode3D;
@@ -2038,19 +2040,14 @@ public final class MapScreen extends Screen {
 
         double ppb = Math.pow(2.0, logZoom);
         // Pick the level by real screen pixels, not GUI pixels: zoomed in, level 0 is drawn crisp
-        // (nearest pixel); zoomed out, the finest level is used until its pixels are half a screen
-        // pixel and smoothed only while shrinking, never stretched (which blurs). The next level
-        // is exactly that halving averaged, so switching levels is barely visible.
+        // (nearest pixel); zoomed out, each level until its pixels are about 0.7 screen pixels
+        // (see MapLevels), smoothed. The next level is that level's pixels averaged by twos, so
+        // switching levels is barely visible.
         double guiScale = minecraft == null ? 1.0 : minecraft.getWindow().getGuiScale();
         double blocksPerScreenPixel = 1.0 / (ppb * Math.max(1.0, guiScale));
         boolean shrinking = blocksPerScreenPixel > 1.0;
-        int desiredLod =
-                shrinking
-                        ? Math.clamp(
-                                (int) Math.floor(Math.log(blocksPerScreenPixel) / Math.log(2.0)),
-                                0,
-                                MapTileStore.MAX_LOD)
-                        : 0;
+        int desiredLod = MapLevels.level(blocksPerScreenPixel, shownLevel);
+        shownLevel = desiredLod;
 
         double halfW = width * 0.5 / ppb;
         double halfH = (height - top) * 0.5 / ppb;
