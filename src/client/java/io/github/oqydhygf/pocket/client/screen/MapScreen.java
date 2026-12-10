@@ -56,6 +56,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
@@ -392,6 +393,21 @@ public final class MapScreen extends Screen {
      */
     double[] viewForTest() {
         return new double[] {targetCenterX, targetCenterZ, targetLogZoom, viewLogZoom, tilt3D};
+    }
+
+    /** The open menu's row labels, top first, or none without a menu (tests). */
+    List<String> contextMenuLabelsForTest() {
+        return contextMenu == null ? List.of() : contextMenu.labels();
+    }
+
+    /** The middle of the open menu's row labeled {@code label}, in GUI pixels, or null (tests). */
+    int[] contextMenuRowForTest(String label) {
+        return contextMenu == null ? null : contextMenu.rowCenter(label);
+    }
+
+    /** The selection readout as shown, or an empty string without a selection (tests). */
+    String selectionReadoutForTest() {
+        return String.join(" ", selectionReadout());
     }
 
     /** Where a world column is on the 2D map, in GUI pixels (tests). */
@@ -2584,6 +2600,7 @@ public final class MapScreen extends Screen {
         }
 
         if (legendShown() && !legendHasPicker) renderHeatmapLegend(graphics);
+        renderSelectionReadout(graphics, bottom);
 
         int scaleBarX = renderScaleBar(graphics, bottom);
         if (mouseY >= top && contextMenu == null) {
@@ -2603,6 +2620,80 @@ public final class MapScreen extends Screen {
     }
 
     private static final int READOUT_HEIGHT = 16;
+
+    /**
+     * The chunks selected in this dimension, above the coordinates (and the heatmap's legend): how
+     * many, the blocks they cover, and the box they span.
+     */
+    private void renderSelectionReadout(GuiGraphicsExtractor graphics, int bottom) {
+        List<String> parts = selectionReadout();
+        if (parts.isEmpty()) return;
+        int y = (legendShown() ? legendBounds()[1] : bottom - READOUT_HEIGHT) - 4 - READOUT_HEIGHT;
+        int w = 6;
+        for (int i = 0; i < parts.size(); i++) {
+            w += font.width(parts.get(i)) + (i % 2 == 0 ? 3 : 8);
+        }
+        w += 6 - 8;
+        if (w > width - 16) return;
+        PocketStyle.glass(graphics, 8, y, w, READOUT_HEIGHT);
+        int tx = 8 + 6;
+        for (int i = 0; i < parts.size(); i++) {
+            boolean label = i % 2 == 0;
+            graphics.text(
+                    font,
+                    parts.get(i),
+                    tx,
+                    y + 4,
+                    label ? PocketStyle.MUTED : PocketStyle.TEXT,
+                    false);
+            tx += font.width(parts.get(i)) + (label ? 3 : 8);
+        }
+    }
+
+    /**
+     * The selection readout's parts, a label then its value: the chunks selected in this dimension,
+     * the blocks they cover, and the box they span; none without a selection.
+     */
+    private List<String> selectionReadout() {
+        MapClientService map = PocketClient.map();
+        if (map == null || dimension == null) return List.of();
+        MapChunkSelection.Extent extent = map.selection().extent(dimension);
+        if (extent == null) return List.of();
+        return List.of(
+                UiText.text("Selected"),
+                extent.chunks() == 1
+                        ? UiText.text("1 chunk")
+                        : UiText.format("%s chunks", extent.chunks()),
+                UiText.text("Area"),
+                UiText.format("%s blocks", extent.blocks()),
+                "X",
+                UiText.format("%s to %s", extent.minX(), extent.maxX()),
+                "Z",
+                UiText.format("%s to %s", extent.minZ(), extent.maxZ()));
+    }
+
+    /**
+     * The lowest and highest block of a dimension: the world's own where the player is, else its
+     * dimension type's, else the overworld's.
+     */
+    private int[] worldHeight(String dim) {
+        ClientLevel level = minecraft == null ? null : minecraft.level;
+        if (level == null) return new int[] {-64, 319};
+        if (dim.equals(level.dimension().identifier().toString())) {
+            return new int[] {level.getMinY(), level.getMinY() + level.getHeight() - 1};
+        }
+        Identifier id = Identifier.tryParse(dim);
+        var type =
+                id == null
+                        ? null
+                        : level.registryAccess()
+                                .lookupOrThrow(Registries.DIMENSION_TYPE)
+                                .getValue(id);
+        return type == null
+                ? new int[] {level.getMinY(), level.getMinY() + level.getHeight() - 1}
+                : new int[] {type.minY(), type.minY() + type.height() - 1};
+    }
+
     private static final int COMPASS_SIZE = 30;
 
     /**
@@ -3215,19 +3306,29 @@ public final class MapScreen extends Screen {
                                 showNotice(UiText.component("Right-click and drag to select more"));
                             }
                         }));
-        int count = selection.count(dim);
-        if (count > 0) {
-            items.add(
-                    MapContextMenu.Item.of(
-                            MapContextMenu.CLEAR_SELECTION,
-                            count == 1
-                                    ? UiText.component("Clear selection (1 chunk)")
-                                    : UiText.component("Clear selection (%s chunks)", count),
-                            () -> {
-                                selection.clear(dim);
-                                showNotice(UiText.component("Selection cleared"));
-                            }));
-        }
+        MapChunkSelection.Extent extent = selection.extent(dim);
+        if (extent == null) return;
+        // What can be done with every selected chunk of this dimension.
+        items.add(MapContextMenu.Item.header(UiText.component("Selection")));
+        items.add(
+                MapContextMenu.Item.of(
+                        MapContextMenu.COPY,
+                        UiText.component("Copy bounds"),
+                        () -> {
+                            int[] height = worldHeight(dim);
+                            MapActions.copy(minecraft, extent.box(height[0], height[1]));
+                            showNotice(UiText.component("Copied to clipboard"));
+                        }));
+        items.add(
+                MapContextMenu.Item.of(
+                        MapContextMenu.CLEAR_SELECTION,
+                        extent.chunks() == 1
+                                ? UiText.component("Clear selection (1 chunk)")
+                                : UiText.component("Clear selection (%s chunks)", extent.chunks()),
+                        () -> {
+                            selection.clear(dim);
+                            showNotice(UiText.component("Selection cleared"));
+                        }));
     }
 
     /**

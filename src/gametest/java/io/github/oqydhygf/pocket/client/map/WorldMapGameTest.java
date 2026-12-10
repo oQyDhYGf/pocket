@@ -26,6 +26,7 @@ import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -384,9 +385,48 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             !((MapScreen) client.gui.screen()).contextMenuOpen(),
                             "A right drag must not open the menu");
                 });
+        context.runOnClient(
+                client -> {
+                    String readout =
+                            MapScreenAccess.selectionReadout((MapScreen) client.gui.screen());
+                    check(
+                            readout.equals(
+                                    "Selected 3 chunks Area 768 blocks X 64 to 111 Z -16 to -1"),
+                            "The readout must show what is selected, not " + readout);
+                });
         context.takeScreenshot("map-chunk-selection");
 
-        // 2. Closed and opened again, the map keeps them.
+        // 2. A right click on the map offers what can be done with the selection; its bounds copy
+        // as commands take them, over the world's height.
+        double[] onSelection = windowPos(context, 88, -8);
+        context.getInput().setCursorPos(onSelection[0], onSelection[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(2);
+        context.runOnClient(
+                client -> {
+                    List<String> labels =
+                            MapScreenAccess.contextMenuLabels((MapScreen) client.gui.screen());
+                    check(
+                            labels.containsAll(
+                                    List.of(
+                                            "Deselect chunk",
+                                            "Selection",
+                                            "Copy bounds",
+                                            "Clear selection (3 chunks)")),
+                            "The menu must offer the selection's actions, not " + labels);
+                });
+        context.takeScreenshot("map-selection-menu");
+        clickMenuRow(context, "Copy bounds");
+        context.runOnClient(
+                client ->
+                        check(
+                                client.keyboardHandler
+                                        .getClipboard()
+                                        .equals("64 -64 -16 111 319 -1"),
+                                "Copy bounds must copy the box, not "
+                                        + client.keyboardHandler.getClipboard()));
+
+        // 3. Closed and opened again, the map keeps them.
         context.setScreen(() -> null);
         context.runOnClient(client -> MapScreen.open(client, null));
         context.waitForScreen(MapScreen.class);
@@ -397,7 +437,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                 "The selection must stay when the map is opened again"));
         openFlatMap(context, 88, -8, 1.0);
 
-        // 3. A drag from a selected chunk deselects.
+        // 4. A drag from a selected chunk deselects.
         rightDrag(context, 88, -8, 104, -8);
         context.runOnClient(
                 client -> {
@@ -408,7 +448,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     + selection.count(overworld));
                 });
 
-        // 4. A quick right click still opens the menu.
+        // 5. A quick right click still opens the menu.
         double[] spot = windowPos(context, 120, -8);
         context.getInput().setCursorPos(spot[0], spot[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
@@ -422,7 +462,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
-        // 5. A slow right click held still on a selected chunk opens the menu too, and leaves the
+        // 6. A slow right click held still on a selected chunk opens the menu too, and leaves the
         // selection as it was.
         double[] selected = windowPos(context, 72, -8);
         context.getInput().setCursorPos(selected[0], selected[1]);
@@ -449,7 +489,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
-        // 6. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
+        // 7. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
         context.runOnClient(
                 client -> {
                     MapChunkSelection selection = PocketClient.map().selection();
@@ -461,6 +501,31 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.waitTicks(4);
         context.takeScreenshot("map-chunk-selection-far");
         context.runOnClient(client -> PocketClient.map().selection().clearAll());
+    }
+
+    /** Clicks the open right-click menu's row labeled {@code label}. */
+    private static void clickMenuRow(ClientGameTestContext context, String label) {
+        double[] point =
+                context.computeOnClient(
+                        client -> {
+                            int[] gui =
+                                    MapScreenAccess.contextMenuRow(
+                                            (MapScreen) client.gui.screen(), label);
+                            check(gui != null, "The menu must have a row labeled " + label);
+                            var window = client.getWindow();
+                            return new double[] {
+                                gui[0]
+                                        * (double) window.getScreenWidth()
+                                        / window.getGuiScaledWidth(),
+                                gui[1]
+                                        * (double) window.getScreenHeight()
+                                        / window.getGuiScaledHeight()
+                            };
+                        });
+        context.getInput().setCursorPos(point[0], point[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+        context.getInput().setCursorPos(0, 0);
     }
 
     /** Holds right-click on the 2D map at one block and lets go at another, moving in steps. */

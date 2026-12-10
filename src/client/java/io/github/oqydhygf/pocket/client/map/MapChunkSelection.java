@@ -1,11 +1,13 @@
 package io.github.oqydhygf.pocket.client.map;
 
+import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.longs.LongSets;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.world.level.ChunkPos;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The chunks selected on the map, per dimension, for the world the client is in: kept while the map
@@ -13,6 +15,27 @@ import net.minecraft.world.level.ChunkPos;
  */
 public final class MapChunkSelection {
     private final Map<String, LongOpenHashSet> byDimension = new HashMap<>();
+    // Worked out once per change of a dimension's selection, as the map shows it every frame.
+    private final Map<String, Extent> extents = new HashMap<>();
+
+    /**
+     * What a dimension's selection covers: how many chunks, and the blocks they span from one
+     * corner to the other (both included).
+     */
+    public record Extent(int chunks, int minX, int minZ, int maxX, int maxZ) {
+        /** How many blocks the selected chunks cover, from above. */
+        public long blocks() {
+            return chunks * 256L;
+        }
+
+        /**
+         * The box from corner to corner, from {@code minY} to {@code maxY}, as commands (and
+         * WorldEdit) take it: {@code minX minY minZ maxX maxY maxZ}.
+         */
+        public String box(int minY, int maxY) {
+            return minX + " " + minY + " " + minZ + " " + maxX + " " + maxY + " " + maxZ;
+        }
+    }
 
     /** Whether chunk {@code (cx, cz)} of a dimension is selected. */
     public boolean contains(String dimension, int cx, int cz) {
@@ -27,11 +50,17 @@ public final class MapChunkSelection {
      */
     public boolean set(String dimension, int cx, int cz, boolean selected) {
         long chunk = ChunkPos.pack(cx, cz);
-        if (selected)
-            return byDimension.computeIfAbsent(dimension, d -> new LongOpenHashSet()).add(chunk);
+        if (selected) {
+            if (!byDimension.computeIfAbsent(dimension, d -> new LongOpenHashSet()).add(chunk)) {
+                return false;
+            }
+            extents.remove(dimension);
+            return true;
+        }
         LongOpenHashSet chunks = byDimension.get(dimension);
         if (chunks == null || !chunks.remove(chunk)) return false;
         if (chunks.isEmpty()) byDimension.remove(dimension);
+        extents.remove(dimension);
         return true;
     }
 
@@ -75,13 +104,41 @@ public final class MapChunkSelection {
         return chunks == null ? LongSets.EMPTY_SET : LongSets.unmodifiable(chunks);
     }
 
+    /** What a dimension's selection covers, or {@code null} when nothing is selected there. */
+    public @Nullable Extent extent(String dimension) {
+        LongOpenHashSet chunks = byDimension.get(dimension);
+        if (chunks == null || chunks.isEmpty()) return null;
+        Extent extent = extents.get(dimension);
+        if (extent != null) return extent;
+        int minX = Integer.MAX_VALUE;
+        int minZ = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxZ = Integer.MIN_VALUE;
+        LongIterator it = chunks.iterator();
+        while (it.hasNext()) {
+            long chunk = it.nextLong();
+            int cx = ChunkPos.getX(chunk);
+            int cz = ChunkPos.getZ(chunk);
+            minX = Math.min(minX, cx);
+            minZ = Math.min(minZ, cz);
+            maxX = Math.max(maxX, cx);
+            maxZ = Math.max(maxZ, cz);
+        }
+        extent =
+                new Extent(chunks.size(), minX << 4, minZ << 4, (maxX << 4) + 15, (maxZ << 4) + 15);
+        extents.put(dimension, extent);
+        return extent;
+    }
+
     /** Deselects every chunk of a dimension. */
     public void clear(String dimension) {
         byDimension.remove(dimension);
+        extents.remove(dimension);
     }
 
     /** Deselects everything, in every dimension. */
     public void clearAll() {
         byDimension.clear();
+        extents.clear();
     }
 }

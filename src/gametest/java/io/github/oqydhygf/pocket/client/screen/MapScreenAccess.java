@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import java.util.List;
 
 /** Game-test access to map controls that need no mouse or keyboard input. */
 public final class MapScreenAccess {
@@ -44,6 +45,21 @@ public final class MapScreenAccess {
      */
     public static double[] view(MapScreen screen) {
         return screen.viewForTest();
+    }
+
+    /** The open right-click menu's row labels, top first, or none without a menu. */
+    public static List<String> contextMenuLabels(MapScreen screen) {
+        return screen.contextMenuLabelsForTest();
+    }
+
+    /** The middle of the open menu's row labeled {@code label}, in GUI pixels, or null. */
+    public static int[] contextMenuRow(MapScreen screen, String label) {
+        return screen.contextMenuRowForTest(label);
+    }
+
+    /** The selection readout as shown, or an empty string without a selection. */
+    public static String selectionReadout(MapScreen screen) {
+        return screen.selectionReadoutForTest();
     }
 
     /** Where a world column is on the 2D map, in GUI pixels. */

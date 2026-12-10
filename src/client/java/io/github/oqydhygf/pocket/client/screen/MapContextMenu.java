@@ -12,8 +12,8 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * A small popup menu opened by right-clicking the map: a title row (the clicked coordinates or
- * waypoint) followed by actions, each with a small icon. Disabled actions stay listed with the
- * reason as their tooltip; destructive ones are red.
+ * waypoint) followed by actions, each with a small icon, which headers can gather into groups.
+ * Disabled actions stay listed with the reason as their tooltip; destructive ones are red.
  */
 final class MapContextMenu {
     private static final int ROW = 15;
@@ -35,7 +35,7 @@ final class MapContextMenu {
     private static final int DANGER_TEXT = 0xFFF2A3A5;
 
     record Item(
-            Identifier icon,
+            @Nullable Identifier icon,
             Component label,
             boolean enabled,
             @Nullable Component confirm,
@@ -43,6 +43,15 @@ final class MapContextMenu {
             Runnable action) {
         static Item of(Identifier icon, Component label, Runnable action) {
             return new Item(icon, label, true, null, null, action);
+        }
+
+        /** The name of a group of the actions after it: a quiet row that does nothing. */
+        static Item header(Component label) {
+            return new Item(null, label, false, null, null, () -> {});
+        }
+
+        boolean isHeader() {
+            return icon == null;
         }
 
         /**
@@ -101,6 +110,21 @@ final class MapContextMenu {
                                 Math.max(minY, screenHeight - height - 4));
     }
 
+    /** The rows' labels, top first (tests). */
+    List<String> labels() {
+        return items.stream().map(item -> item.label.getString()).toList();
+    }
+
+    /** The middle of the row labeled {@code label}, or {@code null} without one (tests). */
+    int @Nullable [] rowCenter(String label) {
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).label.getString().equals(label)) {
+                return new int[] {x + width / 2, y + 2 + ROW * (i + 1) + ROW / 2};
+            }
+        }
+        return null;
+    }
+
     boolean contains(double mx, double my) {
         return mx >= x && mx < x + width && my >= y && my < y + height;
     }
@@ -146,6 +170,18 @@ final class MapContextMenu {
         for (int i = 0; i < items.size(); i++) {
             Item item = items.get(i);
             int ry = y + 2 + ROW * (i + 1);
+            if (item.isHeader()) {
+                // A line above it, and its name as quiet as the title.
+                graphics.fill(x + 1, ry, x + width - 1, ry + 1, PocketStyle.LINE);
+                graphics.text(
+                        font,
+                        PocketStyle.fit(font, item.label.getString(), width - PAD * 2),
+                        x + PAD,
+                        ry + (ROW - 8) / 2 + 1,
+                        PocketStyle.FAINT,
+                        false);
+                continue;
+            }
             boolean confirming = i == armed;
             if (confirming) {
                 graphics.fill(x + 1, ry, x + width - 1, ry + ROW, PocketStyle.RED);
