@@ -14,7 +14,7 @@ permissions:
 jobs:
   client:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
@@ -30,7 +30,34 @@ jobs:
           cache-provider: basic
       - name: Install graphical runtime
         run: sudo apt-get update && sudo apt-get install -y xvfb libgl1-mesa-dri libglx-mesa0 libopenal1 libxrandr2 libxcursor1 libxi6 libxinerama1
-      - run: xvfb-run -a -s '-screen 0 1280x720x24' ./gradlew runClientGameTest
+      - name: Run client game tests
+        # The test framework's timeouts count game ticks, so a client or server thread that
+        # blocks hangs the run without a word. If the tests are still going after
+        # WATCHDOG_MINUTES, log where every thread of the game is and stop it, while the job
+        # still has time to upload its evidence.
+        env:
+          WATCHDOG_MINUTES: '20'
+        run: |
+          (
+            sleep "$((WATCHDOG_MINUTES * 60))" || exit 0
+            echo "::error::Client game tests still running after $WATCHDOG_MINUTES minutes: dumping threads and stopping the game"
+            jvms=$(jcmd -l | grep -v sun.tools.jcmd || true)
+            # The game, not Gradle's own processes; all of them if the game is not running.
+            hung=$(grep -v org.gradle <<<"$jvms" || true)
+            [ -n "$hung" ] || hung=$jvms
+            while read -r pid name; do
+              [ -n "$pid" ] || continue
+              echo "::group::Threads of $name (pid $pid)"
+              timeout 60 jstack -l "$pid" || echo "Could not dump the threads of pid $pid"
+              echo "::endgroup::"
+            done <<<"$hung"
+            while read -r pid name; do
+              [ -n "$pid" ] && kill -9 "$pid" || true
+            done <<<"$hung"
+          ) &
+          watchdog=$!
+          trap 'kill "$watchdog" $(pgrep -P "$watchdog") 2>/dev/null || true' EXIT
+          xvfb-run -a -s '-screen 0 1280x720x24' ./gradlew runClientGameTest
       - uses: actions/upload-artifact@v7
         if: always()
         with:
