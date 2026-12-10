@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.map;
 
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
@@ -64,6 +65,9 @@ public final class SurfaceNames {
                 }
             };
 
+    // More names than any game has block states: only junk could grow the cache further.
+    private static final int MAX_PARSED_NAMES = 1 << 20;
+
     private SurfaceNames() {}
 
     /**
@@ -80,16 +84,28 @@ public final class SurfaceNames {
             byId[id] = state;
             if (state != null) ids.putIfAbsent(state, id);
         }
+        // Every tile load and save names the same few hundred states again, so each is worked
+        // out once. Names are immutable, so threads may share them without locking.
+        String[] names = new String[size];
+        ConcurrentHashMap<String, Integer> parsed = new ConcurrentHashMap<>();
         return new Blocks() {
             @Override
             public String name(int stateId) {
-                return stateId <= 0 || stateId >= byId.length ? "" : stateName(byId[stateId]);
+                if (stateId <= 0 || stateId >= byId.length) return "";
+                String name = names[stateId];
+                if (name == null) names[stateId] = name = stateName(byId[stateId]);
+                return name;
             }
 
             @Override
             public int id(String name) {
+                Integer known = parsed.get(name);
+                if (known != null) return known;
                 BlockState state = parseState(name);
-                return state == null ? 0 : ids.getInt(state);
+                int id = state == null ? 0 : ids.getInt(state);
+                // Bounded by the names saved tiles hold: every state, plus a few of removed mods.
+                if (parsed.size() < MAX_PARSED_NAMES) parsed.put(name, id);
+                return id;
             }
         };
     }

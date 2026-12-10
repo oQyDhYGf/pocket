@@ -429,10 +429,14 @@ final class MalformedMapDataTest {
             int id = Block.getId(state);
             assertEquals(SurfaceNames.stateName(id), fixed.name(id));
             assertEquals(id, fixed.id(fixed.name(id)));
+            // Worked out once: every tile load names the same states again.
+            assertSame(fixed.name(id), fixed.name(id));
+            assertEquals(id, fixed.id(fixed.name(id)));
         }
         assertEquals("", fixed.name(0));
         assertEquals("", fixed.name(Integer.MAX_VALUE));
         assertEquals(0, fixed.id("minecraft:no_such_block"));
+        assertEquals(0, fixed.id("minecraft:no_such_block"), "Unknown names are remembered too");
     }
 
     static SurfaceNames.Biomes biomes(String name, int id) {
