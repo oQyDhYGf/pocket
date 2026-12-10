@@ -313,14 +313,38 @@ final class MapDetailLayer {
 
     /** Drops the meshes of chunks not drawn lately, beyond {@link #MAX_MESHES}. */
     private void evictMeshes() {
-        if (meshes.size() <= MAX_MESHES) return;
+        evictMeshes(meshes, MAX_MESHES, frame);
+    }
+
+    /**
+     * Drops least-recently-used meshes beyond {@code cap}, never dropping those from {@code frame}.
+     */
+    static void evictMeshes(Long2ObjectOpenHashMap<MapDetailMesh> meshes, int cap, long frame) {
+        if (meshes.size() <= cap) return;
         long[] used = new long[meshes.size()];
         int i = 0;
         for (MapDetailMesh mesh : meshes.values()) used[i++] = mesh.lastUsedFrame;
         Arrays.sort(used);
-        long oldestKept = used[used.length - MAX_MESHES];
-        meshes.values()
-                .removeIf(mesh -> mesh.lastUsedFrame < oldestKept && mesh.lastUsedFrame < frame);
+        long oldestKept = used[used.length - cap];
+        int excess = meshes.size() - cap;
+        var it = meshes.values().iterator();
+        while (excess > 0 && it.hasNext()) {
+            MapDetailMesh mesh = it.next();
+            if (mesh.lastUsedFrame < oldestKept && mesh.lastUsedFrame < frame) {
+                it.remove();
+                excess--;
+            }
+        }
+        if (excess > 0) {
+            it = meshes.values().iterator();
+            while (excess > 0 && it.hasNext()) {
+                MapDetailMesh mesh = it.next();
+                if (mesh.lastUsedFrame == oldestKept && mesh.lastUsedFrame < frame) {
+                    it.remove();
+                    excess--;
+                }
+            }
+        }
     }
 
     /**

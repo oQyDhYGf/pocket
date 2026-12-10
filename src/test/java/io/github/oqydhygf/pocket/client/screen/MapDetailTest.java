@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -206,6 +207,27 @@ class MapDetailTest {
             // Change neighbor's bordering edge chunk: now invalidated.
             store.putChunk(dim, 32, 0, stone, 0, h64, 0, 2L);
             assertTrue(MapDetailLayer.aroundEdgesChanged(store, dim, 31, 0, recorded));
+        }
+    }
+
+    @Test
+    void meshEvictionCapsTiedFramesWithoutDroppingCurrentFrame() {
+        Long2ObjectOpenHashMap<MapDetailMesh> cache = new Long2ObjectOpenHashMap<>();
+        for (int i = 0; i < 10; i++) {
+            MapDetailMesh mesh = new MapDetailMesh();
+            mesh.lastUsedFrame = 1;
+            cache.put(MapDetailLayer.chunkKey(i, 0), mesh);
+        }
+        for (int i = 0; i < 3; i++) {
+            MapDetailMesh mesh = new MapDetailMesh();
+            mesh.lastUsedFrame = 2;
+            cache.put(MapDetailLayer.chunkKey(i, 1), mesh);
+        }
+        MapDetailLayer.evictMeshes(cache, 8, 2);
+        assertEquals(8, cache.size(), "trimmed cleanly to cap even when older frames tie");
+        for (int i = 0; i < 3; i++) {
+            assertNotNull(
+                    cache.get(MapDetailLayer.chunkKey(i, 1)), "current frame meshes never evicted");
         }
     }
 
