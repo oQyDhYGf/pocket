@@ -117,12 +117,13 @@ public final class MapScreen extends Screen {
     // A right press in 3D pans only once it is clearly a drag: held this long or moved this far
     // past the click slop. Quicker, shorter ones are clicks, even with the mouse moving.
     private static final long RIGHT_DRAG_NANOS = 200_000_000L;
+    private static final int RIGHT_DRAG_SLOP = 24;
     // Selected chunks: a wash over them and a line around each selected area.
     private static final int SELECTION_WASH = 0x40EBB352;
     private static final int SELECTION_EDGE = 0xFFEBB352;
     // The single pixels the selection washed this frame, far out where chunks share them.
     private final LongOpenHashSet selectionPixels = new LongOpenHashSet();
-    private static final int RIGHT_DRAG_SLOP = 24;
+
     private static final int LEGEND_WIDTH = 168;
     private static final int LEGEND_PAD = 6;
 
