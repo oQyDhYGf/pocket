@@ -91,6 +91,8 @@ public final class MapTile {
     private boolean fullTextureDirty = true;
     private boolean dirtyDisk;
     private boolean dirtyLod;
+    // Read from a file of an older layout whose every block and biome name is still known.
+    private boolean olderLayout;
 
     public MapTile(int tileX, int tileZ) {
         this.tileX = tileX;
@@ -178,6 +180,14 @@ public final class MapTile {
     /** Marks the tile as needing another save (e.g. after a failed write). */
     public void markDirtyDisk() {
         dirtyDisk = true;
+    }
+
+    /**
+     * Whether this tile was read from a file of an older layout and saving it again loses nothing:
+     * every block and biome it names is still known (a mod's blocks would be forgotten otherwise).
+     */
+    public boolean savesToNewerLayout() {
+        return olderLayout;
     }
 
     public boolean isDirtyLod() {
@@ -859,12 +869,16 @@ public final class MapTile {
             throw new IOException("Invalid block palette size: " + paletteSize);
         }
         int[] palette = new int[paletteSize + 1];
+        boolean allKnown = true;
         for (int i = 1; i <= paletteSize; i++) {
             String stateName = in.readUTF();
             String biomeName = in.readUTF();
-            palette[i] =
-                    SurfaceData.packBlock(
-                            blocks.id(stateName), biomeName.isEmpty() ? -1 : biomes.id(biomeName));
+            int state = blocks.id(stateName);
+            int biome = biomeName.isEmpty() ? -1 : biomes.id(biomeName);
+            if ((state == 0 && !stateName.isEmpty()) || (biome < 0 && !biomeName.isEmpty())) {
+                allKnown = false;
+            }
+            palette[i] = SurfaceData.packBlock(state, biome);
         }
         int present = in.readInt();
         if (present < 0 || present > CHUNKS_PER_TILE) {
@@ -904,6 +918,7 @@ public final class MapTile {
         }
         in.requireEnd();
         tile.fullTextureDirty = true;
+        tile.olderLayout = allKnown;
         return tile;
     }
 

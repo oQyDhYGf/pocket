@@ -284,7 +284,10 @@ public final class MapTileStore implements AutoCloseable {
         writer.submit(() -> rebuildAllLodsOnWriter(dimension, done));
     }
 
-    /** Lists a dimension's saved level-0 tiles and starts redrawing their LOD parents. */
+    /**
+     * Lists a dimension's saved level-0 tiles and starts redrawing their LOD parents. Tiles of an
+     * older layout, read for it anyway, are saved again in the current one.
+     */
     private void rebuildAllLodsOnWriter(String dimension, CompletableFuture<Void> done) {
         int signature = lodSignature;
         Path folder = worldDir.resolve(dimensionFolderName(dimension));
@@ -347,17 +350,21 @@ public final class MapTileStore implements AutoCloseable {
                 TileKey key = new TileKey(dimension, 0, coord[0], coord[1]);
                 MapTile.Snapshot snap = inFlightWrites.get(key);
                 if (snap == null) {
+                    Path path = tilePath(dimension, coord[0], coord[1]);
+                    MapTile tile;
                     try {
-                        snap =
-                                MapTile.readFile(
-                                                tilePath(dimension, coord[0], coord[1]),
-                                                coord[0],
-                                                coord[1],
-                                                blocks,
-                                                biomes)
-                                        .snapshot();
+                        tile = MapTile.readFile(path, coord[0], coord[1], blocks, biomes);
                     } catch (IOException | RuntimeException exception) {
                         continue; // reported (and backed up) when the tile itself is loaded
+                    }
+                    snap = tile.snapshot();
+                    if (tile.savesToNewerLayout() && !unwritableTiles.contains(key)) {
+                        // Read anyway: saved again in the current layout, it takes less room.
+                        try {
+                            MapTile.writeFile(path, snap, blocks, biomes);
+                        } catch (IOException | RuntimeException exception) {
+                            // It stays as it is, and is saved anew once it changes.
+                        }
                     }
                 }
                 batch.put(key, snap);

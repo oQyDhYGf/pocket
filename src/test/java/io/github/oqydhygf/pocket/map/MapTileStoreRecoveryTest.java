@@ -393,6 +393,64 @@ final class MapTileStoreRecoveryTest {
     }
 
     @Test
+    void tilesOfOlderLayoutsAreSavedAgainInTheCurrentOneOnTheFullRedraw() throws Exception {
+        Path kept;
+        Path moved;
+        MapTile tile;
+        try (MapTileStore store = open("migrate")) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            store.putChunk(DIM, 40, 0, STONE, 0, H64, 0, 2L);
+            store.flush();
+            moved = store.tilePath(DIM, 0, 0);
+            kept = store.tilePath(DIM, 1, 0);
+            tile = MapTile.readFile(moved, 0, 0);
+        }
+        TileColumnsTest.writeLayout7(
+                moved, tile.snapshot(), SurfaceNames.CURRENT, SurfaceNames.NO_BIOMES);
+        // A tile naming a block the game no longer has would lose its name: it is left alone.
+        SurfaceNames.Blocks withModBlock =
+                new SurfaceNames.Blocks() {
+                    @Override
+                    public String name(int stateId) {
+                        return "somemod:gone_block";
+                    }
+
+                    @Override
+                    public int id(String name) {
+                        return 0;
+                    }
+                };
+        int[] words = new int[SurfaceData.COLUMNS];
+        Arrays.fill(words, SurfaceData.packBlock(1, -1));
+        MapTile modded = new MapTile(1, 0);
+        modded.putChunk(
+                MapTile.localIndex(40, 0), STONE, 0, H64, 0, words, null, 0, null, 2L, true);
+        TileColumnsTest.writeLayout7(kept, modded.snapshot(), withModBlock, SurfaceNames.NO_BIOMES);
+        byte[] keptBefore = Files.readAllBytes(kept);
+        assertEquals(7, layoutOf(moved));
+        // Images drawn by another version (or not known to be drawn by this one) are all
+        // redrawn when the store opens.
+        Files.deleteIfExists(
+                MapTileStore.worldDirectory(tempDir, "migrate")
+                        .resolve(MapTileStore.dimensionFolderName(DIM))
+                        .resolve("lod-palette.txt"));
+        try (MapTileStore store = open("migrate")) {
+            store.flush();
+        }
+        assertEquals(8, layoutOf(moved));
+        TileColumnsTest.assertSameTile(tile, MapTile.readFile(moved, 0, 0));
+        assertArrayEquals(keptBefore, Files.readAllBytes(kept));
+        assertEquals(List.of(), warnings);
+    }
+
+    /** The layout a tile file was saved in. */
+    private static int layoutOf(Path file) throws IOException {
+        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+            return ByteBuffer.wrap(in.readNBytes(8)).getInt(4);
+        }
+    }
+
+    @Test
     void tilesOfOlderLayoutsReadTheirFloorAsALayer() throws Exception {
         int sand = Block.getId(Blocks.SAND.defaultBlockState());
         // Pocket 1.0.0 (layout 1), layout 5 and Pocket 1.1.0 (layout 6, format 5).
