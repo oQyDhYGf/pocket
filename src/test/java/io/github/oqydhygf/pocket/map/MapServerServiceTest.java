@@ -6,13 +6,16 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.Test;
 
@@ -124,4 +127,48 @@ final class MapServerServiceTest {
         // Biomes are kept: the map tints grass, foliage and water by them.
         assertTrue(parsedSec.contains("biomes"));
     }
+
+    @Test
+    void aFastSyncPaysTokensFromTheChunkItIsNoLongerAllowed() {
+        AtomicBoolean allowed = new AtomicBoolean(true);
+        MapServerService.PlayerState player =
+                new MapServerService.PlayerState(null, new MapServerConfig(), allowed::get);
+        MapServerService.SurfaceBatch batch =
+                new MapServerService.SurfaceBatch(
+                        player,
+                        Identifier.parse("minecraft:overworld"),
+                        1,
+                        new long[] {0L, 1L, 2L},
+                        new long[3],
+                        new long[3],
+                        false,
+                        true,
+                        true);
+        ArrayDeque<MapServerService.SurfaceBatch> queue = new ArrayDeque<>();
+        queue.add(batch);
+        MapTokenBucket tokens = player.surfaceTokens;
+        tokens.take(tokens.tokens());
+
+        // Allowed: served with no tokens, and ahead of the map view.
+        assertTrue(MapServerService.fastSyncNext(queue));
+        assertSame(batch, MapServerService.claimSlot(queue, true, tokens, CHECK, true));
+        batch.count(0, MapServerService.SurfaceResult.present(1L, new byte[8]));
+        assertEquals(0.0, tokens.tokens(), 1e-9, "A free chunk costs nothing, even a full one");
+
+        // The setting is turned off mid-sync: the rest waits for tokens instead of failing.
+        allowed.set(false);
+        assertFalse(MapServerService.fastSyncNext(queue), "No longer ahead of the map view");
+        assertNull(MapServerService.claimSlot(queue, true, tokens, CHECK, true));
+        assertFalse(batch.cancelled());
+        assertEquals(1, batch.cursor, "Nothing was skipped");
+        tokens.refill(System.nanoTime() + 1_000_000_000L, 1);
+        double before = tokens.tokens();
+        assertSame(batch, MapServerService.claimSlot(queue, true, tokens, CHECK, true));
+        assertEquals(before - CHECK, tokens.tokens(), 1e-9);
+        // A paid chunk that sends its surface pays for the rest of it.
+        batch.count(1, MapServerService.SurfaceResult.present(1L, new byte[8]));
+        assertEquals(before - MapTokenBucket.SURFACE_COST, tokens.tokens(), 1e-6);
+    }
+
+    private static final double CHECK = MapTokenBucket.CHECK_COST;
 }

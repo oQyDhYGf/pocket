@@ -32,6 +32,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongPredicate;
@@ -195,8 +196,10 @@ public final class MapServerService {
         }
     }
 
-    private static final class PlayerState {
+    static final class PlayerState {
         final ServerGamePacketListenerImpl conn;
+        // Whether the player may still sync fast, asked again for every chunk a fast sync serves.
+        final BooleanSupplier fastSyncAllowed;
         final ArrayDeque<SurfaceBatch> surfaces = new ArrayDeque<>();
         // A map sync's batches, served only while the map view has none waiting.
         final ArrayDeque<SurfaceBatch> syncSurfaces = new ArrayDeque<>();
@@ -218,7 +221,16 @@ public final class MapServerService {
         final MapTokenBucket voxelTokens;
 
         PlayerState(ServerGamePacketListenerImpl conn, MapServerConfig cfg) {
+            // The connection's player changes on respawn, so it is looked up each time.
+            this(conn, cfg, () -> canFastSync(conn.player));
+        }
+
+        PlayerState(
+                ServerGamePacketListenerImpl conn,
+                MapServerConfig cfg,
+                BooleanSupplier fastSyncAllowed) {
             this.conn = conn;
+            this.fastSyncAllowed = fastSyncAllowed;
             long now = System.nanoTime();
             this.surfaceTokens = new MapTokenBucket(cfg.mapFillChunksPerSecond, now);
             this.voxelTokens = new MapTokenBucket(cfg.view3DChunksPerSecond, now);
@@ -242,7 +254,7 @@ public final class MapServerService {
      * One client request. Every slot is completed exactly once (with an UNAVAILABLE result on any
      * failure) so the client always receives an answer; the last completion assembles the reply.
      */
-    private abstract static class Batch<R> {
+    abstract static class Batch<R> {
         final PlayerState owner;
         final Identifier dimension;
         final int requestId;
@@ -267,13 +279,16 @@ public final class MapServerService {
 
         abstract R unavailable(int idx);
 
-        /** Called once for each chunk result as it completes. */
-        void count(R result) {}
+        /** Called once for each chunk result as it completes, with its slot. */
+        void count(int idx, R result) {}
 
-        /** Whether its chunks cost the player no tokens (a fast sync's). */
+        /** Whether its next chunk costs the player no tokens (a fast sync's, while allowed). */
         boolean free() {
             return false;
         }
+
+        /** Called as slot {@code idx} is claimed, {@code free} or paid for with tokens. */
+        void claimed(int idx, boolean free) {}
 
         /** Builds and queues the reply; runs on a worker thread. */
         abstract void assemble();
@@ -282,14 +297,16 @@ public final class MapServerService {
     /**
      * Surface chunks, each unseen ({@code hash == 0}) or known by its hash and stamp; {@code sync}
      * for a map sync's, which has its own cancel watermark, and {@code fast} for a fast sync's,
-     * which costs no tokens.
+     * which costs no tokens while the player may still sync fast.
      */
-    private static final class SurfaceBatch extends Batch<SurfaceResult> {
+    static final class SurfaceBatch extends Batch<SurfaceResult> {
         final long[] hashes;
         final long[] stamps;
         final boolean underRoof;
         final boolean sync;
         final boolean fast;
+        // The slots paid for with tokens, which settle the rest of a surface they send.
+        private final boolean[] paid;
 
         SurfaceBatch(
                 PlayerState owner,
@@ -307,11 +324,21 @@ public final class MapServerService {
             this.underRoof = underRoof;
             this.sync = sync;
             this.fast = fast;
+            this.paid = new boolean[chunks.length];
+        }
+
+        /**
+         * Asked as each chunk is served, so a fast sync whose permission was taken away (the
+         * setting turned off, the player de-opped) pays tokens from then on, like any other sync.
+         */
+        @Override
+        boolean free() {
+            return fast && owner.fastSyncAllowed.getAsBoolean();
         }
 
         @Override
-        boolean free() {
-            return fast;
+        void claimed(int idx, boolean free) {
+            paid[idx] = !free;
         }
 
         @Override
@@ -334,8 +361,8 @@ public final class MapServerService {
         }
 
         @Override
-        void count(SurfaceResult result) {
-            if (!fast) owner.surfaceTokens.settleCheck(result.compactRaw != null);
+        void count(int idx, SurfaceResult result) {
+            if (paid[idx]) owner.surfaceTokens.settleCheck(result.compactRaw != null);
         }
 
         @Override
@@ -375,7 +402,7 @@ public final class MapServerService {
      * One chunk's answer: unchanged (the client's copy is current; {@code sendStamp} when the
      * client should learn its stamp), unavailable, or a status with the surface when present.
      */
-    private record SurfaceResult(
+    record SurfaceResult(
             boolean unchanged,
             boolean unavailable,
             byte status,
@@ -1244,7 +1271,7 @@ public final class MapServerService {
 
     private static <R> void complete(Batch<R> batch, int idx, R result, boolean onServerThread) {
         batch.results[idx] = result;
-        batch.count(result);
+        batch.count(idx, result);
         if (batch.remaining.decrementAndGet() != 0 || batch.cancelled()) return;
         if (!onServerThread) {
             assembleSafely(batch);
@@ -1457,7 +1484,7 @@ public final class MapServerService {
      * cursor - 1}), taking {@code cost} tokens. Returns {@code null} when nothing can be processed
      * now.
      */
-    private static <B extends Batch<?>> B claimSlot(
+    static <B extends Batch<?>> B claimSlot(
             ArrayDeque<B> queue,
             boolean allowed,
             MapTokenBucket tokens,
@@ -1480,6 +1507,7 @@ public final class MapServerService {
                 return null;
             }
             if (!free) tokens.take(cost);
+            batch.claimed(batch.cursor, free);
             batch.cursor++;
             if (batch.cursor >= batch.chunks.length) queue.pollFirst();
             return batch;
@@ -1537,7 +1565,7 @@ public final class MapServerService {
      * Whether the next live batch of a sync queue is a fast sync's, dropping the finished and
      * cancelled ones before it.
      */
-    private static boolean fastSyncNext(ArrayDeque<SurfaceBatch> queue) {
+    static boolean fastSyncNext(ArrayDeque<SurfaceBatch> queue) {
         while (!queue.isEmpty()) {
             SurfaceBatch first = queue.peekFirst();
             if (!first.cancelled() && first.cursor < first.chunks.length) return first.free();
