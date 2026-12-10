@@ -836,6 +836,7 @@ public final class MapTile {
                         gzip.write(streams.head.array(), 0, streams.head.size());
                         gzip.flush();
                         for (MapBytes.Sink stream : streams.body()) {
+                            if (stream.size() == 0) continue;
                             gzip.write(stream.array(), 0, stream.size());
                             gzip.flush();
                         }
