@@ -64,32 +64,27 @@ public final class MapChunkSelection {
         return true;
     }
 
+    /** The most chunks an area selected in one go spans along each side. */
+    public static final int MAX_AREA_SIDE = 512;
+
     /**
-     * Selects (or deselects) every chunk on the straight line from chunk {@code (fromX, fromZ)} to
-     * {@code (toX, toZ)}, both included, so a fast drag leaves no gaps.
+     * Replaces a dimension's selection with the area between two corner chunks, {@code (fromX,
+     * fromZ)} and {@code (toX, toZ)}, both included. Each side spans at most {@link #MAX_AREA_SIDE}
+     * chunks: a corner further than that from the first is pulled in.
      */
-    public void setLine(
-            String dimension, int fromX, int fromZ, int toX, int toZ, boolean selected) {
-        int dx = Math.abs(toX - fromX);
-        int dz = Math.abs(toZ - fromZ);
-        int sx = Integer.signum(toX - fromX);
-        int sz = Integer.signum(toZ - fromZ);
-        int x = fromX;
-        int z = fromZ;
-        // Steps one chunk at a time, sideways or along, never corner to corner: each chunk the line
-        // crosses is set, like the cells a drawn line passes through.
-        int error = dx - dz;
-        set(dimension, x, z, selected);
-        while (x != toX || z != toZ) {
-            if (x != toX && (z == toZ || 2 * error > -dz)) {
-                error -= dz;
-                x += sx;
-            } else {
-                error += dx;
-                z += sz;
-            }
-            set(dimension, x, z, selected);
+    public void selectArea(String dimension, int fromX, int fromZ, int toX, int toZ) {
+        toX = Math.clamp(toX, fromX - (MAX_AREA_SIDE - 1), fromX + (MAX_AREA_SIDE - 1));
+        toZ = Math.clamp(toZ, fromZ - (MAX_AREA_SIDE - 1), fromZ + (MAX_AREA_SIDE - 1));
+        int minX = Math.min(fromX, toX);
+        int maxX = Math.max(fromX, toX);
+        int minZ = Math.min(fromZ, toZ);
+        int maxZ = Math.max(fromZ, toZ);
+        LongOpenHashSet chunks = new LongOpenHashSet((maxX - minX + 1) * (maxZ - minZ + 1));
+        for (int cz = minZ; cz <= maxZ; cz++) {
+            for (int cx = minX; cx <= maxX; cx++) chunks.add(ChunkPos.pack(cx, cz));
         }
+        byDimension.put(dimension, chunks);
+        extents.remove(dimension);
     }
 
     /** How many chunks of a dimension are selected. */

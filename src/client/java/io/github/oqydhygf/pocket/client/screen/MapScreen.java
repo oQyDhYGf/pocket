@@ -246,14 +246,13 @@ public final class MapScreen extends Screen {
     private double pressY;
     private long pressNanos;
     private boolean pressDragged;
-    // A right drag on the flat map selects chunks from an unselected chunk and deselects them from
-    // a selected one: the chunk it started on, the chunk it last reached, and which it does.
+    // A right drag on the flat map selects the area between the chunk it started on and the chunk
+    // under the cursor, replacing the selection: the first corner, and the other as last selected.
     private int pressChunkX;
     private int pressChunkZ;
     private int selectChunkX;
     private int selectChunkZ;
     private boolean selectStarted;
-    private boolean selectAdds;
     // Where the last press that stayed a click (not a drag) was, for double clicks.
     private double lastClickX = Double.NaN;
     private double lastClickY;
@@ -1250,6 +1249,7 @@ public final class MapScreen extends Screen {
                     && pressY >= mapTop()
                     && contextMenu == null) {
                 // Where the button went down: the mouse may have moved on since.
+                clearSelectionAwayFrom(pressX, pressY);
                 openContextMenu(pressX, pressY);
             }
             if (click) {
@@ -1280,7 +1280,7 @@ public final class MapScreen extends Screen {
         if (!pressDragged) pressDragged = becameDrag(event.x(), event.y());
         if (drag == Drag.NONE) return true;
         if (drag == Drag.SELECT) {
-            if (pressDragged) paintSelection(event.x(), event.y());
+            if (pressDragged) dragSelection(event.x(), event.y());
             return true;
         }
         // A right press only moves the view once it is clearly a drag, not a click (which opens
@@ -1318,33 +1318,46 @@ public final class MapScreen extends Screen {
     }
 
     /**
-     * Selects (or deselects) the chunks a right drag passed over on its way to (x, y): from the
-     * chunk it started on, so even a drag that has not moved yet marks that chunk.
+     * Selects the area a right drag spans with the mouse at (x, y): from the chunk it started on to
+     * the chunk under the cursor, both corners included, in place of what was selected before.
      */
-    private void paintSelection(double x, double y) {
+    private void dragSelection(double x, double y) {
         MapClientService map = PocketClient.map();
         if (map == null || dimension == null || tilt3D > 0.02) return;
-        MapChunkSelection selection = map.selection();
-        if (!selectStarted) {
-            selectStarted = true;
-            selectAdds = !selection.contains(dimension, pressChunkX, pressChunkZ);
-            selectChunkX = pressChunkX;
-            selectChunkZ = pressChunkZ;
-        }
         int cx = Math.floorDiv((int) Math.floor(screenToWorldX(x, viewLogZoom, viewCenterX)), 16);
         int cz = Math.floorDiv((int) Math.floor(screenToWorldZ(y, viewLogZoom, viewCenterZ)), 16);
-        selection.setLine(dimension, selectChunkX, selectChunkZ, cx, cz, selectAdds);
+        // Rebuilt only when the cursor reaches another chunk: a wide area is many chunks.
+        if (selectStarted && cx == selectChunkX && cz == selectChunkZ) return;
+        selectStarted = true;
         selectChunkX = cx;
         selectChunkZ = cz;
+        map.selection().selectArea(dimension, pressChunkX, pressChunkZ, cx, cz);
     }
 
     /**
-     * Keeps a right drag on the flat map selecting each frame, so the chunks the map moves under
-     * the held cursor (keys, a glide) are selected too. A press that has not moved past a click is
+     * Keeps a right drag on the flat map selecting each frame, so the area follows the chunk the
+     * map moves under the held cursor (keys, a glide). A press that has not moved past a click is
      * never a selection, however long it is held: it opens the menu.
      */
     private void continueSelection(int mouseX, int mouseY) {
-        if (drag == Drag.SELECT && pressDragged) paintSelection(mouseX, mouseY);
+        if (drag == Drag.SELECT && pressDragged) dragSelection(mouseX, mouseY);
+    }
+
+    /**
+     * A right click on the flat map away from the selection (outside the box around it) clears it,
+     * as a new selection would. A waypoint's marker keeps it, as that opens the waypoint's menu.
+     */
+    private void clearSelectionAwayFrom(double x, double y) {
+        MapClientService map = PocketClient.map();
+        if (map == null || dimension == null || rise() >= 0.5 || waypointAt(x, y) != null) return;
+        MapChunkSelection.Extent extent = map.selection().extent(dimension);
+        if (extent == null) return;
+        if (pressChunkX < extent.minX() >> 4
+                || pressChunkX > extent.maxX() >> 4
+                || pressChunkZ < extent.minZ() >> 4
+                || pressChunkZ > extent.maxZ() >> 4) {
+            map.selection().clear(dimension);
+        }
     }
 
     /**
@@ -3326,7 +3339,8 @@ public final class MapScreen extends Screen {
                         () -> {
                             selection.set(dim, cx, cz, !selected);
                             if (!selected) {
-                                showNotice(UiText.component("Right-click and drag to select more"));
+                                showNotice(
+                                        UiText.component("Right-click and drag to select an area"));
                             }
                         }));
         MapChunkSelection.Extent extent = selection.extent(dim);

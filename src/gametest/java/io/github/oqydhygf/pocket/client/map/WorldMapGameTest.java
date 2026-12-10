@@ -363,10 +363,11 @@ public final class WorldMapGameTest implements FabricClientGameTest {
     }
 
     /**
-     * Holding right-click and dragging selects the chunks crossed, which stay selected when the map
-     * is closed and opened again; a drag from a selected chunk deselects, and a right click, quick
-     * or slow, still opens the menu without selecting anything. The menu copies the selection's
-     * bounds, refreshes it from the server and forgets it.
+     * Holding right-click and dragging selects the area between the chunk it started on and the one
+     * it let go on, which stays selected when the map is closed and opened again; a new drag
+     * replaces it, and a right click, quick or slow, still opens the menu without selecting
+     * anything, clearing the selection when away from it. The menu copies the selection's bounds,
+     * refreshes it from the server and forgets it.
      */
     private static void testChunkSelection(ClientGameTestContext context) {
         String overworld = "minecraft:overworld";
@@ -383,7 +384,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     && selection.contains(overworld, 4, -1)
                                     && selection.contains(overworld, 5, -1)
                                     && selection.contains(overworld, 6, -1),
-                            "A right drag must select the chunks it crosses, not "
+                            "A right drag must select the chunks from corner to corner, not "
                                     + selection.count(overworld));
                     check(
                             !((MapScreen) client.gui.screen()).contextMenuOpen(),
@@ -471,33 +472,47 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                 "The selection must stay when the map is opened again"));
         openFlatMap(context, 88, -8, 1.0);
 
-        // 5. A drag from a selected chunk deselects.
-        rightDrag(context, 88, -8, 104, -8);
+        // 5. A new drag, from its far corner back to the near one, replaces the selection with the
+        // area between them.
+        rightDrag(context, 152, -24, 136, -8);
         context.runOnClient(
                 client -> {
                     MapChunkSelection selection = PocketClient.map().selection();
                     check(
-                            selection.count(overworld) == 1 && selection.contains(overworld, 4, -1),
-                            "A drag from a selected chunk must deselect, leaving "
+                            selection.count(overworld) == 4
+                                    && selection.contains(overworld, 8, -2)
+                                    && selection.contains(overworld, 9, -1)
+                                    && !selection.contains(overworld, 4, -1),
+                            "A new drag must replace the selection with its area, not "
                                     + selection.count(overworld));
                 });
 
-        // 6. A quick right click still opens the menu.
+        // 6. A quick right click away from the selection opens the menu and clears it.
         double[] spot = windowPos(context, 120, -8);
         context.getInput().setCursorPos(spot[0], spot[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
         context.waitTicks(2);
         context.runOnClient(
-                client ->
-                        check(
-                                ((MapScreen) client.gui.screen()).contextMenuOpen(),
-                                "A right click must open the menu"));
+                client -> {
+                    check(
+                            ((MapScreen) client.gui.screen()).contextMenuOpen(),
+                            "A right click must open the menu");
+                    check(
+                            PocketClient.map().selection().count(overworld) == 0,
+                            "A right click away from the selection must clear it");
+                });
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
         // 7. A slow right click held still on a selected chunk opens the menu too, and leaves the
         // selection as it was.
+        rightDrag(context, 72, -40, 72, -8);
+        context.runOnClient(
+                client ->
+                        check(
+                                PocketClient.map().selection().count(overworld) == 3,
+                                "A drag down a column must select it"));
         double[] selected = windowPos(context, 72, -8);
         context.getInput().setCursorPos(selected[0], selected[1]);
         context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
@@ -505,7 +520,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                PocketClient.map().selection().count(overworld) == 1,
+                                PocketClient.map().selection().count(overworld) == 3,
                                 "Holding right-click still must not select or deselect"));
         context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
         context.waitTicks(2);
@@ -516,7 +531,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             "A slow right click must open the menu");
                     MapChunkSelection selection = PocketClient.map().selection();
                     check(
-                            selection.count(overworld) == 1 && selection.contains(overworld, 4, -1),
+                            selection.count(overworld) == 3 && selection.contains(overworld, 4, -1),
                             "A slow right click must leave the selection as it was");
                 });
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
@@ -543,7 +558,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             tile.status(MapTile.localIndex(4, -1)) == SurfaceData.STATUS_ABSENT
                                     && tile.status(MapTile.localIndex(5, -1))
                                             == SurfaceData.STATUS_PRESENT,
-                            "Only the selected chunk must be forgotten");
+                            "Only the selected chunks must be forgotten");
                     PocketClient.map().flush();
                     try {
                         MapTile saved =
@@ -609,8 +624,9 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     selection.set(overworld, 256, 256, true);
                 });
         openFlatMap(context, 40, -24, 1.0);
-        double[] spot = windowPos(context, 40, -24);
-        context.getInput().setCursorPos(spot[0], spot[1]);
+        // On the selection's box: a right click away from it would clear it.
+        double[] inBox = windowPos(context, 8, 8);
+        context.getInput().setCursorPos(inBox[0], inBox[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
         context.waitTicks(2);
         clickMenuRow(context, "Scan for blocks");
@@ -624,7 +640,9 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.waitTick();
 
         // 2. Two chunks with one between them: the setup starts on the box around them, and Cancel
-        // goes back to the map.
+        // goes back to the map. The chunk between them is in the box, so a right click there keeps
+        // the selection.
+        double[] spot = windowPos(context, 40, -24);
         context.runOnClient(
                 client -> {
                     MapChunkSelection selection = PocketClient.map().selection();

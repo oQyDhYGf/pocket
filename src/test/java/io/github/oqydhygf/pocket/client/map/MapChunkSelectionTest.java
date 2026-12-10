@@ -23,35 +23,32 @@ final class MapChunkSelectionTest {
     }
 
     @Test
-    void aDragLeavesNoGapsEvenAcrossItsCorners() {
+    void anAreaSpansFromCornerToCornerAndReplacesTheSelection() {
         MapChunkSelection selection = new MapChunkSelection();
-        selection.setLine(OVERWORLD, 0, 0, 5, 2, true);
-        // Both ends, and a chain from one to the other where each chunk shares a side with the
-        // next.
-        assertTrue(selection.contains(OVERWORLD, 0, 0));
-        assertTrue(selection.contains(OVERWORLD, 5, 2));
-        assertEquals(5 + 2 + 1, selection.count(OVERWORLD));
-        int x = 0;
-        int z = 0;
-        while (x != 5 || z != 2) {
-            if (selection.contains(OVERWORLD, x + 1, z)) x++;
-            else if (selection.contains(OVERWORLD, x, z + 1)) z++;
-            else fail("No selected neighbor after " + x + ", " + z);
-        }
+        selection.set(OVERWORLD, 20, 20, true);
+        selection.set(NETHER, 20, 20, true);
+        selection.selectArea(OVERWORLD, 4, 1, -3, -2);
+        assertEquals(8 * 4, selection.count(OVERWORLD));
+        assertTrue(selection.contains(OVERWORLD, 4, 1));
+        assertTrue(selection.contains(OVERWORLD, -3, -2));
+        assertTrue(selection.contains(OVERWORLD, 4, -2));
+        assertTrue(selection.contains(OVERWORLD, -3, 1));
+        assertFalse(selection.contains(OVERWORLD, 20, 20), "the old selection is replaced");
+        assertTrue(selection.contains(NETHER, 20, 20), "other dimensions keep theirs");
+        selection.selectArea(OVERWORLD, 2, 2, 2, 2);
+        assertEquals(1, selection.count(OVERWORLD));
+        assertEquals(new MapChunkSelection.Extent(1, 32, 32, 47, 47), selection.extent(OVERWORLD));
     }
 
     @Test
-    void aLineBackwardsOrInPlaceWorksToo() {
+    void anAreaIsCappedFromItsFirstCorner() {
         MapChunkSelection selection = new MapChunkSelection();
-        selection.setLine(OVERWORLD, 2, 2, 2, 2, true);
-        assertEquals(1, selection.count(OVERWORLD));
-        selection.setLine(NETHER, 4, 1, -3, -2, true);
-        assertTrue(selection.contains(NETHER, 4, 1));
-        assertTrue(selection.contains(NETHER, -3, -2));
-        assertEquals(7 + 3 + 1, selection.count(NETHER));
-        // Deselecting along the same drag takes them all off again.
-        selection.setLine(NETHER, 4, 1, -3, -2, false);
-        assertEquals(0, selection.count(NETHER));
+        int side = MapChunkSelection.MAX_AREA_SIDE;
+        selection.selectArea(OVERWORLD, 0, 0, -10_000, 0);
+        assertEquals(side, selection.count(OVERWORLD));
+        assertTrue(selection.contains(OVERWORLD, 0, 0));
+        assertTrue(selection.contains(OVERWORLD, 1 - side, 0));
+        assertFalse(selection.contains(OVERWORLD, -side, 0));
     }
 
     @Test
@@ -81,7 +78,7 @@ final class MapChunkSelectionTest {
         selection.set(OVERWORLD, 2, 3, false);
         assertEquals(
                 new MapChunkSelection.Extent(1, -16, -16, -1, -1), selection.extent(OVERWORLD));
-        selection.setLine(OVERWORLD, -1, -1, -1, 4, true);
+        selection.selectArea(OVERWORLD, -1, -1, -1, 4);
         assertEquals(
                 new MapChunkSelection.Extent(6, -16, -16, -1, 79), selection.extent(OVERWORLD));
         selection.clear(OVERWORLD);
