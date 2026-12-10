@@ -220,10 +220,12 @@ final class LodImages {
         if (!writers.hasNext()) throw new IOException("No JPEG encoder");
         ImageWriter writer = writers.next();
         try {
-            JPEGImageWriteParam param = (JPEGImageWriteParam) writer.getDefaultWriteParam();
+            ImageWriteParam param = writer.getDefaultWriteParam();
             param.setCompressionMode(ImageWriteParam.MODE_EXPLICIT);
             param.setCompressionQuality(JPEG_QUALITY);
-            param.setOptimizeHuffmanTables(true);
+            if (param instanceof JPEGImageWriteParam jpegParam) {
+                jpegParam.setOptimizeHuffmanTables(true);
+            }
             IIOMetadata metadata =
                     writer.getDefaultImageMetadata(new ImageTypeSpecifier(image), param);
             // Every component at full resolution: map colors change from one pixel to the next.
