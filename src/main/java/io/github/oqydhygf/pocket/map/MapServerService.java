@@ -104,8 +104,18 @@ public final class MapServerService {
     private static final long LIVE_STAMP_BIT = 0x8000_0000_0000_0000L;
     private static final long DISK_STAMP_BIT = 0x4000_0000_0000_0000L;
     private static final int MAX_QUEUED_BATCHES_PER_PLAYER = 8;
-    private static final int WORKER_THREADS = 2;
-    private static final int MAX_QUEUED_TASKS = WORKER_THREADS * 32;
+    private static final int WORKER_THREADS =
+            Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 2, 8);
+
+    /**
+     * Chunks the workers may have in hand at once, across all players. Most of a stored chunk's
+     * time is spent waiting in its {@code IOWorker}'s queue, which runs one task at a time and
+     * keeps vanilla's chunk saves and every later map read (even for the map view) waiting behind
+     * these. So this does not grow with the pool: more workers decode faster, but a longer queue
+     * would only make everyone wait longer.
+     */
+    private static final int MAX_QUEUED_TASKS = 64;
+
     private static final int CAPS_CHECK_INTERVAL_TICKS = 20;
     private static final int MAX_VOXEL_PACKET_BYTES = 384 * 1024;
 
