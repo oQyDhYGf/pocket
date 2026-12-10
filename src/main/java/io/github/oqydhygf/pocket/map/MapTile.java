@@ -624,15 +624,27 @@ public final class MapTile {
         }
     }
 
+    // Per thread: the relief grids of the tile being drawn.
+    private static final ThreadLocal<TileRelief> RELIEF = ThreadLocal.withInitial(TileRelief::new);
+
     /** Rasterizes a detached snapshot into a 512×512 ARGB array off-thread. */
     public static void rasterizeSnapshotArgb(Snapshot snap, int[] dstArgb) {
+        rasterizeSnapshotArgb(snap, null, dstArgb, SurfaceData.colorizer());
+    }
+
+    /**
+     * Rasterizes a detached snapshot into a 512×512 ARGB array, its edges shaded against the ring
+     * of columns around it in {@code border} ({@code null} for none), with {@code colorizer}. Each
+     * column's relief is worked out once for the whole tile ({@link TileRelief}).
+     */
+    public static void rasterizeSnapshotArgb(
+            Snapshot snap,
+            TileRelief.@Nullable Border border,
+            int[] dstArgb,
+            SurfaceData.Colorizer colorizer) {
         Arrays.fill(dstArgb, 0);
-        // Local index -> snapshot slot, to shade each chunk against the chunks around it.
-        short[] idxToPos = new short[CHUNKS_PER_TILE];
-        Arrays.fill(idxToPos, (short) -1);
-        for (int i = 0; i < snap.presentIndices.length; i++) {
-            idxToPos[snap.presentIndices[i] & 0xFFFF] = (short) i;
-        }
+        TileRelief relief = RELIEF.get();
+        relief.fill(snap, border);
         short[] surface = new short[SurfaceData.WINDOW_CELLS];
         short[] floor = new short[SurfaceData.WINDOW_CELLS];
         for (int i = 0; i < snap.presentIndices.length; i++) {
@@ -640,29 +652,7 @@ public final class MapTile {
             int lcx = localIdx & TILE_MASK;
             int lcz = localIdx >>> TILE_SHIFT;
             int off = i * SurfaceData.COLUMNS;
-            Arrays.fill(surface, SurfaceData.NO_HEIGHT);
-            Arrays.fill(floor, SurfaceData.NO_HEIGHT);
-            for (int dz = -1; dz <= 1; dz++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    int x = lcx + dx;
-                    int z = lcz + dz;
-                    if (x < 0 || x > TILE_MASK || z < 0 || z > TILE_MASK) continue;
-                    int pos = idxToPos[(z << TILE_SHIFT) | x];
-                    if (pos < 0) continue;
-                    int o = pos * SurfaceData.COLUMNS;
-                    SurfaceData.copyIntoWindows(
-                            snap.heights,
-                            o,
-                            snap.blocks,
-                            snap.columns,
-                            o,
-                            snap.layers[pos],
-                            dx,
-                            dz,
-                            surface,
-                            floor);
-                }
-            }
+            relief.windows(localIdx, surface, floor);
             SurfaceData.rasterizeChunkArgb(
                     snap.colors,
                     off,
@@ -677,7 +667,8 @@ public final class MapTile {
                     lcz << 4,
                     TILE_PIXELS,
                     ((snap.tileX << TILE_SHIFT) + lcx) << 4,
-                    ((snap.tileZ << TILE_SHIFT) + lcz) << 4);
+                    ((snap.tileZ << TILE_SHIFT) + lcz) << 4,
+                    colorizer);
         }
     }
 

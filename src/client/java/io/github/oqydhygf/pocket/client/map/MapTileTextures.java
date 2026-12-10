@@ -10,6 +10,7 @@ import com.mojang.blaze3d.textures.GpuTextureView;
 import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
+import io.github.oqydhygf.pocket.map.TileRelief;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -65,6 +66,7 @@ public final class MapTileTextures {
     private final int[] chunkPixelsScratch = new int[SurfaceData.COLUMNS];
     private final short[] surfaceWindow = new short[SurfaceData.WINDOW_CELLS];
     private final short[] floorWindow = new short[SurfaceData.WINDOW_CELLS];
+    private final TileRelief relief = new TileRelief();
     private NativeImage fullStaging;
     private NativeImage chunkStaging;
     private int baseCapacity = MAX_BASE_TEXTURES;
@@ -302,10 +304,15 @@ public final class MapTileTextures {
     }
 
     private void writeFullTileToImage(MapTile tile, MapTile.Tiles around, NativeImage image) {
+        // Each column's relief once for the whole tile, rather than once per chunk it borders.
+        relief.fill(tile, around);
         for (int localIdx = 0; localIdx < MapTile.CHUNKS_PER_TILE; localIdx++) {
             int lcx = localIdx & MapTile.TILE_MASK;
             int lcz = localIdx >>> MapTile.TILE_SHIFT;
-            writeOneChunkToImage(tile, around, localIdx, image, lcx << 4, lcz << 4);
+            if (tile.status(localIdx) == SurfaceData.STATUS_PRESENT) {
+                relief.windows(localIdx, surfaceWindow, floorWindow);
+            }
+            writeOneChunkToImage(tile, localIdx, image, lcx << 4, lcz << 4);
         }
     }
 
@@ -321,19 +328,18 @@ public final class MapTileTextures {
                 int localIdx = (word << 6) | bit;
                 int dstX = (localIdx & MapTile.TILE_MASK) << 4;
                 int dstY = (localIdx >>> MapTile.TILE_SHIFT) << 4;
-                writeOneChunkToImage(tile, around, localIdx, staging, 0, 0);
+                if (tile.status(localIdx) == SurfaceData.STATUS_PRESENT) {
+                    tile.reliefWindows(localIdx, around, surfaceWindow, floorWindow);
+                }
+                writeOneChunkToImage(tile, localIdx, staging, 0, 0);
                 encoder.writeToTexture(texture, staging, 0, 0, dstX, dstY);
             }
         }
     }
 
+    /** Draws one chunk, shaded by the relief windows already filled for it. */
     private void writeOneChunkToImage(
-            MapTile tile,
-            MapTile.Tiles around,
-            int localIdx,
-            NativeImage image,
-            int imgX,
-            int imgY) {
+            MapTile tile, int localIdx, NativeImage image, int imgX, int imgY) {
         int lcx = localIdx & MapTile.TILE_MASK;
         int lcz = localIdx >>> MapTile.TILE_SHIFT;
         byte status = tile.status(localIdx);
@@ -346,7 +352,6 @@ public final class MapTileTextures {
             return;
         }
         int off = tile.chunkDataOffset(localIdx);
-        tile.reliefWindows(localIdx, around, surfaceWindow, floorWindow);
         SurfaceData.rasterizeChunkArgb(
                 tile.colorsArray(),
                 off,

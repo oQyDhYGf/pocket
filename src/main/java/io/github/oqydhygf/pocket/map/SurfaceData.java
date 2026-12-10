@@ -1450,40 +1450,65 @@ public final class SurfaceData {
         int maxX = dcx > 0 ? 0 : 15;
         int minZ = dcz < 0 ? 15 : 0;
         int maxZ = dcz > 0 ? 0 : 15;
-        int at = 0;
-        for (int i = 0; i < COLUMNS; i++) {
-            int count = columns == null || layers == null ? 0 : layerCount(columns[blockOff + i]);
-            int first = at;
-            int deepest = at + count - 1;
-            at += count;
+        boolean hasLayers = columns != null && layers != null;
+        // Where the layers of the first column copied start: after those of every column before.
+        int first = (minZ << 4) | minX;
+        int at = hasLayers ? layerStart(columns, blockOff, first) : 0;
+        for (int i = first; i <= ((maxZ << 4) | maxX); i++) {
+            int count = hasLayers ? layerCount(columns[blockOff + i]) : 0;
             int lx = i & 15;
-            int lz = i >>> 4;
-            if (lx < minX || lx > maxX || lz < minZ || lz > maxZ) continue;
-            int cell = (lz + 1 + dcz * CHUNK_SIDE) * WINDOW + 1 + dcx * CHUNK_SIDE + lx;
-            short h = heights[hOff + i];
-            if (h == NO_HEIGHT) {
-                surface[cell] = NO_HEIGHT;
-                floor[cell] = NO_HEIGHT;
-                continue;
+            if (lx >= minX && lx <= maxX) {
+                int cell = ((i >>> 4) + 1 + dcz * CHUNK_SIDE) * WINDOW + 1 + dcx * CHUNK_SIDE + lx;
+                int relief =
+                        reliefHeights(
+                                heights[hOff + i],
+                                blocks == null ? 0 : blocks[blockOff + i],
+                                count,
+                                layers,
+                                at);
+                surface[cell] = reliefSurface(relief);
+                floor[cell] = reliefFloor(relief);
             }
-            int state = blocks == null ? 0 : blockState(blocks[blockOff + i]);
-            int groundY = count == 0 ? NO_HEIGHT : groundHeight(h, layers[deepest]);
-            int ground;
-            if (shadesAsGround(state)) {
-                // A plant, a torch, a lily pad... is shaded at the height of what it stands on,
-                // not of the ground far under it (the bottom of the pond under a lily pad).
-                ground = count == 0 ? h - 1 : groundHeight(h, layers[first]);
-            } else if (isGlassy(state) && count > 0) {
-                // Glass (ice, slime...) is see-through: it casts no relief of its own.
-                int seen = first;
-                while (seen < deepest && isGlassy(layerState(layers[seen]))) seen++;
-                ground = groundHeight(h, layers[seen]);
-            } else {
-                ground = h;
-            }
-            surface[cell] = (short) ground;
-            floor[cell] = (short) (groundY == NO_HEIGHT ? ground : groundY);
+            at += count;
         }
+    }
+
+    /**
+     * The heights one column at {@code h} gives the relief windows ({@link #copyIntoWindows}), its
+     * {@code count} layers starting at {@code first} in {@code layers}: what it is shaded as, and
+     * the ground under it, read back with {@link #reliefSurface} and {@link #reliefFloor}.
+     */
+    public static int reliefHeights(
+            short h, int block, int count, int @Nullable [] layers, int first) {
+        if (h == NO_HEIGHT) return NO_HEIGHT << 16 | (NO_HEIGHT & 0xFFFF);
+        if (layers == null) count = 0;
+        int state = blockState(block);
+        int deepest = first + count - 1;
+        int groundY = count == 0 ? NO_HEIGHT : groundHeight(h, layers[deepest]);
+        int ground;
+        if (shadesAsGround(state)) {
+            // A plant, a torch, a lily pad... is shaded at the height of what it stands on,
+            // not of the ground far under it (the bottom of the pond under a lily pad).
+            ground = count == 0 ? h - 1 : groundHeight(h, layers[first]);
+        } else if (isGlassy(state) && count > 0) {
+            // Glass (ice, slime...) is see-through: it casts no relief of its own.
+            int seen = first;
+            while (seen < deepest && isGlassy(layerState(layers[seen]))) seen++;
+            ground = groundHeight(h, layers[seen]);
+        } else {
+            ground = h;
+        }
+        return ground << 16 | ((groundY == NO_HEIGHT ? ground : groundY) & 0xFFFF);
+    }
+
+    /** What a column is shaded as, from {@link #reliefHeights}. */
+    public static short reliefSurface(int relief) {
+        return (short) (relief >> 16);
+    }
+
+    /** The ground under a column, from {@link #reliefHeights}. */
+    public static short reliefFloor(int relief) {
+        return (short) relief;
     }
 
     /**

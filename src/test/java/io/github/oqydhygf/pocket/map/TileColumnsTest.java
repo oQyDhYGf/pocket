@@ -77,7 +77,7 @@ final class TileColumnsTest {
      * biomes unnamed), up to {@value SurfaceData#MAX_LAYERS} layers in any order, light, columns
      * not knowing what lies under them, colors mostly as sampled and some told otherwise.
      */
-    private static MapTile randomTile(int tx, int tz, long seed, double fill) {
+    static MapTile randomTile(int tx, int tz, long seed, double fill) {
         Random random = new Random(seed);
         MapTile tile = new MapTile(tx, tz);
         byte[] colors = new byte[SurfaceData.COLUMNS];
