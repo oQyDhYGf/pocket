@@ -46,6 +46,7 @@ final class TileColumns {
     private static final int NONE = Integer.MIN_VALUE;
 
     // Per thread: the layers of a tile being read, in the order they are read.
+    private static final int MAX_RETAINED_LAYERS = 1 << 20;
     private static final ThreadLocal<int[][]> LAYER_SCRATCH =
             ThreadLocal.withInitial(() -> new int[][] {new int[1 << 16]});
 
@@ -570,7 +571,9 @@ final class TileColumns {
                             chunkLayers[p] += count;
                             if (layerWords.length - layerAt < SurfaceData.MAX_LAYERS) {
                                 layerWords = Arrays.copyOf(layerWords, layerWords.length * 2);
-                                scratch[0] = layerWords;
+                                if (layerWords.length <= MAX_RETAINED_LAYERS) {
+                                    scratch[0] = layerWords;
+                                }
                             }
                             int depth = 0;
                             for (int k = 0; k < count; k++) {

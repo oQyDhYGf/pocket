@@ -21,6 +21,8 @@ final class MapBytes {
     // Far more than any tile or LOD image takes: only a corrupt or hostile file is larger.
     static final int MAX_FILE_BYTES = 128 << 20;
     private static final int INITIAL_BUFFER = 1 << 20;
+    // Buffers grown past this (for anomalous or corrupt files) are not kept permanently per thread.
+    static final int MAX_RETAINED_BUFFER = 4 << 20;
 
     // Kept per thread (the map's readers and its writer), grown to the largest file read so far.
     private static final ThreadLocal<byte[][]> BUFFER =
@@ -53,7 +55,7 @@ final class MapBytes {
                                 "Map file inflates past " + MAX_FILE_BYTES + " bytes");
                     }
                     buf = Arrays.copyOf(buf, Math.min(MAX_FILE_BYTES, buf.length * 2));
-                    holder[0] = buf;
+                    if (buf.length <= MAX_RETAINED_BUFFER) holder[0] = buf;
                 }
                 int n = in.read(buf, len, buf.length - len);
                 if (n < 0) break;
