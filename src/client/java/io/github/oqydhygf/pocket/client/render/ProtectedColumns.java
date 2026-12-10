@@ -15,13 +15,11 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.AABB;
 
 /**
  * The nearby blocks that wall blocks protect, as the Wall helper sees them. Scanned every half
- * second or when the player moves to another block, skipping sections whose palette has no wall
- * block; drawing reuses the last scan.
+ * second or when the player moves to another block; drawing reuses the last scan.
  */
 public final class ProtectedColumns {
     private static final int RESCAN_TICKS = 10;
@@ -89,39 +87,22 @@ public final class ProtectedColumns {
                     chunkZ <= SectionPos.blockToSectionCoord(maxZ);
                     chunkZ++) {
                 if (!level.hasChunk(chunkX, chunkZ)) continue;
-                LevelChunkSection[] sections = level.getChunk(chunkX, chunkZ).getSections();
-                for (int sectionY = SectionPos.blockToSectionCoord(wallMin);
-                        sectionY <= SectionPos.blockToSectionCoord(wallMax);
-                        sectionY++) {
-                    int index = level.getSectionIndexFromSectionY(sectionY);
-                    if (index < 0 || index >= sections.length) continue;
-                    LevelChunkSection section = sections[index];
-                    if (section.hasOnlyAir()
-                            || !section.maybeHas(state -> MiningGuard.isWall(state, walls)))
-                        continue;
-                    int baseX = SectionPos.sectionToBlockCoord(chunkX);
-                    int baseY = SectionPos.sectionToBlockCoord(sectionY);
-                    int baseZ = SectionPos.sectionToBlockCoord(chunkZ);
-                    for (int x = Math.max(0, minX - baseX); x <= Math.min(15, maxX - baseX); x++) {
-                        for (int z = Math.max(0, minZ - baseZ);
-                                z <= Math.min(15, maxZ - baseZ);
-                                z++) {
-                            long dx = baseX + x - center.getX();
-                            long dz = baseZ + z - center.getZ();
-                            if (dx * dx + dz * dz > radiusSq) continue;
-                            for (int y = Math.max(0, wallMin - baseY);
-                                    y <= Math.min(15, wallMax - baseY);
-                                    y++) {
-                                if (MiningGuard.isWall(section.getBlockState(x, y, z), walls))
+                // Skips every section whose palette has no wall block; the position is reused.
+                level.getChunk(chunkX, chunkZ)
+                        .findBlocks(
+                                state -> MiningGuard.isWall(state, walls),
+                                (pos, state) -> {
+                                    long dx = pos.getX() - center.getX();
+                                    long dz = pos.getZ() - center.getZ();
+                                    if (pos.getY() < wallMin
+                                            || pos.getY() > wallMax
+                                            || dx * dx + dz * dz > radiusSq) return;
                                     wallsByColumn
                                             .computeIfAbsent(
-                                                    ChunkPos.pack(baseX + x, baseZ + z),
+                                                    ChunkPos.pack(pos.getX(), pos.getZ()),
                                                     key -> new IntArrayList())
-                                            .add(baseY + y);
-                            }
-                        }
-                    }
-                }
+                                            .add(pos.getY());
+                                });
             }
         }
         List<Column> result = new ArrayList<>();
