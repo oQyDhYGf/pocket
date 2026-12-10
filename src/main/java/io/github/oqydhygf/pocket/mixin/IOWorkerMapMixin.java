@@ -55,7 +55,7 @@ public abstract class IOWorkerMapMixin implements MapStorageAccess {
                         future.complete(
                                 ((MapStorageAccess.RegionStorageAccess) (Object) this.storage)
                                         .pocket$readChunkStreamIfPresent(pos, skipStreamForStamp));
-                    } catch (Exception exception) {
+                    } catch (Throwable exception) {
                         future.completeExceptionally(exception);
                     }
                 });
@@ -107,7 +107,7 @@ public abstract class IOWorkerMapMixin implements MapStorageAccess {
                                     deleted ? STAMP_ABSENT : STAMP_PENDING;
                         }
                         future.complete(stamps);
-                    } catch (Exception exception) {
+                    } catch (Throwable exception) {
                         future.completeExceptionally(exception);
                     }
                 });
