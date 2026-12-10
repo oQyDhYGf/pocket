@@ -121,6 +121,23 @@ public final class MapTileTextures {
         }
     }
 
+    /** GPU texture creation and upload seam, overridden in unit tests without an OpenGL context. */
+    interface Backend {
+        GpuTextureView createTexture(String label);
+
+        void uploadWhole(GpuTexture texture, int[] abgr);
+    }
+
+    private final @Nullable Backend backend;
+
+    public MapTileTextures() {
+        this(null);
+    }
+
+    MapTileTextures(@Nullable Backend backend) {
+        this.backend = backend;
+    }
+
     // Least recently used first, per pool.
     @SuppressWarnings("unchecked")
     private final LinkedHashMap<MapTileStore.TileKey, Entry>[] pools =
@@ -238,6 +255,7 @@ public final class MapTileTextures {
         Entry entry = poolOf(key).get(key);
         if (entry == null) return null;
         finishDraw(entry);
+        if (entry.draw != null) markUsed(entry);
         if (!entry.initialized || entry.view.isClosed()) return null;
         if (entry.revision != store.revision(key)) return null;
         if (key.level() == 0
@@ -288,11 +306,16 @@ public final class MapTileTextures {
      */
     public GpuTextureView textureForLevel0(
             MapTileStore store, MapTileStore.TileKey key, MapTile tile) {
-        Entry entry = obtain(key, "l0");
-        if (entry == null) return null;
+        Entry entry = pools[FINE].get(key);
+        if (entry == null) {
+            if (drawsInFlight >= MAX_DRAWS_IN_FLIGHT) return null;
+            entry = obtain(key, "l0");
+        }
         finishDraw(entry);
         if (entry.draw != null) {
-            // Being drawn whole: what changed since is drawn once it is up.
+            // Being drawn whole: keep it pinned even before its first upload, and draw any
+            // changes made meanwhile once it is up.
+            markUsed(entry);
             return shown(entry);
         }
         int signature = SurfaceData.colorizer().signature();
@@ -304,6 +327,7 @@ public final class MapTileTextures {
             // Read again, the tile holds what its texture shows (or what could not be drawn):
             // there is nothing to draw.
             if (tile.isTextureDirtyAll()) tile.consumeDirtyTextureMask(scratchMask);
+            if (entry.drawFailed) markUsed(entry);
             return shown(entry);
         }
         // What changed is known chunk by chunk, unless the tile was just read and changed since,
@@ -432,9 +456,13 @@ public final class MapTileTextures {
 
     /** Copies a whole image (ABGR, as the staging image keeps it) to a texture in one go. */
     private void uploadWhole(GpuTexture texture, int[] abgr) {
-        NativeImage staging = ensureFullStaging();
-        MemoryUtil.memIntBuffer(staging.getPointer(), PIXELS).put(0, abgr);
-        RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, staging);
+        if (backend != null) {
+            backend.uploadWhole(texture, abgr);
+        } else {
+            NativeImage staging = ensureFullStaging();
+            MemoryUtil.memIntBuffer(staging.getPointer(), PIXELS).put(0, abgr);
+            RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, staging);
+        }
         uploadsThisFrame++;
     }
 
@@ -444,8 +472,11 @@ public final class MapTileTextures {
      */
     public GpuTextureView textureForLod(
             MapTileStore store, MapTileStore.TileKey key, MapTileStore.LodTile lod) {
-        Entry entry = obtain(key, "l" + key.level());
-        if (entry == null) return null;
+        Entry entry = pools[COARSE].get(key);
+        if (entry == null) {
+            if (uploadsThisFrame >= MAX_UPLOADS_PER_FRAME) return null;
+            entry = obtain(key, "l" + key.level());
+        }
         long revision = store.revision(key);
         if (!entry.initialized || entry.revision != revision) {
             if (uploadsThisFrame >= MAX_UPLOADS_PER_FRAME) return shown(entry);
@@ -460,21 +491,26 @@ public final class MapTileTextures {
     }
 
     private Entry obtain(MapTileStore.TileKey key, String label) {
-        Entry entry = poolOf(key).get(key);
-        if (entry != null) return entry;
-        if (uploadsThisFrame >= MAX_UPLOADS_PER_FRAME) return null;
-        GpuDevice device = RenderSystem.getDevice();
-        GpuTexture texture =
-                device.createTexture(
-                        () -> "pocket map " + label + " " + key.tx() + "," + key.tz(),
-                        GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                        GpuFormat.RGBA8_UNORM,
-                        MapTile.TILE_PIXELS,
-                        MapTile.TILE_PIXELS,
-                        1,
-                        1);
-        GpuTextureView view = device.createTextureView(texture);
-        entry = new Entry(texture, view, pool(key));
+        String name = "pocket map " + label + " " + key.tx() + "," + key.tz();
+        GpuTexture texture;
+        GpuTextureView view;
+        if (backend != null) {
+            view = backend.createTexture(name);
+            texture = view.texture();
+        } else {
+            GpuDevice device = RenderSystem.getDevice();
+            texture =
+                    device.createTexture(
+                            () -> name,
+                            GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                            GpuFormat.RGBA8_UNORM,
+                            MapTile.TILE_PIXELS,
+                            MapTile.TILE_PIXELS,
+                            1,
+                            1);
+            view = device.createTextureView(texture);
+        }
+        Entry entry = new Entry(texture, view, pool(key));
         poolOf(key).put(key, entry);
         // Count the new entry as used before evicting, or it is the first candidate and the
         // caller would write to a closed texture.
