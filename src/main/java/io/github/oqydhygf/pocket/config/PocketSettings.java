@@ -37,7 +37,7 @@ public final class PocketSettings {
     public static final String MESSAGE_CHAT = UiText.mark("Chat");
     public static final String MESSAGE_ACTION_BAR = UiText.mark("Action bar");
     public static final String MESSAGE_OFF = UiText.mark("Off");
-    private static final List<String> MESSAGE_PLACES =
+    private static final List<String> BLOCKED_MESSAGE_DESTINATIONS =
             List.of(MESSAGE_ON, MESSAGE_CHAT, MESSAGE_ACTION_BAR, MESSAGE_OFF);
 
     public final ConfigStore store;
@@ -1433,7 +1433,7 @@ public final class PocketSettings {
                         label,
                         "Where to say why a block was not broken. On: in chat and above the hotbar.",
                         MESSAGE_ACTION_BAR,
-                        MESSAGE_PLACES));
+                        BLOCKED_MESSAGE_DESTINATIONS));
     }
 
     /** How wide an overlay's lines are drawn, in pixels. */
