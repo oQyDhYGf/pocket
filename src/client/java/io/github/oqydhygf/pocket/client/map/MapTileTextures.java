@@ -106,6 +106,8 @@ public final class MapTileTextures {
         int colorSignature;
         // The whole tile being drawn for it, if any.
         @Nullable Draw draw;
+        // Its last whole draw failed: left as it is until the tile changes, then drawn whole.
+        boolean drawFailed;
 
         Entry(GpuTexture texture, GpuTextureView view, int pool) {
             this.texture = texture;
@@ -295,16 +297,21 @@ public final class MapTileTextures {
         }
         int signature = SurfaceData.colorizer().signature();
         long revision = store.revision(key);
-        boolean sameLook = entry.initialized && entry.colorSignature == signature;
+        boolean sameLook =
+                (entry.initialized || entry.drawFailed) && entry.colorSignature == signature;
         int changedAround = sameLook ? changedAround(store, key, entry) : 0;
         if (sameLook && entry.revision == revision && changedAround == 0) {
-            // Read again, the tile holds what its texture shows: there is nothing to draw.
+            // Read again, the tile holds what its texture shows (or what could not be drawn):
+            // there is nothing to draw.
             if (tile.isTextureDirtyAll()) tile.consumeDirtyTextureMask(scratchMask);
-            markUsed(entry);
-            return entry.view;
+            return shown(entry);
         }
-        // What changed is known chunk by chunk, unless the tile was just read and changed since.
-        boolean full = !sameLook || (entry.revision != revision && tile.isTextureDirtyAll());
+        // What changed is known chunk by chunk, unless the tile was just read and changed since,
+        // or its last draw failed and took the chunks changed before it along.
+        boolean full =
+                !sameLook
+                        || entry.drawFailed
+                        || (entry.revision != revision && tile.isTextureDirtyAll());
         int dirtyChunks = 0;
         if (!full) {
             Arrays.fill(dirtyMaskScratch, 0L);
@@ -398,6 +405,7 @@ public final class MapTileTextures {
                 Pocket.LOGGER.warn("Map: could not draw a tile", draw.pixels.exceptionNow());
             }
             // Not tried again until the tile changes.
+            entry.drawFailed = true;
             entry.revision = draw.revision;
             entry.colorSignature = draw.colorSignature;
             System.arraycopy(draw.aroundEdges, 0, entry.aroundEdges, 0, 8);
@@ -413,6 +421,7 @@ public final class MapTileTextures {
             entry.colorSignature = draw.colorSignature;
             System.arraycopy(draw.aroundEdges, 0, entry.aroundEdges, 0, 8);
             entry.initialized = true;
+            entry.drawFailed = false;
         }
         recycle(pixels);
     }
