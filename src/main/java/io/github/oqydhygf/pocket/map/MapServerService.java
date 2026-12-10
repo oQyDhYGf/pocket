@@ -1758,7 +1758,10 @@ public final class MapServerService {
             } catch (IOException impossible) {
                 throw new AssertionError(impossible);
             }
-            changedCompressed = SurfaceData.deflate(raw.toByteArray(), raw.size());
+            changedCompressed =
+                    req.fast
+                            ? SurfaceData.deflateFast(raw.toByteArray(), raw.size())
+                            : SurfaceData.deflate(raw.toByteArray(), raw.size());
         }
 
         readyPackets.add(

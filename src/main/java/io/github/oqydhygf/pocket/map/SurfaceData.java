@@ -222,6 +222,8 @@ public final class SurfaceData {
         final int[] floorShade = new int[COLUMNS];
         final int[] chunkPixels = new int[COLUMNS];
         final Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION);
+        // Made on first use: only the map server's threads answering fast syncs need one.
+        Deflater fastDeflater;
         final Inflater inflater = new Inflater();
     }
 
@@ -1371,12 +1373,21 @@ public final class SurfaceData {
     /** Deflates bytes using the calling thread's reusable {@link Deflater}. */
     public static byte[] deflate(byte[] raw, int len) {
         Scratch scratch = SCRATCH.get();
-        Deflater deflater = scratch.deflater;
+        return deflate(scratch.deflater, scratch.deflateBuf, raw, len);
+    }
+
+    /** Deflates bytes at {@link Deflater#BEST_SPEED} for throughput-sensitive fast map syncs. */
+    public static byte[] deflateFast(byte[] raw, int len) {
+        Scratch scratch = SCRATCH.get();
+        if (scratch.fastDeflater == null) scratch.fastDeflater = new Deflater(Deflater.BEST_SPEED);
+        return deflate(scratch.fastDeflater, scratch.deflateBuf, raw, len);
+    }
+
+    private static byte[] deflate(Deflater deflater, byte[] buf, byte[] raw, int len) {
         deflater.reset();
         deflater.setInput(raw, 0, len);
         deflater.finish();
         ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, len / 2));
-        byte[] buf = scratch.deflateBuf;
         while (!deflater.finished()) {
             int n = deflater.deflate(buf);
             if (n > 0) out.write(buf, 0, n);
