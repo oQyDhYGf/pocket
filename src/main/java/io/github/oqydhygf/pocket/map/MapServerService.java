@@ -42,6 +42,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -66,6 +67,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -169,8 +171,13 @@ public final class MapServerService {
     private static final ByteLru<VoxelCacheEntry> voxelCache =
             new ByteLru<>(VOXEL_CACHE_BYTES, entry -> entry.deflatedVoxels);
 
-    // Per-dimension precomputed read-only DataFixer context tags (server thread created).
+    // Per-dimension precomputed read-only DataFixer context tags and storage contexts.
     private static final ConcurrentHashMap<Identifier, CompoundTag> dataFixContexts =
+            new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Identifier, StorageContext> storageContexts =
+            new ConcurrentHashMap<>();
+    // Fast-path cache for palette entries with no Properties tag (e.g. minecraft:stone, air).
+    private static final ConcurrentHashMap<String, BlockState> defaultBlockStates =
             new ConcurrentHashMap<>();
 
     // Worker pool (bounded by queuedTasks backpressure) and outgoing response queue. Each server
@@ -561,6 +568,8 @@ public final class MapServerService {
         knownVanillaClients.clear();
         readyPackets.clear();
         dataFixContexts.clear();
+        storageContexts.clear();
+        defaultBlockStates.clear();
         clearCaches();
         queuedTasks = new AtomicInteger();
     }
@@ -1274,15 +1283,22 @@ public final class MapServerService {
     }
 
     private static StorageContext storageContext(ServerLevel level) {
+        Identifier dimId = level.dimension().identifier();
+        ChunkMap chunkMap = level.getChunkSource().chunkMap;
+        StorageContext cached = storageContexts.get(dimId);
+        if (cached != null && cached.chunkMap == chunkMap) return cached;
         var dimType = level.dimensionType();
-        return new StorageContext(
-                level.getChunkSource().chunkMap,
-                level.getMinY(),
-                level.getHeight(),
-                dimType.hasCeiling(),
-                dimType.logicalHeight(),
-                dataFixContext(level),
-                level.registryAccess().lookupOrThrow(Registries.BIOME));
+        StorageContext fresh =
+                new StorageContext(
+                        chunkMap,
+                        level.getMinY(),
+                        level.getHeight(),
+                        dimType.hasCeiling(),
+                        dimType.logicalHeight(),
+                        dataFixContext(level),
+                        level.registryAccess().lookupOrThrow(Registries.BIOME));
+        storageContexts.put(dimId, fresh);
+        return fresh;
     }
 
     // ---------------------------------------------------------------------------------------
@@ -2340,7 +2356,7 @@ public final class MapServerService {
             for (int i = 0; i < size; i++) {
                 CompoundTag entry = paletteList.getCompound(i).orElse(null);
                 if (entry == null) continue;
-                BlockState state = NbtUtils.readBlockState(BuiltInRegistries.BLOCK, entry);
+                BlockState state = readPaletteState(entry);
                 int c = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).id;
                 colors[i] = (byte) c;
                 states[i] = Math.max(0, Block.getId(state));
@@ -2361,5 +2377,32 @@ public final class MapServerService {
                 }
             }
         }
+    }
+
+    /**
+     * Resolves a section palette entry to its {@link BlockState}, fast-pathing entries without a
+     * {@code Properties} compound through a bounded name cache.
+     */
+    private static BlockState readPaletteState(CompoundTag entry) {
+        if (!entry.contains("Properties")) {
+            String name = entry.getStringOr("Name", "");
+            if (!name.isEmpty()) {
+                BlockState cached = defaultBlockStates.get(name);
+                if (cached != null) return cached;
+                Identifier id = Identifier.tryParse(name);
+                if (id != null) {
+                    Optional<Holder.Reference<Block>> holder = BuiltInRegistries.BLOCK.get(id);
+                    if (holder.isPresent()) {
+                        BlockState state = holder.get().value().defaultBlockState();
+                        if (defaultBlockStates.size() < 4096) {
+                            defaultBlockStates.putIfAbsent(name, state);
+                        }
+                        return state;
+                    }
+                }
+            }
+            return Blocks.AIR.defaultBlockState();
+        }
+        return NbtUtils.readBlockState(BuiltInRegistries.BLOCK, entry);
     }
 }
