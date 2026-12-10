@@ -487,9 +487,13 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     + selection.count(overworld));
                 });
 
-        // 6. A quick right click away from the selection opens the menu and clears it.
+        // 6. The chunk under the cursor is outlined.
         double[] spot = windowPos(context, 120, -8);
         context.getInput().setCursorPos(spot[0], spot[1]);
+        context.waitTicks(2);
+        context.takeScreenshot("map-chunk-hover");
+
+        // 7. A quick right click away from the selection opens the menu and clears it.
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
         context.waitTicks(2);
         context.runOnClient(
@@ -505,7 +509,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
-        // 7. A slow right click held still on a selected chunk opens the menu too, and leaves the
+        // 8. A slow right click held still on a selected chunk opens the menu too, and leaves the
         // selection as it was.
         rightDrag(context, 72, -40, 72, -8);
         context.runOnClient(
@@ -538,7 +542,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
-        // 8. Forget deletes the selected chunks from the saved map, once confirmed, and the
+        // 9. Forget deletes the selected chunks from the saved map, once confirmed, and the
         // selection with them.
         context.getInput().setCursorPos(selected[0], selected[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
@@ -575,7 +579,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     }
                 });
 
-        // 9. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
+        // 10. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
         context.runOnClient(
                 client -> {
                     MapChunkSelection selection = PocketClient.map().selection();

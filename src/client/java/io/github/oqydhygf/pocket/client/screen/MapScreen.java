@@ -121,6 +121,9 @@ public final class MapScreen extends Screen {
     // Selected chunks: a wash over them and a line around each selected area.
     private static final int SELECTION_WASH = 0x40EBB352;
     private static final int SELECTION_EDGE = 0xFFEBB352;
+    // The chunk under the cursor: a faint wash and outline.
+    private static final int HOVER_WASH = 0x14FFFFFF;
+    private static final int HOVER_EDGE = 0x50FFFFFF;
     // The single pixels the selection washed this frame, far out where chunks share them.
     private final LongOpenHashSet selectionPixels = new LongOpenHashSet();
 
@@ -1873,6 +1876,7 @@ public final class MapScreen extends Screen {
             graphics.enableScissor(0, top, width, height);
             render2DMap(graphics, top, viewLogZoom);
             renderChunkSelection(graphics, top);
+            renderChunkHover(graphics, top, mouseX, mouseY, hovered);
             // Markers stay while the camera still looks straight down, under the 3D view fading in.
             if (tilt3D <= RISE_START) {
                 // Pins, then the player over them, then the named pin's tag over everything.
@@ -2414,6 +2418,37 @@ public final class MapScreen extends Screen {
                 drawSelectedChunk(graphics, selection, cx, cz, wash, edge);
             }
         }
+    }
+
+    /**
+     * A faint outline of the chunk under the cursor on the flat map, where a right drag would start
+     * (or end) a selection: only once chunks are big enough on screen to point at, and not while
+     * the map is moved or a menu, a waypoint or a button is under the cursor.
+     */
+    private void renderChunkHover(
+            GuiGraphicsExtractor graphics, int top, int mouseX, int mouseY, Waypoint hovered) {
+        if (mouseY < top || contextMenu != null || hovered != null || tilt3D > 0.02) return;
+        if ((drag == Drag.PAN || drag == Drag.ROTATE) && pressDragged) return;
+        if (Math.pow(2.0, viewLogZoom) * 16.0 < 6.0) return;
+        for (GuiEventListener child : children()) {
+            if (child.isMouseOver(mouseX, mouseY)) return;
+        }
+        int cx =
+                Math.floorDiv(
+                        (int) Math.floor(screenToWorldX(mouseX, viewLogZoom, viewCenterX)), 16);
+        int cz =
+                Math.floorDiv(
+                        (int) Math.floor(screenToWorldZ(mouseY, viewLogZoom, viewCenterZ)), 16);
+        int x0 = (int) Math.round(worldToScreenX(cx * 16.0));
+        int x1 = (int) Math.round(worldToScreenX(cx * 16.0 + 16.0));
+        int z0 = (int) Math.round(worldToScreenZ(cz * 16.0));
+        int z1 = (int) Math.round(worldToScreenZ(cz * 16.0 + 16.0));
+        int edge = fadeColor(HOVER_EDGE, mapAlpha);
+        graphics.fill(x0, z0, x1, z1, fadeColor(HOVER_WASH, mapAlpha));
+        graphics.fill(x0, z0, x1, z0 + 1, edge);
+        graphics.fill(x0, z1 - 1, x1, z1, edge);
+        graphics.fill(x0, z0 + 1, x0 + 1, z1 - 1, edge);
+        graphics.fill(x1 - 1, z0 + 1, x1, z1 - 1, edge);
     }
 
     private void drawSelectedChunk(
