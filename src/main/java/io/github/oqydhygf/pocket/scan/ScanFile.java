@@ -102,7 +102,14 @@ final class ScanFile {
     }
 
     private static final int MAGIC = 0x5553434E;
-    private static final int VERSION = 1;
+
+    /**
+     * The layout written, bumped only when its bytes change. Older layouts, still read: 1 (Pocket
+     * 1.3.1 and before), without an area color after each scan's area visibility.
+     */
+    private static final int VERSION = 2;
+
+    private static final int VERSION_1 = 1;
     private final Path directory;
     private final Consumer<String> warning;
     private final InputOpener input;
@@ -155,7 +162,9 @@ final class ScanFile {
                                                         new BufferedInputStream(raw, 8192), 8192)),
                                         8192))) {
             int magic = input.readInt(), version = input.readInt();
-            if (magic != MAGIC || version != VERSION || !input.readUTF().equals(world)) {
+            if (magic != MAGIC
+                    || (version != VERSION && version != VERSION_1)
+                    || !input.readUTF().equals(world)) {
                 throw new IOException("Unknown scan file format or world");
             }
             Budget budget = new Budget();
@@ -284,7 +293,8 @@ final class ScanFile {
                                 input.readInt(),
                                 input.readInt(),
                                 input.readInt(),
-                                input.readBoolean());
+                                input.readBoolean(),
+                                version == VERSION_1 ? null : readColor(input));
                 if (scans.put(id, info) != null) throw new IOException("Duplicate saved scan");
             }
             if (input.read() != -1) throw new IOException("Unexpected trailing scan data");
@@ -435,9 +445,16 @@ final class ScanFile {
                             output.writeInt(info.maxY());
                             output.writeInt(info.maxZ());
                             output.writeBoolean(info.areaVisible());
+                            output.writeBoolean(info.areaColor() != null);
+                            if (info.areaColor() != null) output.writeInt(info.areaColor());
                         }
                     }
                 });
+    }
+
+    /** A color that may follow its setting: a flag, then the color when it has its own. */
+    private static Integer readColor(DataInputStream input) throws IOException {
+        return input.readBoolean() ? input.readInt() : null;
     }
 
     private Path path(String world) {

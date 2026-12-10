@@ -148,6 +148,7 @@ public final class PocketSettings {
     public final Setting<Boolean> mapLive3DUpdates;
     public final Setting<Integer> mapSelectionColor;
     public final Setting<Integer> mapHoverColor;
+    public final Setting<Boolean> mapScanAreas;
     public final Setting<Boolean> waypointsInGame;
     public final Setting<Boolean> waypointBeams;
     public final Setting<Boolean> waypointLabels;
@@ -1202,6 +1203,14 @@ public final class PocketSettings {
                                 "Hover outline color",
                                 "The chunk under the cursor on the 2D map: outlined in this color and filled with it a quarter as opaque.",
                                 0x50FFFFFF)
+                        .inSection("Appearance", -5);
+        mapScanAreas =
+                toggle(
+                                "map.scanAreas",
+                                "Map",
+                                "Scan areas",
+                                "Outline the areas of saved scans on the 2D map in each scan's area color, and stripe the chunks a scan has yet to check. Choose which scans with Show area on the Scans tab.",
+                                true)
                         .inSection("Appearance", -5);
         mapLive3DUpdates =
                 toggle(

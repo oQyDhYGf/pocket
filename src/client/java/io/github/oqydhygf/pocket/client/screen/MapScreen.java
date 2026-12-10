@@ -11,6 +11,7 @@ import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.map.Map3DStream;
 import io.github.oqydhygf.pocket.client.map.MapChunkSelection;
 import io.github.oqydhygf.pocket.client.map.MapClientService;
+import io.github.oqydhygf.pocket.client.map.MapHatch;
 import io.github.oqydhygf.pocket.client.map.MapHeatmap;
 import io.github.oqydhygf.pocket.client.map.MapLighting;
 import io.github.oqydhygf.pocket.client.map.MapTileTextures;
@@ -222,6 +223,7 @@ public final class MapScreen extends Screen {
     private float mapAlpha = 1.0F;
 
     private final MapHeatmap heatmap = new MapHeatmap();
+    private final MapHatch hatch = new MapHatch();
     private final MapDetailLayer detail = new MapDetailLayer();
     // The level of the image pyramid shown last frame (see MapLevels).
     private int shownLevel;
@@ -767,6 +769,7 @@ public final class MapScreen extends Screen {
     /** Lets go of what only a shown map needs; it is all built again when shown. */
     private void release() {
         heatmap.close();
+        hatch.close();
         detail.release();
         if (live != this) return;
         live = null;
@@ -1945,6 +1948,7 @@ public final class MapScreen extends Screen {
             mapAlpha = flat;
             graphics.enableScissor(0, top, width, height);
             render2DMap(graphics, top, viewLogZoom);
+            renderScanAreas(graphics, top);
             renderChunkSelection(graphics, top);
             renderChunkHover(graphics, top, mouseX, mouseY, hovered);
             // Markers stay while the camera still looks straight down, under the 3D view fading in.
@@ -2569,6 +2573,123 @@ public final class MapScreen extends Screen {
             }
         }
         graphics.pose().popMatrix();
+    }
+
+    /**
+     * The areas of the saved scans shown (see the Scans tab's Show area), in each scan's area
+     * color: a wash and a line around each, and diagonal stripes over the chunks a scan has yet to
+     * check. Over the map and the heatmap, under the chunk selection.
+     */
+    private void renderScanAreas(GuiGraphicsExtractor graphics, int top) {
+        if (!PocketClient.settings().mapScanAreas.get()) return;
+        BlockScanner scans = PocketClient.scans();
+        if (scans == null || minecraft == null || dimension == null) return;
+        if (!scans.available(minecraft)) return;
+        List<BlockScanner.MapArea> areas = scans.mapAreas(dimension);
+        if (areas.isEmpty()) return;
+        // On whole screen pixels, like the selection (see renderChunkSelection).
+        int line = beginScreenPixels(graphics);
+        for (BlockScanner.MapArea area : areas) {
+            BlockScanner.Bounds b = area.bounds();
+            // At least a pixel across, however far out.
+            int x0 = screenPixelX(b.minX());
+            int x1 = Math.max(x0 + 1, screenPixelX(b.maxX() + 1.0));
+            int z0 = screenPixelZ(b.minZ());
+            int z1 = Math.max(z0 + 1, screenPixelZ(b.maxZ() + 1.0));
+            int edge = fadeColor(area.color(), mapAlpha);
+            // Light enough that the terrain under it keeps its colors.
+            graphics.fill(x0, z0, x1, z1, fadeColor(washOf(area.color()), mapAlpha * 0.5F));
+            if (area.pending() != null) drawPendingChunks(graphics, top, area, x0, z0, x1, z1);
+            graphics.fill(x0, z0, x1, z0 + line, edge);
+            graphics.fill(x0, z1 - line, x1, z1, edge);
+            graphics.fill(x0, z0, x0 + line, z1, edge);
+            graphics.fill(x1 - line, z0, x1, z1, edge);
+        }
+        graphics.pose().popMatrix();
+    }
+
+    /**
+     * Stripes the chunks of a scan area that its scan has yet to check, a row of them at a time,
+     * within the area's box ({@code minX} to {@code maxX}, {@code minZ} to {@code maxZ}, in screen
+     * pixels): chunks reach past an area that does not start or end on their edges. Far out, where
+     * a chunk spans less than a screen pixel, one chunk stands for each pixel, so the work stays
+     * within what the screen can show.
+     */
+    private void drawPendingChunks(
+            GuiGraphicsExtractor graphics,
+            int top,
+            BlockScanner.MapArea area,
+            int minX,
+            int minZ,
+            int maxX,
+            int maxZ) {
+        BlockScanner.Bounds b = area.bounds();
+        int minCx =
+                Math.max(
+                        b.minX() >> 4,
+                        Math.floorDiv(
+                                (int) Math.floor(screenToWorldX(0, viewLogZoom, viewCenterX)), 16));
+        int maxCx =
+                Math.min(
+                        b.maxX() >> 4,
+                        Math.floorDiv(
+                                (int) Math.floor(screenToWorldX(width, viewLogZoom, viewCenterX)),
+                                16));
+        int minCz =
+                Math.max(
+                        b.minZ() >> 4,
+                        Math.floorDiv(
+                                (int) Math.floor(screenToWorldZ(top, viewLogZoom, viewCenterZ)),
+                                16));
+        int maxCz =
+                Math.min(
+                        b.maxZ() >> 4,
+                        Math.floorDiv(
+                                (int) Math.floor(screenToWorldZ(height, viewLogZoom, viewCenterZ)),
+                                16));
+        if (minCx > maxCx || minCz > maxCz) return;
+        double chunkPixels = Math.pow(2.0, viewLogZoom) * 16.0 * guiScale();
+        int step = chunkPixels >= 1.0 ? 1 : (int) Math.ceil(1.0 / chunkPixels);
+        // The stripes, half as opaque as the outline, stay on the world as the map pans: each run
+        // starts its pattern where a tile from the world's origin would.
+        int stripes = fadeColor(area.color(), mapAlpha * 0.5F);
+        GpuTextureView pattern = hatch.view();
+        GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
+        float originX = Math.floorMod(screenPixelX(0.0), MapHatch.PERIOD);
+        float originZ = Math.floorMod(screenPixelZ(0.0), MapHatch.PERIOD);
+        for (int cz = minCz; cz <= maxCz; cz += step) {
+            int z0 = Math.max(minZ, screenPixelZ(cz * 16.0));
+            int z1 =
+                    Math.min(
+                            maxZ,
+                            Math.max(z0 + 1, screenPixelZ(Math.min(cz + step, maxCz + 1) * 16.0)));
+            int runStart = Integer.MIN_VALUE;
+            for (int cx = minCx; cx <= maxCx + step; cx += step) {
+                boolean pending = cx <= maxCx && area.pending().test(ChunkPos.pack(cx, cz));
+                if (pending && runStart == Integer.MIN_VALUE) runStart = cx;
+                if (pending || runStart == Integer.MIN_VALUE) continue;
+                int x0 = Math.max(minX, screenPixelX(runStart * 16.0));
+                int x1 =
+                        Math.min(
+                                maxX,
+                                Math.max(x0 + 1, screenPixelX(Math.min(cx, maxCx + 1) * 16.0)));
+                blitImage(
+                        graphics,
+                        RenderPipelines.GUI_TEXTURED,
+                        stripes,
+                        pattern,
+                        repeat,
+                        x0,
+                        z0,
+                        x1,
+                        z1,
+                        (x0 - originX) / MapHatch.PERIOD,
+                        (x1 - originX) / MapHatch.PERIOD,
+                        (z0 - originZ) / MapHatch.PERIOD,
+                        (z1 - originZ) / MapHatch.PERIOD);
+                runStart = Integer.MIN_VALUE;
+            }
+        }
     }
 
     /**

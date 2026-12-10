@@ -24,7 +24,7 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 ## Features
 
 ### World Map & Waypoints
-- **2D Map** — Textured terrain with height shading, biome tinting, block light by day or night (following the world's time or fixed), a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint). Go to typed coordinates from the toolbar, zoom in as close as you set (**Max 2D map zoom**), and hold right-click and drag from one corner chunk to the other to select an area of chunks (a right click away from it clears it), which stays selected while you play in that world. The selection and the outline of the chunk under the cursor take their colors from **Selection color** and **Hover outline color**.
+- **2D Map** — Textured terrain with height shading, biome tinting, block light by day or night (following the world's time or fixed), a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint). Go to typed coordinates from the toolbar, zoom in as close as you set (**Max 2D map zoom**), and hold right-click and drag from one corner chunk to the other to select an area of chunks (a right click away from it clears it), which stays selected while you play in that world. The selection and the outline of the chunk under the cursor take their colors from **Selection color** and **Hover outline color**. With **Scan areas** on, the areas of saved scans whose area is shown appear in each scan's area color, with the chunks a scan has yet to check striped.
 - **3D Voxel View** — Tilt smoothly from 2D into a rotatable 3D view in singleplayer or on servers with Pocket installed.
 - **Waypoints** — Per-world waypoints with optional in-world markers and beams, plus clickable waypoint sharing in chat.
 
@@ -41,7 +41,7 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 - **Projectile Reach Limit** — Optionally cap how far away your crosshair targets hittable projectiles (like fireballs or shulker bullets).
 
 ### Block Scans & Encyclopedias
-- **Block Scans** — Highlight specific blocks or `#tags` across loaded chunks or a target area (`/pocket scan <blocks>`), save reusable presets, and use the built-in `#pocket:immovable` tag to find piston-immovable blocks.
+- **Block Scans** — Highlight specific blocks or `#tags` across loaded chunks or a target area (`/pocket scan <blocks>`), save reusable presets, give each scan's area its own color, and use the built-in `#pocket:immovable` tag to find piston-immovable blocks.
 - **Block & Entity Encyclopedias** — Searchable, filterable catalogs with rotatable 3D previews, hitboxes, stats, and properties.
 - **Mob Drops** — Each mob's loot table in the entity encyclopedia: exact drop chances and average counts without Looting and with Looting III, including burning and slime/magma cube size variants (needs Pocket on the server; always available in singleplayer).
 

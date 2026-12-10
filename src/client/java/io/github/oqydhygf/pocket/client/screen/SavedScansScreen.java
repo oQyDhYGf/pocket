@@ -349,6 +349,7 @@ public final class SavedScansScreen extends Screen {
                                 created,
                                 UiText.format("Created: %s", created)));
             }
+            rows.add(areaColorRow(scan));
             int rowWidth = Math.max(80, details.getRowWidth());
             Component showAreaText = UiText.component("Show area");
             Component hideAreaText = UiText.component("Hide area");
@@ -627,6 +628,40 @@ public final class SavedScansScreen extends Screen {
                 .withFocusKey(block);
     }
 
+    /**
+     * The color of the scan's area, in game and on the map: a swatch with its hex in the value
+     * column, which opens the color picker.
+     */
+    private PocketList.Row areaColorRow(SavedScan scan) {
+        int labelWidth = 52;
+        String label = UiText.text("Area");
+        Button color =
+                new ColorSwatchButton(
+                        UiText.component("Area color"),
+                        () -> scanner.areaColor(scan.id()),
+                        86,
+                        true,
+                        button -> openAreaColorPicker(scan.id()));
+        color.setTooltip(
+                Tooltip.create(
+                        UiText.component(
+                                "Outline color of this scan's area, in game and on the map: %s. Click to change it.",
+                                Setting.colorHex(scanner.areaColor(scan.id())))));
+        return new PocketList.Row(
+                        PocketStyle.CONTROL_HEIGHT + 3,
+                        List.of(color),
+                        row -> color.setPosition(row.getX() + labelWidth, row.getY() + 1),
+                        (row, graphics, mouseX, mouseY, hovered, delta) ->
+                                graphics.text(
+                                        font,
+                                        PocketStyle.fit(font, label, labelWidth - 6),
+                                        row.getX(),
+                                        row.getY() + 6,
+                                        PocketStyle.MUTED,
+                                        false))
+                .withFocusKey("scan-area-color");
+    }
+
     /** Returns true on the second click of the same action; the first click arms it. */
     private boolean confirm(String action) {
         if (action.equals(confirming)) {
@@ -647,6 +682,20 @@ public final class SavedScansScreen extends Screen {
         minecraft.gui.setScreen(
                 new ColorPickerScreen(
                         this, value, () -> scanner.setColor(minecraft, id, block, value.get())));
+    }
+
+    private void openAreaColorPicker(ScanId id) {
+        Setting<Integer> value =
+                Setting.color(
+                        "scan.areaColor",
+                        "Saved scans",
+                        "Area color",
+                        "",
+                        settings.scanAreaColor.get());
+        value.edit(Setting.colorHex(scanner.areaColor(id)));
+        minecraft.gui.setScreen(
+                new ColorPickerScreen(
+                        this, value, () -> scanner.setAreaColor(minecraft, id, value.get())));
     }
 
     /** Icon, name, progress and dimension, so the essentials read at a glance. */

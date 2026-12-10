@@ -112,6 +112,44 @@ class ScanFileTest {
     }
 
     @Test
+    void areaColorsRoundTrip() throws Exception {
+        var files = new ScanFile(directory, message -> fail(message));
+        var state = ScanStore.State.empty();
+        var own =
+                new ScanStore.ScanInfo(
+                        "minecraft:overworld", "minecraft:stone", 1, 0, 0, 0, 15, 15, 15, true);
+        state.scans().put("own", own.withAreaColor(0x80123456));
+        state.scans().put("setting", own);
+        files.write("world", state);
+        var read = files.read("world").scans();
+        assertEquals(0x80123456, read.get("own").areaColor());
+        assertNull(read.get("setting").areaColor());
+    }
+
+    @Test
+    void readsLayoutOneWithAreasFollowingTheSetting() throws Exception {
+        var files = new ScanFile(directory, message -> fail(message));
+        files.write("world", ScanStore.State.empty());
+        Path file;
+        try (var paths = Files.list(directory)) {
+            file = paths.findFirst().orElseThrow();
+        }
+        try (var output = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(file)))) {
+            output.writeInt(0x5553434E);
+            output.writeInt(1);
+            output.writeUTF("world");
+            output.writeInt(0); // Sections, pending areas and color overrides.
+            output.writeInt(0);
+            output.writeInt(0);
+            output.writeInt(1);
+            scanInfo(output, "scan", 0, 15);
+        }
+        var info = files.read("world").scans().get("scan");
+        assertTrue(info.areaVisible());
+        assertNull(info.areaColor());
+    }
+
+    @Test
     void rejectsDuplicateScanIdentities() throws Exception {
         rejects(
                 output -> {
