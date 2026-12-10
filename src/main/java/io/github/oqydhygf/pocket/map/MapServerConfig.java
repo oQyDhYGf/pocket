@@ -297,17 +297,17 @@ public final class MapServerConfig implements Cloneable {
     }
 
     /**
-     * Tracks the config file across live reloads. A broken file never falls back to the defaults:
-     * at startup it disables every map feature, and afterwards it keeps the settings in use. While
-     * broken it is re-read on every poll (a fix may land within the same mtime tick), but each
-     * distinct failure is reported only once.
-     */
-    /**
      * A change made in game ({@link Watcher#edit}): the settings to apply now (or {@code null} for
      * none) and why the change was not saved (or {@code null} once it is).
      */
     record Edited(@Nullable MapServerConfig config, @Nullable String problem) {}
 
+    /**
+     * Tracks the config file across live reloads. A broken file never falls back to the defaults:
+     * at startup it disables every map feature, and afterwards it keeps the settings in use. While
+     * broken it is re-read on every poll (a fix may land within the same mtime tick), but each
+     * distinct failure is reported only once.
+     */
     static final class Watcher {
         private final Path path;
         private final Consumer<String> warning;
