@@ -2865,6 +2865,7 @@ public final class MapScreen extends Screen {
         if (mouseY >= top && contextMenu == null) {
             int bx = (int) Math.floor(screenToWorldX(mouseX, viewLogZoom, viewCenterX));
             int bz = (int) Math.floor(screenToWorldZ(mouseY, viewLogZoom, viewCenterZ));
+            keepTileAt(bx, bz);
             short surfaceY = lookupSurfaceHeight(bx, bz);
             // The biome name shortens first, so the selection's count keeps its place.
             int keep = selected.isEmpty() ? 0 : selectionReadoutWidth(selected.subList(0, 1)) + 4;
@@ -3720,6 +3721,7 @@ public final class MapScreen extends Screen {
     private Target pick2D(double mx, double my) {
         int bx = (int) Math.floor(screenToWorldX(mx, viewLogZoom, viewCenterX));
         int bz = (int) Math.floor(screenToWorldZ(my, viewLogZoom, viewCenterZ));
+        keepTileAt(bx, bz);
         short surface = lookupSurfaceHeight(bx, bz);
         Integer y = surface == SurfaceData.NO_HEIGHT ? null : surface + 1;
         if (y == null
@@ -3953,6 +3955,23 @@ public final class MapScreen extends Screen {
         graphics.text(font, UiText.text("Fewer"), rx, ry + 8, PocketStyle.MUTED, false);
         String more = UiText.text("More");
         graphics.text(font, more, rx + rw - font.width(more), ry + 8, PocketStyle.MUTED, false);
+    }
+
+    /**
+     * Keeps the tile of a block the 2D map points at in RAM, reading it when it is not there: the
+     * map is drawn from the tiles' images alone, but heights and biomes are in the tiles. Only at
+     * the closest level, the one drawn from them.
+     */
+    private void keepTileAt(int bx, int bz) {
+        MapClientService map = PocketClient.map();
+        if (map == null || dimension == null || shownLevel != 0) return;
+        MapTileStore store = map.store();
+        if (store == null) return;
+        int tx = MapTile.tileCoord(bx >> 4);
+        int tz = MapTile.tileCoord(bz >> 4);
+        if (store.getLoadedTile(surfaceKey(), tx, tz) == null) {
+            store.requestViewTileAsync(surfaceKey(), 0, tx, tz);
+        }
     }
 
     private short lookupSurfaceHeight(int bx, int bz) {
