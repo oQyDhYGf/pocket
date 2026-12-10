@@ -295,8 +295,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
 
     /**
      * Holding right-click and dragging selects the chunks crossed, which stay selected when the map
-     * is closed and opened again; a drag from a selected chunk deselects, and a quick right click
-     * still opens the menu.
+     * is closed and opened again; a drag from a selected chunk deselects, and a right click, quick
+     * or slow, still opens the menu without selecting anything.
      */
     private static void testChunkSelection(ClientGameTestContext context) {
         String overworld = "minecraft:overworld";
@@ -357,7 +357,34 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
-        // 5. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
+        // 5. A slow right click held still on a selected chunk opens the menu too, and leaves the
+        // selection as it was.
+        double[] selected = windowPos(context, 72, -8);
+        context.getInput().setCursorPos(selected[0], selected[1]);
+        context.getInput().holdMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(16);
+        context.runOnClient(
+                client ->
+                        check(
+                                PocketClient.map().selection().count(overworld) == 1,
+                                "Holding right-click still must not select or deselect"));
+        context.getInput().releaseMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(2);
+        context.runOnClient(
+                client -> {
+                    check(
+                            ((MapScreen) client.gui.screen()).contextMenuOpen(),
+                            "A slow right click must open the menu");
+                    MapChunkSelection selection = PocketClient.map().selection();
+                    check(
+                            selection.count(overworld) == 1 && selection.contains(overworld, 4, -1),
+                            "A slow right click must leave the selection as it was");
+                });
+        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
+        context.getInput().setCursorPos(0, 0);
+        context.waitTick();
+
+        // 6. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
         context.runOnClient(
                 client -> {
                     MapChunkSelection selection = PocketClient.map().selection();

@@ -115,8 +115,6 @@ public final class MapScreen extends Screen {
     // A right press in 3D pans only once it is clearly a drag: held this long or moved this far
     // past the click slop. Quicker, shorter ones are clicks, even with the mouse moving.
     private static final long RIGHT_DRAG_NANOS = 200_000_000L;
-    // A right press held this long without moving selects chunks instead of opening the menu.
-    private static final long RIGHT_HOLD_NANOS = 350_000_000L;
     // Selected chunks: a wash over them and a line around each selected area.
     private static final int SELECTION_WASH = 0x40EBB352;
     private static final int SELECTION_EDGE = 0xFFEBB352;
@@ -1320,23 +1318,19 @@ public final class MapScreen extends Screen {
     }
 
     /**
-     * Keeps a right press on the flat map selecting each frame: once held long enough it is a
-     * selection rather than a click, and the chunks the map moves under a held cursor (keys, a
-     * glide) are selected too.
+     * Keeps a right drag on the flat map selecting each frame, so the chunks the map moves under
+     * the held cursor (keys, a glide) are selected too. A press that has not moved past a click is
+     * never a selection, however long it is held: it opens the menu.
      */
     private void continueSelection(int mouseX, int mouseY) {
-        if (drag != Drag.SELECT) return;
-        if (!pressDragged && System.nanoTime() - pressNanos >= RIGHT_HOLD_NANOS) {
-            pressDragged = true;
-        }
-        if (pressDragged) paintSelection(mouseX, mouseY);
+        if (drag == Drag.SELECT && pressDragged) paintSelection(mouseX, mouseY);
     }
 
     /**
      * Whether the press held now, with the mouse at (x, y), has become a drag rather than a click.
-     * A right press opens the actions menu, so it stays a click when it moves nothing (the flat
-     * map), and in 3D until it is held or moved well past a click: a right click made while moving
-     * the mouse still opens the menu.
+     * A right press opens the actions menu, so it stays a click until it has moved past a click,
+     * and further unless it was held a while: a right click made while moving the mouse still opens
+     * the menu. Held still, it stays a click however long.
      */
     private boolean becameDrag(double x, double y) {
         double moved = Math.abs(x - pressX) + Math.abs(y - pressY);
@@ -3218,9 +3212,7 @@ public final class MapScreen extends Screen {
                         () -> {
                             selection.set(dim, cx, cz, !selected);
                             if (!selected) {
-                                showNotice(
-                                        UiText.component(
-                                                "Hold right-click and drag to select more"));
+                                showNotice(UiText.component("Right-click and drag to select more"));
                             }
                         }));
         int count = selection.count(dim);
