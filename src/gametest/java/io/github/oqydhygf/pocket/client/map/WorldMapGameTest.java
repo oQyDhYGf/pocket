@@ -831,7 +831,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 });
 
         // 3. A fast sync is not held back by the player's rate limit: at one chunk a second, the
-        // forgotten region syncs again within seconds.
+        // forgotten region syncs again within seconds, even while the open map waits on that limit
+        // to fill a view far out in the unexplored world.
         MapServerConfig before = MapServerService.config().copy();
         try {
             MapServerConfig slow = before.copy();
@@ -862,6 +863,13 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             PocketClient.map().syncAvailable()
                                     && PocketClient.map().fastSyncAllowed(),
                     100);
+            context.runOnClient(client -> client.player.connection.sendCommand("pocket map"));
+            context.waitForScreen(MapScreen.class);
+            context.runOnClient(
+                    client ->
+                            ((MapScreen) client.gui.screen())
+                                    .setViewImmediate(200_000, 200_000, 1.0));
+            context.waitFor(client -> PocketClient.map().filling(), 100);
             context.runOnClient(
                     client -> {
                         check(PocketClient.map().startSync(overworld), "A fast sync must start");
@@ -876,8 +884,12 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         check(
                                 sync.newChunks() >= 1,
                                 "The fast sync must bring back forgotten chunks");
+                        check(
+                                PocketClient.map().filling(),
+                                "The map must still be waiting to fill its view");
                     });
         } finally {
+            context.setScreen(() -> null);
             context.runOnClient(client -> PocketClient.settings().mapFastSync.edit("false"));
             game.getServer().runOnServer(server -> MapServerService.applyConfig(server, before));
         }

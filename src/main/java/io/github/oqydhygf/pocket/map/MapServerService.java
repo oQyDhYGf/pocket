@@ -1509,8 +1509,11 @@ public final class MapServerService {
         ServerPlayer player = ps.conn.player;
         ArrayDeque<SurfaceBatch> queue = ps.surfaces;
         SurfaceBatch req = claimSurfaceSlot(server, ps, queue, canFill(player));
-        // A sync only gets what the map view leaves.
-        if (req == null && ps.surfaces.isEmpty() && !ps.syncSurfaces.isEmpty()) {
+        // A sync only gets what the map view leaves, but a fast sync costs no tokens: it goes on
+        // while the map view waits for its own.
+        if (req == null
+                && !ps.syncSurfaces.isEmpty()
+                && (ps.surfaces.isEmpty() || fastSyncNext(ps.syncSurfaces))) {
             queue = ps.syncSurfaces;
             boolean allowed = canSync(player);
             if (!allowed) {
@@ -1528,6 +1531,19 @@ public final class MapServerService {
             serveSurface(level, req, idx);
         }
         return true;
+    }
+
+    /**
+     * Whether the next live batch of a sync queue is a fast sync's, dropping the finished and
+     * cancelled ones before it.
+     */
+    private static boolean fastSyncNext(ArrayDeque<SurfaceBatch> queue) {
+        while (!queue.isEmpty()) {
+            SurfaceBatch first = queue.peekFirst();
+            if (!first.cancelled() && first.cursor < first.chunks.length) return first.free();
+            queue.pollFirst();
+        }
+        return false;
     }
 
     private static SurfaceBatch claimSurfaceSlot(
