@@ -123,6 +123,17 @@ final class LodImages {
      */
     static int[] bleed(int[] argb) {
         int[] rgb = new int[PIXELS];
+        int empty = 0;
+        for (int i = 0; i < PIXELS; i++) {
+            int p = argb[i];
+            if ((p & 0xFF000000) == 0) {
+                empty++;
+            } else {
+                rgb[i] = p & 0xFFFFFF;
+            }
+        }
+        // Fully explored or completely empty: nothing to bleed.
+        if (empty == 0 || empty == PIXELS) return rgb;
         byte[] ring = new byte[PIXELS];
         Arrays.fill(ring, Byte.MAX_VALUE);
         int[] frontier = new int[PIXELS];
@@ -132,7 +143,6 @@ final class LodImages {
         for (int i = 0; i < PIXELS; i++) {
             int p = argb[i];
             if ((p & 0xFF000000) == 0) continue;
-            rgb[i] = p & 0xFFFFFF;
             ring[i] = 0;
             frontier[count++] = i;
             r += (p >>> 16) & 0xFF;

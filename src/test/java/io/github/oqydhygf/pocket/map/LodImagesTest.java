@@ -167,6 +167,12 @@ final class LodImagesTest {
         assertEquals(0x7F007F, rgb[200 * SIDE + 200]);
         // Nothing drawn: nothing to bleed.
         assertArrayEquals(new int[SIDE * SIDE], LodImages.bleed(new int[SIDE * SIDE]));
+        // Fully explored: every pixel keeps its RGB without alpha, taking the fast path.
+        int[] full = new int[SIDE * SIDE];
+        Arrays.fill(full, 0xC0123456);
+        int[] fullRgb = LodImages.bleed(full);
+        assertEquals(0x123456, fullRgb[0]);
+        assertEquals(0x123456, fullRgb[fullRgb.length - 1]);
     }
 
     @Test
