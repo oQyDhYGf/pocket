@@ -72,7 +72,6 @@ final class MapDetailLayer {
     private final int[] floorCorners = new int[SurfaceData.COLUMNS * 4];
     private final int[] glassCorners = new int[4];
     private final List<Overhang> overhangs = new ArrayList<>();
-    private final long[] edgesScratch = new long[8];
 
     /**
      * The top faces of a column's top block, some hanging over the blocks beside it, to be drawn
@@ -255,16 +254,43 @@ final class MapDetailLayer {
             mesh.tileId = tile.id();
             mesh.chunkVersion = tile.chunkVersion(localIdx);
         }
-        aroundEdges(store, surfaceKey, cx, cz, edgesScratch);
-        return Arrays.equals(edgesScratch, mesh.aroundEdges);
+        return !aroundEdgesChanged(store, surfaceKey, cx, cz, mesh.aroundEdges);
+    }
+
+    /**
+     * Whether any tile around a chunk's tile that it borders and that is currently in RAM has a
+     * different edge revision from what was recorded in {@code recorded}. Neighbors not in RAM are
+     * skipped so evicting an off-screen neighbor does not strip already-baked border relief.
+     */
+    static boolean aroundEdgesChanged(
+            MapTileStore store, String surfaceKey, int cx, int cz, long[] recorded) {
+        int lcx = cx & MapTile.TILE_MASK;
+        int lcz = cz & MapTile.TILE_MASK;
+        int tx = MapTile.tileCoord(cx);
+        int tz = MapTile.tileCoord(cz);
+        int k = 0;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (dx == 0 && dz == 0) continue;
+                boolean borders =
+                        (dx == 0 || lcx == (dx < 0 ? 0 : MapTile.TILE_MASK))
+                                && (dz == 0 || lcz == (dz < 0 ? 0 : MapTile.TILE_MASK));
+                if (borders
+                        && store.peekLoadedTile(surfaceKey, tx + dx, tz + dz) != null
+                        && store.edgeRevision(surfaceKey, tx + dx, tz + dz) != recorded[k]) {
+                    return true;
+                }
+                k++;
+            }
+        }
+        return false;
     }
 
     /**
      * The edge revisions of the tiles around a chunk's tile that it borders (0 for the others, and
      * for those not in RAM), in the order of {@code MapTileTextures}' tiles around.
      */
-    private static void aroundEdges(
-            MapTileStore store, String surfaceKey, int cx, int cz, long[] edges) {
+    static void aroundEdges(MapTileStore store, String surfaceKey, int cx, int cz, long[] edges) {
         Arrays.fill(edges, 0L);
         int lcx = cx & MapTile.TILE_MASK;
         int lcz = cz & MapTile.TILE_MASK;
