@@ -405,7 +405,20 @@ public final class MapTileStore implements AutoCloseable {
             }
         }
         knownMissing.removeIf(key -> key.level > 0);
-        loading.removeIf(key -> key.level > 0);
+        // Drop queued LOD reads cleanly under readLock. Reads already taken by a reader stay in
+        // loading until drainCompleted() discards their old-epoch result, preventing duplicates.
+        synchronized (readLock) {
+            Iterator<ReadRequest> readIt = readQueue.iterator();
+            while (readIt.hasNext()) {
+                ReadRequest request = readIt.next();
+                if (request.key.level > 0) {
+                    readIt.remove();
+                    queuedReads.remove(request.key);
+                    loading.remove(request.key);
+                }
+            }
+        }
+        askedWhileRead.removeIf(key -> key.level > 0);
         // Every image is drawn again with the new palette.
         revisions.keySet().removeIf(key -> key.level > 0);
         // Saved tiles still waiting for their parents are covered by the full rebuild.
@@ -1158,7 +1171,10 @@ public final class MapTileStore implements AutoCloseable {
             // move while the tile is resident, when no read of it is in flight.
             if (result.generation < currentGen(result.key)) continue;
             if (result.missing) {
-                if (result.key.level > 0 && result.lodEpoch != lodEpoch) continue;
+                if (result.key.level > 0 && result.lodEpoch != lodEpoch) {
+                    if (askedAgain) request(result.key, ReadRequest.BACKGROUND);
+                    continue;
+                }
                 List<PendingChunkOp> stashed = stashedOps.remove(result.key);
                 if (stashed != null && result.key.level == 0) {
                     MapTile tile = new MapTile(result.key.tx, result.key.tz);
@@ -1183,7 +1199,10 @@ public final class MapTileStore implements AutoCloseable {
                 if (stashed != null) changed(result.key, result.tile);
                 else if (revision != null) watch(revision, result.tile);
             } else if (result.lod != null) {
-                if (result.lodEpoch != lodEpoch) continue; // drawn with an older palette
+                if (result.lodEpoch != lodEpoch) {
+                    if (askedAgain) request(result.key, ReadRequest.BACKGROUND);
+                    continue; // drawn with an older palette
+                }
                 knownMissing.remove(result.key);
                 putInLru(result.key, result.lod, LOD_TILE_BYTES);
             }

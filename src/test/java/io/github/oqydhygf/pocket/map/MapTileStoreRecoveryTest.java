@@ -301,6 +301,78 @@ final class MapTileStoreRecoveryTest {
     }
 
     @Test
+    void switchingLodPalettePurgesQueuedLodReadsWithoutDuplicatingThem() throws Exception {
+        int stone = Block.getId(Blocks.STONE.defaultBlockState());
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
+        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
+        long cap = 64L * 1024 * 1024;
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, "lod-switch", cap, warnings::add, SurfaceNames.CURRENT, named)) {
+            for (int tx = 0; tx < 2; tx++) {
+                store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
+            }
+            store.flush();
+        }
+        CountDownLatch reading = new CountDownLatch(2);
+        CountDownLatch release = new CountDownLatch(1);
+        SurfaceNames.Biomes held =
+                new SurfaceNames.Biomes() {
+                    @Override
+                    public int id(String name) {
+                        reading.countDown();
+                        try {
+                            release.await();
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return 1;
+                    }
+
+                    @Override
+                    public String name(int id) {
+                        return "minecraft:plains";
+                    }
+                };
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, "lod-switch", cap, warnings::add, SurfaceNames.CURRENT, held)) {
+            try {
+                store.requestTileAsync(DIM, 0, 0, 0);
+                store.requestTileAsync(DIM, 0, 1, 0);
+                assertTrue(reading.await(5, TimeUnit.SECONDS));
+                // Queue a LOD read while both reader threads are occupied.
+                store.requestViewTileAsync(DIM, 1, 0, 0);
+                assertEquals(1, store.queuedReads());
+                assertTrue(store.isLoading(DIM, 1, 0, 0));
+
+                // Switching palette must purge the queued LOD read from both readQueue and loading.
+                store.setLodSignature(SurfaceData.MAP_COLORS.signature() ^ 0x55AA);
+                assertEquals(0, store.queuedReads(), "stale LOD read removed from queue");
+                assertFalse(store.isLoading(DIM, 1, 0, 0), "stale LOD read cleared from loading");
+
+                // Re-requesting queues exactly one fresh read (no leftover duplicate).
+                store.requestViewTileAsync(DIM, 1, 0, 0);
+                assertEquals(1, store.queuedReads());
+            } finally {
+                release.countDown();
+            }
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while ((store.isLoading(DIM, 0, 0, 0)
+                            || store.isLoading(DIM, 0, 1, 0)
+                            || store.isLoading(DIM, 1, 0, 0))
+                    && System.nanoTime() < deadline) {
+                store.drainCompleted();
+                Thread.sleep(2);
+            }
+            assertFalse(store.isLoading(DIM, 1, 0, 0));
+            assertEquals(0, store.queuedReads());
+        }
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
     void tileThatCannotBeBackedUpIsNeverOverwritten() throws Exception {
         Assumptions.assumeTrue(
                 FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
