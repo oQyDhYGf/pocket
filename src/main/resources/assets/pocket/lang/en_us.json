@@ -1314,7 +1314,7 @@
   "pocket.text.switch_to_s_s.602ac31": "Switch to %s\n%s",
   "pocket.text.switch_to_the_3d_view_drag_to_orbit_right_drag_to_pan_scroll.985e7936": "Switch to the 3D view. Drag to orbit, right-drag to pan, scroll to zoom. WASD moves, Space and Shift go up and down, R faces north.",
   "pocket.text.sync_map.700bea77": "Sync map",
-  "pocket.text.sync_the_whole_map_as_fast_as_the_server_can_read_it_past_it.fc108bf0": "Sync the whole map as fast as the server can read it, past its usual rate limit. Needs the server's permission (operators by default), and keeps it busy while syncing.",
+  "pocket.text.sync_the_whole_map_as_fast_as_the_server_can_read_it_past_it.6c19414": "Sync the whole map as fast as the server can read it, past its usual rate limit. Needs the server's permission (operators by default), and keeps it busy while syncing, which can also slow other players' map views.",
   "pocket.text.syncing_map_fast_s.f7e2d4cd": "Syncing map fast: %s%%",
   "pocket.text.syncing_map_fast_s_about_s_left.3fdb2105": "Syncing map fast: %s%%, about %s left",
   "pocket.text.syncing_map_listing_saved_regions.22f49b01": "Syncing map: listing saved regions",

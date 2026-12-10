@@ -1116,7 +1116,7 @@ public final class PocketSettings {
                                 "map.fastSync",
                                 "Map",
                                 "Fast map sync",
-                                "Sync the whole map as fast as the server can read it, past its usual rate limit. Needs the server's permission (operators by default), and keeps it busy while syncing.",
+                                "Sync the whole map as fast as the server can read it, past its usual rate limit. Needs the server's permission (operators by default), and keeps it busy while syncing, which can also slow other players' map views.",
                                 false)
                         .inSection("Server sync", -10);
         map2dStyle =
