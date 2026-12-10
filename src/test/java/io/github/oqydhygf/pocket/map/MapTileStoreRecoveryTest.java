@@ -188,6 +188,55 @@ final class MapTileStoreRecoveryTest {
     }
 
     @Test
+    void tileWhoseReadEndsInAnErrorIsNotReadOverAndOver() throws Exception {
+        int stone = Block.getId(Blocks.STONE.defaultBlockState());
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
+        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
+        byte[] saved;
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, "error", CAP, warnings::add, SurfaceNames.CURRENT, named)) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
+            store.flush();
+            saved = Files.readAllBytes(store.tilePath(DIM, 0, 0));
+        }
+        // Out of memory inflating the file, a codec class that does not load: not exceptions.
+        SurfaceNames.Biomes failing =
+                new SurfaceNames.Biomes() {
+                    @Override
+                    public int id(String name) {
+                        throw new OutOfMemoryError("no room for the tile");
+                    }
+
+                    @Override
+                    public String name(int id) {
+                        return null;
+                    }
+                };
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, "error", CAP, warnings::add, SurfaceNames.CURRENT, failing)) {
+            for (int attempt = 0; attempt < 3; attempt++) {
+                store.requestTileAsync(DIM, 0, 0, 0);
+                long deadline = System.nanoTime() + 5_000_000_000L;
+                while (store.isLoading(DIM, 0, 0, 0) && System.nanoTime() < deadline) {
+                    store.drainCompleted();
+                    Thread.sleep(2);
+                }
+                assertFalse(store.isLoading(DIM, 0, 0, 0));
+            }
+            assertEquals(1, warnings.size(), warnings.toString());
+            // Shown as empty for this session, with the file left as it is.
+            store.putChunk(DIM, 1, 0, GRASS, 0, H64, 0, 2L);
+            assertNotNull(store.getLoadedTile(DIM, 0, 0));
+            store.flush();
+            assertArrayEquals(saved, Files.readAllBytes(store.tilePath(DIM, 0, 0)));
+            assertEquals(List.of(), backups(store.tilePath(DIM, 0, 0)));
+        }
+    }
+
+    @Test
     void tileThatCannotBeBackedUpIsNeverOverwritten() throws Exception {
         Assumptions.assumeTrue(
                 FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));

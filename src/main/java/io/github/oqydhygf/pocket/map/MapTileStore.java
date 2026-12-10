@@ -1654,8 +1654,10 @@ public final class MapTileStore implements AutoCloseable {
         LoadedResult result;
         try {
             result = key.level == 0 ? loadTileOnReader(key, gen) : loadLodOnReader(key, gen);
-        } catch (RuntimeException exception) {
-            warning.accept("Could not load map tile " + key + ": " + exception.getMessage());
+        } catch (RuntimeException | Error failure) {
+            // Errors too (no memory to inflate it, a codec that does not load): a read that only
+            // gave the tile back would be asked for, and fail, again every frame.
+            warning.accept("Could not load map tile " + key + ": " + failure);
             // Shown as empty, but whatever is on disk is left alone this session.
             if (key.level == 0) unwritableTiles.add(key);
             result = new LoadedResult(key, gen, null, null, true, lodEpoch);
