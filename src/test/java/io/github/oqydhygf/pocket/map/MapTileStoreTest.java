@@ -412,6 +412,42 @@ final class MapTileStoreTest {
         }
     }
 
+    @Test
+    void forgottenChunksLeaveTheStoreItsFileAndItsZoomedOutLevels() throws Exception {
+        String dim = "minecraft:overworld";
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        int forgotten = MapTile.localIndex(3, 5);
+        int kept = MapTile.localIndex(4, 5);
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "forget", 1L << 24, msg -> fail("Unexpected: " + msg))) {
+            store.putChunk(dim, 3, 5, grass, 0, h64, 0, 1L);
+            store.putChunk(dim, 4, 5, grass, 0, h64, 0, 1L);
+            store.flush();
+            Path file = store.tilePath(dim, 0, 0);
+            assertEquals(
+                    SurfaceData.STATUS_PRESENT, MapTile.readFile(file, 0, 0).status(forgotten));
+            assertTrue(store.staleUnder(dim, 1, 0, 0).isEmpty());
+
+            store.removeChunk(dim, 3, 5);
+            MapTile tile = store.getLoadedTile(dim, 0, 0);
+            assertEquals(SurfaceData.STATUS_ABSENT, tile.status(forgotten));
+            assertEquals(SurfaceData.NO_HEIGHT, tile.heightAt(forgotten, 5, 5));
+            assertEquals(
+                    List.of(new MapTileStore.TileKey(dim, 0, 0, 0)),
+                    store.staleUnder(dim, 1, 0, 0),
+                    "The zoomed-out levels are drawn again without it");
+            store.flush();
+            MapTile saved = MapTile.readFile(file, 0, 0);
+            assertEquals(SurfaceData.STATUS_ABSENT, saved.status(forgotten), "Gone from the file");
+            assertEquals(SurfaceData.STATUS_PRESENT, saved.status(kept));
+
+            // A fill brings it back.
+            store.putChunk(dim, 3, 5, grass, 0, h64, 0, 2L);
+            assertEquals(SurfaceData.STATUS_PRESENT, tile.status(forgotten));
+        }
+    }
+
     /** A map color as drawn images keep it: at its normal shade, with no block light on it. */
     private static int unlit(MapColor color) {
         return SurfaceData.lightAlpha(0) << 24

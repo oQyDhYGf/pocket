@@ -194,6 +194,22 @@ public final class MapClientService {
         return true;
     }
 
+    /**
+     * Deletes chunks from map {@code key}'s saved map: they are no longer drawn, in the close-up or
+     * zoomed out, until exploring them, a fill or a map sync brings them back.
+     *
+     * @return whether the map was open to delete them from
+     */
+    public boolean forgetChunks(String key, LongCollection chunks) {
+        if (store == null) return false;
+        LongIterator it = chunks.iterator();
+        while (it.hasNext()) {
+            long chunk = it.nextLong();
+            store.removeChunk(key, ChunkPos.getX(chunk), ChunkPos.getZ(chunk));
+        }
+        return true;
+    }
+
     /** Whether chunks are being asked of the server again ({@link #refreshChunks}). */
     public boolean refreshing() {
         return refresh.running();

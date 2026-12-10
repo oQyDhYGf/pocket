@@ -3352,6 +3352,11 @@ public final class MapScreen extends Screen {
                                 }));
         items.add(
                 MapContextMenu.Item.of(
+                        MapContextMenu.DELETE,
+                        UiText.component("Forget chunks"),
+                        () -> confirmForget(selection, dim, key, extent.chunks())));
+        items.add(
+                MapContextMenu.Item.of(
                         MapContextMenu.CLEAR_SELECTION,
                         extent.chunks() == 1
                                 ? UiText.component("Clear selection (1 chunk)")
@@ -3359,6 +3364,33 @@ public final class MapScreen extends Screen {
                         () -> {
                             selection.clear(dim);
                             showNotice(UiText.component("Selection cleared"));
+                        }));
+    }
+
+    /**
+     * Asks before deleting the selected chunks of this dimension from map {@code key}'s saved map,
+     * then forgets them and the selection.
+     */
+    private void confirmForget(MapChunkSelection selection, String dim, String key, int chunks) {
+        minecraft.gui.setScreen(
+                new ConfirmPopupScreen(
+                        this,
+                        chunks == 1
+                                ? UiText.component("Forget 1 chunk?")
+                                : UiText.component("Forget %s chunks?", chunks),
+                        UiText.component(
+                                "The selected chunks are deleted from your saved map. This can't be undone: they come back only as you explore them again, or from the server with a fill or a map sync."),
+                        UiText.component("Forget"),
+                        () -> {
+                            MapClientService map = PocketClient.map();
+                            if (map == null || !map.forgetChunks(key, selection.chunks(dim))) {
+                                return;
+                            }
+                            selection.clear(dim);
+                            showNotice(
+                                    chunks == 1
+                                            ? UiText.component("Forgot 1 chunk")
+                                            : UiText.component("Forgot %s chunks", chunks));
                         }));
     }
 

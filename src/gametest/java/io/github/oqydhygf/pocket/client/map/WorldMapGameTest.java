@@ -362,7 +362,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
     /**
      * Holding right-click and dragging selects the chunks crossed, which stay selected when the map
      * is closed and opened again; a drag from a selected chunk deselects, and a right click, quick
-     * or slow, still opens the menu without selecting anything.
+     * or slow, still opens the menu without selecting anything. The menu copies the selection's
+     * bounds, refreshes it from the server and forgets it.
      */
     private static void testChunkSelection(ClientGameTestContext context) {
         String overworld = "minecraft:overworld";
@@ -517,7 +518,44 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
-        // 8. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
+        // 8. Forget deletes the selected chunks from the saved map, once confirmed, and the
+        // selection with them.
+        context.getInput().setCursorPos(selected[0], selected[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(2);
+        clickMenuRow(context, "Forget chunks");
+        context.waitTicks(2);
+        context.takeScreenshot("map-forget-confirm");
+        GameTestSupport.clickBelowTabs(context, "Forget");
+        context.waitForScreen(MapScreen.class);
+        context.runOnClient(
+                client -> {
+                    check(
+                            PocketClient.map().selection().count(overworld) == 0,
+                            "Forgetting must clear the selection");
+                    MapTile tile = PocketClient.map().store().getLoadedTile(overworld, 0, -1);
+                    check(
+                            tile.status(MapTile.localIndex(4, -1)) == SurfaceData.STATUS_ABSENT
+                                    && tile.status(MapTile.localIndex(5, -1))
+                                            == SurfaceData.STATUS_PRESENT,
+                            "Only the selected chunk must be forgotten");
+                    PocketClient.map().flush();
+                    try {
+                        MapTile saved =
+                                MapTile.readFile(
+                                        PocketClient.map().store().tilePath(overworld, 0, -1),
+                                        0,
+                                        -1);
+                        check(
+                                saved.status(MapTile.localIndex(4, -1))
+                                        == SurfaceData.STATUS_ABSENT,
+                                "The forgotten chunk must be gone from the saved file");
+                    } catch (java.io.IOException exception) {
+                        throw new AssertionError(exception);
+                    }
+                });
+
+        // 9. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
         context.runOnClient(
                 client -> {
                     MapChunkSelection selection = PocketClient.map().selection();
