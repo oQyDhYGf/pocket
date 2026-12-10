@@ -9,8 +9,10 @@ import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.map.SurfaceNames;
+import io.github.oqydhygf.pocket.text.UiText;
 import it.unimi.dsi.fastutil.longs.Long2LongLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.io.ByteArrayInputStream;
@@ -36,6 +38,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ChunkTrackingView;
@@ -43,6 +46,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Owns client-side world map surface recording, per-world tile storage, batched incremental block
@@ -87,6 +91,7 @@ public final class MapClientService {
     private final Map3DStream voxelStream = new Map3DStream();
     private final MapSync sync = new MapSync(new SyncHost());
     private final MapChunkSelection selection = new MapChunkSelection();
+    private final SelectionRefresh refresh = new SelectionRefresh();
     private Consumer<MapSync> syncFinished = ignored -> {};
 
     // How blocks look with the current resource packs (rebuilt after a resource reload).
@@ -158,6 +163,82 @@ public final class MapClientService {
     /** The chunks selected on the map in the world the client is in. */
     public MapChunkSelection selection() {
         return selection;
+    }
+
+    /**
+     * Why chunks cannot be asked of the server again now ({@link #refreshChunks}), or {@code null}
+     * when they can.
+     */
+    public @Nullable Component refreshProblem() {
+        if (store == null) return UiText.component("The map is still opening.");
+        if (!serverModActive()) {
+            return UiText.component("Needs Pocket on the server.");
+        }
+        MapPayloads.Capabilities caps = serverCapabilities();
+        if (caps == null || !caps.canFill()) {
+            return UiText.component("This server does not send you map chunks.");
+        }
+        return null;
+    }
+
+    /**
+     * Asks the server again for every chunk given of map {@code key}, even ones the map thinks are
+     * current; their answers update the map as they arrive. Replaces a refresh still running.
+     *
+     * @return whether it started
+     */
+    public boolean refreshChunks(String key, LongCollection chunks) {
+        if (refreshProblem() != null || chunks.isEmpty()) return false;
+        refresh.start(key, chunks);
+        pumpRefresh();
+        return true;
+    }
+
+    /** Whether chunks are being asked of the server again ({@link #refreshChunks}). */
+    public boolean refreshing() {
+        return refresh.running();
+    }
+
+    /** How far the refresh is, from 0 to 1. */
+    public double refreshProgress() {
+        return refresh.progress();
+    }
+
+    /** How many refreshes got every answer, counting since the game started. */
+    public int refreshesFinished() {
+        return refresh.finished();
+    }
+
+    /**
+     * Sends the refresh's next requests, a few at a time like the map view's own; the server's rate
+     * limit paces the rest.
+     */
+    private void pumpRefresh() {
+        if (!refresh.running()) return;
+        if (refreshProblem() != null) {
+            refresh.cancel();
+            return;
+        }
+        String key = refresh.dimension();
+        Identifier dimId = Identifier.tryParse(MapTileStore.dimensionOf(key));
+        if (dimId == null) {
+            refresh.cancel();
+            return;
+        }
+        long[] batch;
+        while ((batch = refresh.next(MAX_IN_FLIGHT_REQUESTS)) != null) {
+            int reqId = nextRequestId++;
+            refresh.sent(reqId, batch);
+            // No hash: the server sends every surface, even one the map has.
+            ClientPlayNetworking.send(
+                    new MapPayloads.SurfaceRequest(
+                            dimId,
+                            reqId,
+                            batch,
+                            new long[batch.length],
+                            new long[batch.length],
+                            MapTileStore.isCavesKey(key)));
+        }
     }
 
     /** Runs {@code listener} when a sync ends by itself (done or failed), not when cancelled. */
@@ -438,6 +519,7 @@ public final class MapClientService {
 
     public void tick(Minecraft client) {
         refreshAppearance(client);
+        pumpRefresh();
         voxelStream.setLiveUpdates(settings.mapLive3DUpdates.get());
         voxelStream.tick();
         synchronize(client);
@@ -704,6 +786,8 @@ public final class MapClientService {
     }
 
     private void cancelServerWork(byte kind, int minKeepId) {
+        // The server drops a refresh's requests along with the map view's: they go out again.
+        if (kind == MapPayloads.CANCEL_SURFACE) refresh.requeueInFlight();
         if (!serverModActive()) return;
         try {
             if (ClientPlayNetworking.canSend(MapPayloads.CancelRequest.TYPE)) {
@@ -744,6 +828,12 @@ public final class MapClientService {
         if (sent != null) {
             for (long p : sent.chunks) inFlightChunks.remove(p);
             applySurfaces(sent.dimension, sent.chunks, payload);
+            return;
+        }
+        String refreshed = refresh.dimension();
+        long[] refreshedChunks = refresh.answered(payload.requestId());
+        if (refreshedChunks != null) {
+            applySurfaces(refreshed, refreshedChunks, payload);
             return;
         }
         MapSync.Sent synced = sync.claim(payload.requestId());
@@ -1005,6 +1095,7 @@ public final class MapClientService {
         dirtyLight.clear();
         clearInFlightNetwork();
         sync.reset();
+        refresh.cancel();
         selection.clearAll();
         checkedAtMillis.clear();
         textures.closeAll();

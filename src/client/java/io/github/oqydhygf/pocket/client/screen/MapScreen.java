@@ -204,6 +204,9 @@ public final class MapScreen extends Screen {
     private boolean syncShown;
     private Button heatScanPicker;
     private boolean legendHasPicker;
+    // Refreshes that finished before this map last looked, so each one is announced once.
+    private int refreshesSeen =
+            PocketClient.map() == null ? 0 : PocketClient.map().refreshesFinished();
     // The field to type coordinates to go to, beside the tools while it is open (below them when
     // the bar has no room), and what was last typed in it.
     private boolean goToOpen;
@@ -1832,6 +1835,7 @@ public final class MapScreen extends Screen {
         updateModeButton();
 
         continueSelection(mouseX, mouseY);
+        announceRefresh();
         if (focusGoTo) {
             focusGoTo = false;
             if (goToField != null) {
@@ -2787,6 +2791,14 @@ public final class MapScreen extends Screen {
         minecraft.getNarrator().saySystemNow(text);
     }
 
+    /** Says when a refresh of the selection has got every answer. */
+    private void announceRefresh() {
+        MapClientService map = PocketClient.map();
+        if (map == null || map.refreshesFinished() == refreshesSeen) return;
+        refreshesSeen = map.refreshesFinished();
+        showNotice(UiText.component("Selection refreshed"));
+    }
+
     /** Background work in progress, as a quiet chip with a slowly pulsing dot. */
     private void renderStatusBadge(GuiGraphicsExtractor graphics, int y) {
         MapClientService map = PocketClient.map();
@@ -2803,6 +2815,10 @@ public final class MapScreen extends Screen {
         } else if (map.sync().running()) {
             status = MapSyncHud.status(map.sync(), map.syncingFast(), System.nanoTime());
             progress = map.sync().progress();
+        } else if (map.refreshing()) {
+            progress = map.refreshProgress();
+            status =
+                    UiText.format("Refreshing selection: %s%%", (int) Math.floor(progress * 100.0));
         } else if (!mode3D && map.filling()) {
             // The 2D map's own requests only run in 2D.
             status = UiText.text("Filling in the map");
@@ -3319,6 +3335,21 @@ public final class MapScreen extends Screen {
                             MapActions.copy(minecraft, extent.box(height[0], height[1]));
                             showNotice(UiText.component("Copied to clipboard"));
                         }));
+        MapClientService map = PocketClient.map();
+        Component refreshProblem = map.refreshProblem();
+        Component refreshLabel = UiText.component("Refresh from server");
+        String key = surfaceKey();
+        items.add(
+                refreshProblem != null
+                        ? MapContextMenu.Item.disabled(
+                                MapContextMenu.REFRESH, refreshLabel, refreshProblem)
+                        : MapContextMenu.Item.of(
+                                MapContextMenu.REFRESH,
+                                refreshLabel,
+                                () -> {
+                                    map.refreshChunks(key, selection.chunks(dim));
+                                    refreshesSeen = map.refreshesFinished();
+                                }));
         items.add(
                 MapContextMenu.Item.of(
                         MapContextMenu.CLEAR_SELECTION,

@@ -412,6 +412,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                             "Deselect chunk",
                                             "Selection",
                                             "Copy bounds",
+                                            "Refresh from server",
                                             "Clear selection (3 chunks)")),
                             "The menu must offer the selection's actions, not " + labels);
                 });
@@ -426,7 +427,34 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                 "Copy bounds must copy the box, not "
                                         + client.keyboardHandler.getClipboard()));
 
-        // 3. Closed and opened again, the map keeps them.
+        // 3. Refresh asks the server again for every selected chunk, even one the map thinks is
+        // current: a chunk whose saved surface was replaced by snow gets its real one back.
+        byte snow = SurfaceData.packColor(MapColor.SNOW.id, (short) 64, (short) 64);
+        context.runOnClient(
+                client -> {
+                    byte[] colors = new byte[SurfaceData.COLUMNS];
+                    Arrays.fill(colors, snow);
+                    short[] heights = new short[SurfaceData.COLUMNS];
+                    Arrays.fill(heights, (short) 64);
+                    PocketClient.map()
+                            .store()
+                            .putChunk(overworld, 5, -1, colors, 0, heights, 0, 1L);
+                });
+        context.getInput().setCursorPos(onSelection[0], onSelection[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+        context.waitTicks(2);
+        int refreshed = context.computeOnClient(client -> PocketClient.map().refreshesFinished());
+        clickMenuRow(context, "Refresh from server");
+        context.waitFor(client -> PocketClient.map().refreshesFinished() > refreshed, 200);
+        context.runOnClient(
+                client -> {
+                    MapTile tile = PocketClient.map().store().getLoadedTile(overworld, 0, -1);
+                    check(
+                            tile.colorAt(MapTile.localIndex(5, -1), 8, 8) != snow,
+                            "Refresh must bring back the server's surface");
+                });
+
+        // 4. Closed and opened again, the map keeps them.
         context.setScreen(() -> null);
         context.runOnClient(client -> MapScreen.open(client, null));
         context.waitForScreen(MapScreen.class);
@@ -437,7 +465,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                 "The selection must stay when the map is opened again"));
         openFlatMap(context, 88, -8, 1.0);
 
-        // 4. A drag from a selected chunk deselects.
+        // 5. A drag from a selected chunk deselects.
         rightDrag(context, 88, -8, 104, -8);
         context.runOnClient(
                 client -> {
@@ -448,7 +476,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     + selection.count(overworld));
                 });
 
-        // 5. A quick right click still opens the menu.
+        // 6. A quick right click still opens the menu.
         double[] spot = windowPos(context, 120, -8);
         context.getInput().setCursorPos(spot[0], spot[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
@@ -462,7 +490,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
-        // 6. A slow right click held still on a selected chunk opens the menu too, and leaves the
+        // 7. A slow right click held still on a selected chunk opens the menu too, and leaves the
         // selection as it was.
         double[] selected = windowPos(context, 72, -8);
         context.getInput().setCursorPos(selected[0], selected[1]);
@@ -489,7 +517,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.getInput().setCursorPos(0, 0);
         context.waitTick();
 
-        // 7. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
+        // 8. From the farthest zoom, where a chunk spans half a pixel, a selected area is solid.
         context.runOnClient(
                 client -> {
                     MapChunkSelection selection = PocketClient.map().selection();
