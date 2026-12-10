@@ -217,6 +217,8 @@ public final class MapServerService {
         final AtomicBoolean listingRunning = new AtomicBoolean();
         final AtomicBoolean headersRunning = new AtomicBoolean();
         int capsSignature = -1;
+        // Whether the 3D view goes before surfaces on this player's next turn.
+        boolean voxelsFirst;
         final MapTokenBucket surfaceTokens;
         final MapTokenBucket voxelTokens;
 
@@ -1178,7 +1180,13 @@ public final class MapServerService {
             for (PlayerState ps : players.values()) {
                 if (!ps.hasWork()) continue;
                 if (System.nanoTime() >= deadline) break;
-                if (processOneSurfaceChunk(server, ps) || processOneVoxelChunk(server, ps)) {
+                // Surfaces and the 3D view take turns going first: a fast sync costs no tokens,
+                // so it would otherwise take every free worker before the 3D view had a go.
+                boolean voxelsFirst = ps.voxelsFirst;
+                ps.voxelsFirst = !voxelsFirst;
+                if (voxelsFirst
+                        ? processOneVoxelChunk(server, ps) || processOneSurfaceChunk(server, ps)
+                        : processOneSurfaceChunk(server, ps) || processOneVoxelChunk(server, ps)) {
                     madeProgress = true;
                 }
             }
