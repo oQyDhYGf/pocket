@@ -26,6 +26,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -53,6 +54,7 @@ public final class MapTileStore implements AutoCloseable {
     private static final long LOD_REBUILD_DELAY_NANOS = LOD_REBUILD_DELAY_SECONDS * 1_000_000_000L;
     private static final int LOD_BATCH_TILES = 16;
     private static final int MAX_KNOWN_MISSING = 65_536;
+    private static final int READ_THREADS = 2;
     private static final long WRITE_RETRY_DELAY_NANOS = 5_000_000_000L;
     private static final int MAX_WRITE_ATTEMPTS = 4;
     // Temp files younger than this may belong to a write that is still running.
@@ -62,6 +64,99 @@ public final class MapTileStore implements AutoCloseable {
     private static final Set<String> WINDOWS_RESERVED_NAMES = windowsReservedNames();
 
     public record TileKey(String dimension, int level, int tx, int tz) {}
+
+    /**
+     * What the map shows, to read the tiles it needs first and skip those it no longer does: the
+     * area on screen around {@code (centerX, centerZ)} (in blocks), and the area it is zooming
+     * towards, if any. Tiles of {@code dimension} reaching into either, or within one tile of them,
+     * are needed.
+     */
+    public record Viewport(
+            String dimension,
+            double centerX,
+            double centerZ,
+            double halfWidth,
+            double halfHeight,
+            double targetCenterX,
+            double targetCenterZ,
+            double targetHalfWidth,
+            double targetHalfHeight) {
+        /** A view standing still at its own zoom. */
+        public Viewport(
+                String dimension,
+                double centerX,
+                double centerZ,
+                double halfWidth,
+                double halfHeight) {
+            this(
+                    dimension,
+                    centerX,
+                    centerZ,
+                    halfWidth,
+                    halfHeight,
+                    centerX,
+                    centerZ,
+                    halfWidth,
+                    halfHeight);
+        }
+
+        /** How far tile {@code key} lies from what is shown (in blocks), or -1 when not needed. */
+        double distance(TileKey key) {
+            if (!key.dimension().equals(dimension)) return -1;
+            double size = (double) MapTile.TILE_PIXELS * (1L << key.level());
+            double x0 = key.tx() * size;
+            double z0 = key.tz() * size;
+            double near =
+                    distance(x0, z0, size, centerX, centerZ, halfWidth + size, halfHeight + size);
+            double far =
+                    distance(
+                            x0,
+                            z0,
+                            size,
+                            targetCenterX,
+                            targetCenterZ,
+                            targetHalfWidth + size,
+                            targetHalfHeight + size);
+            if (near < 0) return far;
+            return far < 0 ? near : Math.min(near, far);
+        }
+
+        /**
+         * How far a tile ({@code size} blocks from {@code (x0, z0)}) lies from a center, or -1 when
+         * it is out of reach of the area around it.
+         */
+        private static double distance(
+                double x0,
+                double z0,
+                double size,
+                double cx,
+                double cz,
+                double reachX,
+                double reachZ) {
+            double dx = Math.max(0, Math.max(x0 - cx, cx - (x0 + size)));
+            double dz = Math.max(0, Math.max(z0 - cz, cz - (z0 + size)));
+            if (dx > reachX || dz > reachZ) return -1;
+            return Math.hypot(dx, dz);
+        }
+    }
+
+    /** A tile to read: why (one of the classes below), when asked, and its generation then. */
+    private static final class ReadRequest {
+        // Stashed chunks wait on it; asked by the map view; asked for anything else.
+        static final int STASHED = 0, VIEW = 1, BACKGROUND = 2;
+
+        final TileKey key;
+        final long gen;
+        final long order;
+        int kind;
+
+        ReadRequest(TileKey key, long gen, long order, int kind) {
+            this.key = key;
+            this.gen = gen;
+            this.order = order;
+            this.kind = kind;
+        }
+    }
 
     public static final class LodTile {
         public final int level;
@@ -84,9 +179,25 @@ public final class MapTileStore implements AutoCloseable {
             MapTile tile,
             LodTile lod,
             boolean missing,
-            int lodEpoch) {
+            int lodEpoch,
+            boolean skipped) {
         LoadedResult(TileKey key, long generation, MapTile tile, LodTile lod, boolean missing) {
-            this(key, generation, tile, lod, missing, -1);
+            this(key, generation, tile, lod, missing, -1, false);
+        }
+
+        LoadedResult(
+                TileKey key,
+                long generation,
+                MapTile tile,
+                LodTile lod,
+                boolean missing,
+                int lodEpoch) {
+            this(key, generation, tile, lod, missing, lodEpoch, false);
+        }
+
+        /** A read dropped before it began: the map no longer shows the tile. */
+        static LoadedResult skipped(TileKey key) {
+            return new LoadedResult(key, 0L, null, null, false, -1, true);
         }
     }
 
@@ -128,8 +239,19 @@ public final class MapTileStore implements AutoCloseable {
     private volatile int lodSignature;
     // Bumped whenever the palette changes so LOD reads started before it are dropped.
     private volatile int lodEpoch;
-    private final ExecutorService reader;
     private final ExecutorService writer;
+
+    /**
+     * Tiles waiting to be read, taken by the reader threads best first: those whose stashed chunks
+     * wait on them, then those of the map view nearest its center (dropped once out of view), then
+     * any others in the order asked (never dropped).
+     */
+    private final Object readLock = new Object();
+
+    private final ArrayList<ReadRequest> readQueue = new ArrayList<>();
+    private final HashMap<TileKey, ReadRequest> queuedReads = new HashMap<>();
+    private long nextReadOrder;
+    private volatile @Nullable Viewport viewport;
 
     private final LinkedHashMap<TileKey, Slot> lru = new LinkedHashMap<>(64, 0.75f, true);
     // The same entries, found without counting as a use (which moves them in the LRU order).
@@ -237,14 +359,13 @@ public final class MapTileStore implements AutoCloseable {
         this.worldDir = worldDirectory(rootDirectory, worldKey);
         this.maxBytes = Math.max(4L * 1024 * 1024, maxBytes);
         this.warning = warning;
-        this.reader =
-                Executors.newFixedThreadPool(
-                        2,
-                        Thread.ofPlatform()
-                                .daemon()
-                                .priority(Thread.MIN_PRIORITY + 1)
-                                .name("pocket-map-read-", 0)
-                                .factory());
+        ThreadFactory readers =
+                Thread.ofPlatform()
+                        .daemon()
+                        .priority(Thread.MIN_PRIORITY + 1)
+                        .name("pocket-map-read-", 0)
+                        .factory();
+        for (int i = 0; i < READ_THREADS; i++) readers.newThread(this::readLoop).start();
         this.writer =
                 Executors.newSingleThreadExecutor(
                         Thread.ofPlatform()
@@ -658,14 +779,131 @@ public final class MapTileStore implements AutoCloseable {
         return loading.contains(new TileKey(dimension, level, tx, tz));
     }
 
-    /** Schedules an asynchronous disk load for a level-0 or LOD tile if not cached or in flight. */
+    /**
+     * Schedules an asynchronous disk load for a level-0 or LOD tile if not cached or in flight. It
+     * is read after the tiles the map view asks for, and whatever the map shows.
+     */
     public void requestTileAsync(String dimension, int level, int tx, int tz) {
+        request(new TileKey(dimension, level, tx, tz), ReadRequest.BACKGROUND);
+    }
+
+    /**
+     * Schedules an asynchronous disk load of a tile the map view shows ({@link #setViewport}): read
+     * nearest the view's center first, and not at all once out of view.
+     */
+    public void requestViewTileAsync(String dimension, int level, int tx, int tz) {
+        request(new TileKey(dimension, level, tx, tz), ReadRequest.VIEW);
+    }
+
+    private void request(TileKey key, int kind) {
         if (closed) return;
-        TileKey key = new TileKey(dimension, level, tx, tz);
-        if (lru.containsKey(key) || loading.contains(key) || knownMissing.contains(key)) return;
+        if (lru.containsKey(key) || knownMissing.contains(key)) return;
+        if (loading.contains(key)) {
+            raise(key, kind);
+            return;
+        }
         loading.add(key);
         long gen = currentGen(key);
-        reader.submit(() -> loadOnReader(key, gen));
+        synchronized (readLock) {
+            ReadRequest request = new ReadRequest(key, gen, nextReadOrder++, kind);
+            readQueue.add(request);
+            queuedReads.put(key, request);
+            readLock.notify();
+        }
+    }
+
+    /** Raises a queued read to {@code kind} when that is more pressing (a lower one). */
+    private void raise(TileKey key, int kind) {
+        synchronized (readLock) {
+            ReadRequest queued = queuedReads.get(key);
+            if (queued != null && kind < queued.kind) queued.kind = kind;
+        }
+    }
+
+    /**
+     * Tells what the map shows ({@code null} when it is not shown): its tiles are read nearest its
+     * center first, and those it asked for but no longer shows are dropped before they are read.
+     */
+    public void setViewport(@Nullable Viewport next) {
+        viewport = next;
+        if (next == null) return;
+        synchronized (readLock) {
+            Iterator<ReadRequest> it = readQueue.iterator();
+            while (it.hasNext()) {
+                ReadRequest request = it.next();
+                if (request.kind != ReadRequest.VIEW || next.distance(request.key) >= 0) continue;
+                it.remove();
+                queuedReads.remove(request.key);
+                loading.remove(request.key);
+            }
+        }
+    }
+
+    /** How many reads are waiting to begin. */
+    public int queuedReads() {
+        synchronized (readLock) {
+            return readQueue.size();
+        }
+    }
+
+    /** Reads tiles as they are asked for, best first, until the store closes. */
+    private void readLoop() {
+        while (true) {
+            ReadRequest next;
+            synchronized (readLock) {
+                while ((next = takeBest()) == null) {
+                    if (closed) return;
+                    try {
+                        readLock.wait();
+                    } catch (InterruptedException exception) {
+                        return;
+                    }
+                }
+            }
+            if (closed) return;
+            Viewport view = viewport;
+            if (next.kind == ReadRequest.VIEW && view != null && view.distance(next.key) < 0) {
+                // Scrolled out of view since it was asked for: not read at all.
+                completedLoads.add(LoadedResult.skipped(next.key));
+                continue;
+            }
+            try {
+                loadOnReader(next.key, next.gen);
+            } catch (Throwable error) {
+                // Never leave the tile taken for loading, nor this thread gone.
+                completedLoads.add(LoadedResult.skipped(next.key));
+                warning.accept("Could not load map tile " + next.key + ": " + error);
+            }
+        }
+    }
+
+    /** Takes the most pressing queued read (see {@link #readQueue}), or {@code null}. */
+    private @Nullable ReadRequest takeBest() {
+        Viewport view = viewport;
+        int best = -1;
+        double bestRank = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < readQueue.size(); i++) {
+            ReadRequest request = readQueue.get(i);
+            double rank;
+            if (request.kind == ReadRequest.STASHED) {
+                rank = -1;
+            } else if (request.kind == ReadRequest.VIEW && view != null) {
+                double distance = view.distance(request.key);
+                rank = distance < 0 ? Double.MAX_VALUE : distance;
+            } else {
+                rank = Double.MAX_VALUE;
+            }
+            if (best < 0
+                    || rank < bestRank
+                    || (rank == bestRank && request.order < readQueue.get(best).order)) {
+                best = i;
+                bestRank = rank;
+            }
+        }
+        if (best < 0) return null;
+        ReadRequest taken = readQueue.remove(best);
+        queuedReads.remove(taken.key);
+        return taken;
     }
 
     /**
@@ -886,6 +1124,11 @@ public final class MapTileStore implements AutoCloseable {
         while ((result = completedLoads.poll()) != null) {
             processed++;
             loading.remove(result.key);
+            if (result.skipped) {
+                // Chunks stashed on it since it was taken still need it read.
+                if (stashedOps.containsKey(result.key)) request(result.key, ReadRequest.STASHED);
+                continue;
+            }
             // Ignore LOD reads superseded by a rebuild while they ran. Level-0 generations only
             // move while the tile is resident, when no read of it is in flight.
             if (result.generation < currentGen(result.key)) continue;
@@ -937,12 +1180,9 @@ public final class MapTileStore implements AutoCloseable {
 
     private void stashOp(TileKey key, PendingChunkOp op) {
         stashedOps.computeIfAbsent(key, ignored -> new ArrayList<>()).add(op);
-        if (!loading.contains(key)) {
-            knownMissing.remove(key);
-            loading.add(key);
-            long gen = currentGen(key);
-            reader.submit(() -> loadOnReader(key, gen));
-        }
+        knownMissing.remove(key);
+        // Its chunks wait on it: read before anything else, and never dropped.
+        request(key, ReadRequest.STASHED);
     }
 
     private static int @Nullable [] copyWords(int @Nullable [] words, int off) {
@@ -1108,7 +1348,11 @@ public final class MapTileStore implements AutoCloseable {
         stashedOps.clear();
         rebuildLodsNow();
         closed = true;
-        reader.shutdown();
+        synchronized (readLock) {
+            readQueue.clear();
+            queuedReads.clear();
+            readLock.notifyAll();
+        }
         lru.clear();
         resident.clear();
         usedBytes = 0;

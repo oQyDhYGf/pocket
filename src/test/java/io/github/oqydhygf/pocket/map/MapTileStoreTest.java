@@ -194,6 +194,74 @@ final class MapTileStoreTest {
         }
     }
 
+    @Test
+    void viewReadsGoNearestFirstAndAreDroppedOnceOutOfView() throws Exception {
+        String dim = "minecraft:overworld";
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        String world = "singleplayer:/tmp/view-reads";
+        try (MapTileStore store =
+                new MapTileStore(tempDir, world, 64L * 1024 * 1024, msg -> fail(msg))) {
+            for (int tx = 0; tx < 4; tx++)
+                store.putChunk(dim, tx * 32 + 40 * 32, 0, grass, 0, h64, 0, 1L);
+            store.putChunk(dim, 0, 0, grass, 0, h64, 0, 1L);
+            store.flush();
+        }
+        try (MapTileStore store =
+                new MapTileStore(tempDir, world, 64L * 1024 * 1024, msg -> fail(msg))) {
+            // A view around tile (0, 0): tiles far east of it are not read, only skipped.
+            store.setViewport(new MapTileStore.Viewport(dim, 256, 256, 600, 400));
+            for (int tx = 40; tx < 44; tx++) store.requestViewTileAsync(dim, 0, tx, 0);
+            store.requestViewTileAsync(dim, 0, 0, 0);
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            while ((store.isLoading(dim, 0, 0, 0) || store.isLoading(dim, 0, 40, 0))
+                    && System.nanoTime() < deadline) {
+                store.drainCompleted();
+                Thread.sleep(2);
+            }
+            assertNotNull(store.getLoadedTile(dim, 0, 0), "in view: read");
+            for (int tx = 40; tx < 44; tx++) {
+                assertNull(store.peekLoadedTile(dim, tx, 0), "out of view: not read");
+                assertFalse(store.isLoading(dim, 0, tx, 0));
+                assertFalse(store.isKnownMissing(dim, 0, tx, 0), "nor taken as missing");
+            }
+            // Moving the view away drops what it asked for and has not read yet.
+            store.setViewport(new MapTileStore.Viewport(dim, 100_000, 100_000, 600, 400));
+            assertEquals(0, store.queuedReads());
+
+            // Reads asked for anything else, and those chunks wait on, are never dropped.
+            store.requestTileAsync(dim, 0, 41, 0);
+            store.putChunk(dim, 42 * 32 + 3, 5, grass, 0, h64, 0, 2L);
+            assertNotNull(awaitTile(store, dim, 41, 0));
+            MapTile merged = awaitTile(store, dim, 42, 0);
+            assertNotNull(merged);
+            assertEquals(1L, merged.stamp(MapTile.localIndex(42 * 32, 0)), "saved chunk kept");
+            assertEquals(2L, merged.stamp(MapTile.localIndex(42 * 32 + 3, 5)), "new chunk merged");
+            store.setViewport(null);
+        }
+    }
+
+    @Test
+    void viewsRankTilesFromTheirCenterOut() {
+        String dim = "minecraft:overworld";
+        // 1024 x 512 blocks around (0, 0), zooming towards (5000, 0).
+        MapTileStore.Viewport view =
+                new MapTileStore.Viewport(dim, 0, 0, 512, 256, 5000, 0, 512, 256);
+        double center = view.distance(new MapTileStore.TileKey(dim, 0, 0, 0));
+        double near = view.distance(new MapTileStore.TileKey(dim, 0, 1, 0));
+        double edge = view.distance(new MapTileStore.TileKey(dim, 0, -3, 0));
+        assertEquals(0.0, center, "the tile at the center first");
+        assertTrue(near > center && edge > near, near + " then " + edge);
+        assertEquals(0.0, view.distance(new MapTileStore.TileKey(dim, 3, 0, 0)), "coarse: center");
+        assertEquals(-1.0, view.distance(new MapTileStore.TileKey(dim, 0, 0, 3)), "out of view");
+        assertEquals(
+                -1.0, view.distance(new MapTileStore.TileKey("minecraft:the_nether", 0, 0, 0)));
+        // One tile beyond the view, for panning ahead, still counts.
+        assertTrue(view.distance(new MapTileStore.TileKey(dim, 0, 2, 0)) > 0);
+        // The area the zoom ends on counts too.
+        assertEquals(0.0, view.distance(new MapTileStore.TileKey(dim, 0, 9, 0)));
+    }
+
     private static MapTile awaitTile(MapTileStore store, String dim, int tx, int tz)
             throws InterruptedException {
         long deadline = System.nanoTime() + 5_000_000_000L;

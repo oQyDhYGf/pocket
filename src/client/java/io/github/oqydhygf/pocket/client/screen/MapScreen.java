@@ -225,6 +225,7 @@ public final class MapScreen extends Screen {
     private final MapDetailLayer detail = new MapDetailLayer();
     // The level of the image pyramid shown last frame (see MapLevels).
     private int shownLevel;
+
     private List<BlockScanner.HeatScan> heatScans = List.of();
     private MapContextMenu contextMenu;
     private boolean mode3D;
@@ -754,7 +755,12 @@ public final class MapScreen extends Screen {
         if (live != this) return;
         live = null;
         MapClientService map = PocketClient.map();
-        if (map != null) map.voxelStream().cancelRequests();
+        if (map != null) {
+            map.voxelStream().cancelRequests();
+            // No view to read tiles for: all that are asked for are read, in turn.
+            MapTileStore store = map.store();
+            if (store != null) store.setViewport(null);
+        }
     }
 
     @Override
@@ -2051,6 +2057,10 @@ public final class MapScreen extends Screen {
 
         double halfW = width * 0.5 / ppb;
         double halfH = (height - top) * 0.5 / ppb;
+        // What is on screen: its tiles are read nearest its center first, and those that leave
+        // it before they are read are not read at all.
+        store.setViewport(
+                new MapTileStore.Viewport(surfaceKey(), viewCenterX, viewCenterZ, halfW, halfH));
         double minWorldX = viewCenterX - halfW;
         double maxWorldX = viewCenterX + halfW;
         double minWorldZ = viewCenterZ - halfH;
@@ -2102,7 +2112,8 @@ public final class MapScreen extends Screen {
                                 desiredLod,
                                 tx,
                                 tz,
-                                logZoom >= MapDetailLayer.DETAIL_FADE_START);
+                                logZoom >= MapDetailLayer.DETAIL_FADE_START,
+                                true);
                 if (view != null) {
                     blitMap(graphics, view, sampler, sx0, sy0, sx1, sy1, 0.0F, 1.0F, 0.0F, 1.0F);
                     // A level built before recent changes: the changed tiles, drawn over it.
@@ -2125,7 +2136,8 @@ public final class MapScreen extends Screen {
                             sx0,
                             sy0,
                             sx1,
-                            sy1);
+                            sy1,
+                            true);
                     if (desiredLod > 0) {
                         drawFinerFallback(
                                 graphics, store, textures, linearSampler, desiredLod, tx, tz, 0);
@@ -2158,13 +2170,13 @@ public final class MapScreen extends Screen {
         if (leadX != 0) {
             int aheadTx = leadX > 0 ? maxTx + 1 : minTx - 1;
             for (int tz = minTz; tz <= maxTz; tz++) {
-                store.requestTileAsync(surfaceKey(), desiredLod, aheadTx, tz);
+                store.requestViewTileAsync(surfaceKey(), desiredLod, aheadTx, tz);
             }
         }
         if (leadZ != 0) {
             int aheadTz = leadZ > 0 ? maxTz + 1 : minTz - 1;
             for (int tx = minTx; tx <= maxTx; tx++) {
-                store.requestTileAsync(surfaceKey(), desiredLod, tx, aheadTz);
+                store.requestViewTileAsync(surfaceKey(), desiredLod, tx, aheadTz);
             }
         }
     }
@@ -2280,14 +2292,15 @@ public final class MapScreen extends Screen {
             int lod,
             int tx,
             int tz,
-            boolean closeUp) {
+            boolean closeUp,
+            boolean read) {
         MapTileStore.TileKey key = new MapTileStore.TileKey(surfaceKey(), lod, tx, tz);
         // Already drawn from what the tile holds: drawn as it is, the tile neither read nor drawn
         // again. Up close, the block textures drawn over it need the tile itself.
         GpuTextureView clean = textures.cleanView(store, key);
         if (clean != null) {
-            if (closeUp && store.getLoadedTile(surfaceKey(), tx, tz) == null) {
-                store.requestTileAsync(surfaceKey(), 0, tx, tz);
+            if (closeUp && read && store.getLoadedTile(surfaceKey(), tx, tz) == null) {
+                store.requestViewTileAsync(surfaceKey(), 0, tx, tz);
             }
             return clean;
         }
@@ -2295,7 +2308,7 @@ public final class MapScreen extends Screen {
             MapTile tile = store.getLoadedTile(surfaceKey(), tx, tz);
             if (tile == null) {
                 // Tile is reloading from disk: its last uploaded image is still correct.
-                store.requestTileAsync(surfaceKey(), 0, tx, tz);
+                if (read) store.requestViewTileAsync(surfaceKey(), 0, tx, tz);
                 return textures.peekTextureView(key);
             }
             GpuTextureView view = textures.textureForLevel0(store, key, tile);
@@ -2303,7 +2316,7 @@ public final class MapScreen extends Screen {
         }
         MapTileStore.LodTile lodTile = store.getLoadedLod(surfaceKey(), lod, tx, tz);
         if (lodTile == null) {
-            store.requestTileAsync(surfaceKey(), lod, tx, tz);
+            if (read) store.requestViewTileAsync(surfaceKey(), lod, tx, tz);
             return textures.peekTextureView(key);
         }
         GpuTextureView view = textures.textureForLod(store, key, lodTile);
@@ -2331,7 +2344,8 @@ public final class MapScreen extends Screen {
             float sx0,
             float sy0,
             float sx1,
-            float sy1) {
+            float sy1,
+            boolean read) {
         for (int coarse = targetLod + 1; coarse <= MapTileStore.MAX_LOD; coarse++) {
             int shift = coarse - targetLod;
             int ctx = tx >> shift;
@@ -2342,8 +2356,8 @@ public final class MapScreen extends Screen {
                 MapTileStore.LodTile lodTile = store.getLoadedLod(surfaceKey(), coarse, ctx, ctz);
                 if (lodTile != null) {
                     view = textures.textureForLod(store, cKey, lodTile);
-                } else if (targetLod > 0 && coarse == targetLod + 1) {
-                    store.requestTileAsync(surfaceKey(), coarse, ctx, ctz);
+                } else if (read && targetLod > 0 && coarse == targetLod + 1) {
+                    store.requestViewTileAsync(surfaceKey(), coarse, ctx, ctz);
                 }
             }
             if (view != null) {
