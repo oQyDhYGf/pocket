@@ -349,6 +349,69 @@ final class MapTileStoreTest {
         assertEquals(-1, tile.chunkDataOffset(idx));
     }
 
+    @Test
+    void layersShortOfWhatTheColumnsCountAreRefusedWhetherOrNotTheTileIsLoaded() throws Exception {
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        int[] columns = new int[SurfaceData.COLUMNS];
+        columns[0] = SurfaceData.packColumn(2, 0);
+        int[] shortLayers = {SurfaceData.packLayer(1, 1)};
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "test", 1L << 24, msg -> fail("Unexpected: " + msg))) {
+            // Before the tile is read: kept aside for the reader thread.
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () ->
+                            store.putChunk(
+                                    "minecraft:overworld",
+                                    0,
+                                    0,
+                                    grass,
+                                    0,
+                                    h64,
+                                    0,
+                                    blocks,
+                                    columns,
+                                    0,
+                                    shortLayers,
+                                    1L));
+            // Once the tile is in memory.
+            int[] noColumns = new int[SurfaceData.COLUMNS];
+            store.putChunk(
+                    "minecraft:overworld",
+                    1,
+                    0,
+                    grass,
+                    0,
+                    h64,
+                    0,
+                    blocks,
+                    noColumns,
+                    0,
+                    SurfaceData.NO_LAYERS,
+                    1L);
+            store.flush();
+            assertNotNull(store.getLoadedTile("minecraft:overworld", 0, 0));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () ->
+                            store.putChunk(
+                                    "minecraft:overworld",
+                                    2,
+                                    0,
+                                    grass,
+                                    0,
+                                    h64,
+                                    0,
+                                    blocks,
+                                    columns,
+                                    0,
+                                    shortLayers,
+                                    1L));
+        }
+    }
+
     /** A map color as drawn images keep it: at its normal shade, with no block light on it. */
     private static int unlit(MapColor color) {
         return SurfaceData.lightAlpha(0) << 24

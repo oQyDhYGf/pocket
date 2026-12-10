@@ -699,10 +699,8 @@ public final class MapTileStore implements AutoCloseable {
                             hCopy,
                             copyWords(blocks, blockOff),
                             copyWords(columns, blockOff),
-                            columns == null || layers == null
-                                    ? SurfaceData.NO_LAYERS
-                                    : Arrays.copyOf(
-                                            layers, SurfaceData.layerTotal(columns, blockOff)),
+                            // Short layers are refused here as when the tile is loaded.
+                            MapTile.chunkLayers(columns, blockOff, layers),
                             stamp,
                             false));
             return;

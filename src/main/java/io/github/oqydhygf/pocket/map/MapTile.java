@@ -335,7 +335,7 @@ public final class MapTile {
      * The layer words a chunk keeps: exactly as many of {@code src} as its column words count, none
      * without column words.
      */
-    private static int[] chunkLayers(int @Nullable [] columns, int off, int @Nullable [] src) {
+    static int[] chunkLayers(int @Nullable [] columns, int off, int @Nullable [] src) {
         if (columns == null || src == null) return SurfaceData.NO_LAYERS;
         int total = SurfaceData.layerTotal(columns, off);
         if (total == 0) return SurfaceData.NO_LAYERS;
