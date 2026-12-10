@@ -267,7 +267,10 @@ final class LodImages {
                 }
             } else {
                 for (int y = 0; y < height; y++) {
-                    image.getRGB(0, y, width, 1, rgb, (y0 + y) * SIDE + x0, width);
+                    int row = (y0 + y) * SIDE + x0;
+                    image.getRGB(0, y, width, 1, rgb, row, width);
+                    // Colors only, as above: getRGB gives each pixel a full alpha.
+                    for (int x = 0; x < width; x++) rgb[row + x] &= 0xFFFFFF;
                 }
             }
         } catch (RuntimeException exception) {

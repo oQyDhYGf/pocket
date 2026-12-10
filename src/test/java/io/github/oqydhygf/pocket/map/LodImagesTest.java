@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -13,6 +14,7 @@ import java.util.HexFormat;
 import java.util.Random;
 import java.util.zip.CRC32;
 import java.util.zip.GZIPOutputStream;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -23,6 +25,22 @@ final class LodImagesTest {
     private static final int FLAT_TOLERANCE = 3;
 
     @TempDir Path tempDir;
+
+    @Test
+    void aJpegThatIsNotDecodedAsBgrGivesColorsWithNoAlphaEither() throws Exception {
+        // A grayscale JPEG, as another program might save one: decoded as gray, not BGR.
+        BufferedImage gray = new BufferedImage(16, 8, BufferedImage.TYPE_BYTE_GRAY);
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 16; x++) gray.setRGB(x, y, 0xFF808080);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(gray, "jpeg", out));
+        byte[] jpeg = out.toByteArray();
+        int[] rgb = new int[SIDE * SIDE];
+        LodImages.decodeJpeg(jpeg, 0, jpeg.length, rgb, 8, 16);
+        int pixel = rgb[16 * SIDE + 8];
+        assertEquals(0, pixel >>> 24, "colors only: the light is kept apart");
+        assertEquals(0x80, pixel & 0xFF, 2);
+        assertEquals(0, rgb[0], "nothing outside the image");
+    }
 
     /**
      * Asserts two images look the same: the same pixels drawn, with the same alpha (light), and
