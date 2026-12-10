@@ -11,9 +11,11 @@ import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.map.TileRelief;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * LRU cache of GPU textures for 2D map tiles across all LOD levels.
@@ -39,13 +41,14 @@ public final class MapTileTextures {
     private static final class Entry {
         final GpuTexture texture;
         final GpuTextureView view;
-        Object source;
-        int uploadedVersion;
         boolean initialized;
         long lastUsedFrame;
-        // The tiles around (ids and edge versions) that the edge chunks were last shaded against.
-        final long[] aroundIds = new long[8];
-        final int[] aroundVersions = new int[8];
+        // The revision of the tile's content drawn (MapTileStore#revision): reading the tile
+        // again leaves it, so its image stays valid however often the tile leaves RAM.
+        long revision;
+        // The edge revisions of the level-0 tiles around that its edges were shaded against, 0
+        // for those that were not in RAM.
+        final long[] aroundEdges = new long[8];
         // Palette the level-0 image was drawn with; a new palette redraws it.
         int colorSignature;
 
@@ -126,72 +129,108 @@ public final class MapTileTextures {
     }
 
     /**
-     * Returns the GPU texture for a level-0 {@link MapTile}, uploading dirty chunks if needed.
-     * {@code around} finds the resident tiles around it, whose heights shade its edge chunks so
-     * tile edges match; an edge is redrawn when the tile next to it changes or loads.
+     * Returns a texture already drawn from what its tile holds now (its {@link
+     * MapTileStore#revision}, the palette, and the edges of the tiles around it in RAM), or {@code
+     * null}. Such a texture is drawn as it is: its tile need not be in RAM, read or drawn again.
      */
-    public GpuTextureView textureForLevel0(
-            MapTileStore.TileKey key, MapTile tile, MapTile.Tiles around) {
-        Entry entry = obtain(key, "l0");
-        if (entry == null) return null;
-        int signature = SurfaceData.colorizer().signature();
-        boolean sameSource =
-                entry.initialized && entry.source == tile && entry.colorSignature == signature;
-        int changedAround = 0;
-        for (int k = 0; k < 8; k++) {
-            MapTile near = around.at(tile.tileX + AROUND[k * 2], tile.tileZ + AROUND[k * 2 + 1]);
-            if (near != null
-                    && (near.id() != entry.aroundIds[k]
-                            || near.edgeVersion() != entry.aroundVersions[k])) {
-                changedAround |= 1 << k;
-            }
-        }
-        if (!sameSource || entry.uploadedVersion != tile.version() || changedAround != 0) {
-            boolean isNew = !entry.initialized;
-            if ((isNew || !sameSource) && newUploadsThisFrame >= MAX_NEW_UPLOADS_PER_FRAME) {
-                // Redraws are spread over frames; the previous image stays meanwhile.
-                if (isNew) return null;
-                markUsed(entry);
-                return entry.view;
-            }
-            boolean full = tile.consumeDirtyTextureMask(dirtyMaskScratch) || !sameSource;
-            if (!full && changedAround != 0) markEdges(changedAround, dirtyMaskScratch);
-            int dirtyChunks = full ? MapTile.CHUNKS_PER_TILE : countBits(dirtyMaskScratch);
-            if (full || dirtyChunks >= MAX_PARTIAL_CHUNKS_BEFORE_FULL) {
-                NativeImage staging = ensureFullStaging();
-                writeFullTileToImage(tile, around, staging);
-                RenderSystem.getDevice()
-                        .createCommandEncoder()
-                        .writeToTexture(entry.texture, staging);
-            } else if (dirtyChunks > 0) {
-                uploadDirtyChunks(tile, around, dirtyMaskScratch, entry.texture);
-            }
-            entry.source = tile;
-            entry.colorSignature = signature;
-            entry.uploadedVersion = tile.version();
-            for (int k = 0; k < 8; k++) {
-                MapTile near =
-                        around.at(tile.tileX + AROUND[k * 2], tile.tileZ + AROUND[k * 2 + 1]);
-                if (near != null) {
-                    entry.aroundIds[k] = near.id();
-                    entry.aroundVersions[k] = near.edgeVersion();
-                }
-            }
-            entry.initialized = true;
-            if (isNew || !sameSource) newUploadsThisFrame++;
+    public @Nullable GpuTextureView cleanView(MapTileStore store, MapTileStore.TileKey key) {
+        Entry entry = cache.get(key);
+        if (entry == null || !entry.initialized || entry.view.isClosed()) return null;
+        if (entry.revision != store.revision(key)) return null;
+        if (key.level() == 0
+                && (entry.colorSignature != SurfaceData.colorizer().signature()
+                        || changedAround(store, key, entry) != 0)) {
+            return null;
         }
         markUsed(entry);
         return entry.view;
     }
 
     /**
-     * Returns the GPU texture for a downsampled {@link MapTileStore.LodTile}, uploading only when
-     * newly created or updated.
+     * Which of the tiles around a level-0 tile (bits in {@link #AROUND} order) changed their edges
+     * since its texture was shaded against them. Only tiles in RAM count: the others cannot be
+     * shaded against anyway.
      */
-    public GpuTextureView textureForLod(MapTileStore.TileKey key, MapTileStore.LodTile lod) {
+    private static int changedAround(MapTileStore store, MapTileStore.TileKey key, Entry entry) {
+        int changed = 0;
+        for (int k = 0; k < 8; k++) {
+            int tx = key.tx() + AROUND[k * 2];
+            int tz = key.tz() + AROUND[k * 2 + 1];
+            if (store.peekLoadedTile(key.dimension(), tx, tz) == null) continue;
+            if (store.edgeRevision(key.dimension(), tx, tz) != entry.aroundEdges[k]) {
+                changed |= 1 << k;
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * Returns the GPU texture for a level-0 {@link MapTile}, drawing what changed since it was last
+     * drawn: the chunks that changed, the edges facing tiles around it (in RAM, whose heights shade
+     * its edge chunks so tile edges match) that changed or loaded, or all of it.
+     */
+    public GpuTextureView textureForLevel0(
+            MapTileStore store, MapTileStore.TileKey key, MapTile tile) {
+        Entry entry = obtain(key, "l0");
+        if (entry == null) return null;
+        int signature = SurfaceData.colorizer().signature();
+        long revision = store.revision(key);
+        boolean isNew = !entry.initialized;
+        boolean sameLook = !isNew && entry.colorSignature == signature;
+        int changedAround = sameLook ? changedAround(store, key, entry) : 0;
+        if (sameLook && entry.revision == revision && changedAround == 0) {
+            // Read again, the tile holds what its texture shows: there is nothing to draw.
+            if (tile.isTextureDirtyAll()) tile.consumeDirtyTextureMask(dirtyMaskScratch);
+            markUsed(entry);
+            return entry.view;
+        }
+        // What changed is known chunk by chunk, unless the tile was just read and changed since.
+        boolean full = !sameLook || (entry.revision != revision && tile.isTextureDirtyAll());
+        if (full && newUploadsThisFrame >= MAX_NEW_UPLOADS_PER_FRAME) {
+            // Redraws are spread over frames; the previous image stays meanwhile.
+            if (isNew) return null;
+            markUsed(entry);
+            return entry.view;
+        }
+        Arrays.fill(dirtyMaskScratch, 0L);
+        tile.consumeDirtyTextureMask(dirtyMaskScratch);
+        if (entry.revision == revision) Arrays.fill(dirtyMaskScratch, 0L);
+        if (!full && changedAround != 0) markEdges(changedAround, dirtyMaskScratch);
+        int dirtyChunks = full ? MapTile.CHUNKS_PER_TILE : countBits(dirtyMaskScratch);
+        MapTile.Tiles around = (tx, tz) -> store.peekLoadedTile(key.dimension(), tx, tz);
+        if (full || dirtyChunks >= MAX_PARTIAL_CHUNKS_BEFORE_FULL) {
+            NativeImage staging = ensureFullStaging();
+            writeFullTileToImage(tile, around, staging);
+            RenderSystem.getDevice().createCommandEncoder().writeToTexture(entry.texture, staging);
+        } else if (dirtyChunks > 0) {
+            uploadDirtyChunks(tile, around, dirtyMaskScratch, entry.texture);
+        }
+        entry.colorSignature = signature;
+        entry.revision = revision;
+        for (int k = 0; k < 8; k++) {
+            int tx = key.tx() + AROUND[k * 2];
+            int tz = key.tz() + AROUND[k * 2 + 1];
+            entry.aroundEdges[k] =
+                    store.peekLoadedTile(key.dimension(), tx, tz) == null
+                            ? 0L
+                            : store.edgeRevision(key.dimension(), tx, tz);
+        }
+        entry.initialized = true;
+        if (full) newUploadsThisFrame++;
+        markUsed(entry);
+        return entry.view;
+    }
+
+    /**
+     * Returns the GPU texture for a downsampled {@link MapTileStore.LodTile}, uploading only when
+     * newly created or redrawn since (its {@link MapTileStore#revision}).
+     */
+    public GpuTextureView textureForLod(
+            MapTileStore store, MapTileStore.TileKey key, MapTileStore.LodTile lod) {
         Entry entry = obtain(key, "l" + key.level());
         if (entry == null) return null;
-        if (!entry.initialized || entry.source != lod || entry.uploadedVersion != lod.version) {
+        long revision = store.revision(key);
+        if (!entry.initialized || entry.revision != revision) {
             boolean isNew = !entry.initialized;
             if (isNew && newUploadsThisFrame >= MAX_NEW_UPLOADS_PER_FRAME) return null;
             NativeImage staging = ensureFullStaging();
@@ -203,8 +242,7 @@ public final class MapTileTextures {
                 }
             }
             RenderSystem.getDevice().createCommandEncoder().writeToTexture(entry.texture, staging);
-            entry.source = lod;
-            entry.uploadedVersion = lod.version;
+            entry.revision = revision;
             entry.initialized = true;
             if (isNew) newUploadsThisFrame++;
         }

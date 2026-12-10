@@ -486,6 +486,14 @@ public final class MapTile {
         }
     }
 
+    /**
+     * Whether the whole tile is yet to be drawn: it was just read or made, so which of its chunks
+     * changed since it was last drawn is unknown.
+     */
+    public boolean isTextureDirtyAll() {
+        return fullTextureDirty;
+    }
+
     public boolean consumeDirtyTextureMask(long[] out16) {
         if (fullTextureDirty) {
             fullTextureDirty = false;

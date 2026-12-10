@@ -2098,7 +2098,14 @@ public final class MapScreen extends Screen {
                 float sy1 = (float) (cyScreen + (wz1 - viewCenterZ) * ppb);
                 if (sx1 <= 0 || sx0 >= width || sy1 <= top || sy0 >= height) continue;
 
-                GpuTextureView view = resolveTileTexture(store, textures, desiredLod, tx, tz);
+                GpuTextureView view =
+                        resolveTileTexture(
+                                store,
+                                textures,
+                                desiredLod,
+                                tx,
+                                tz,
+                                logZoom >= MapDetailLayer.DETAIL_FADE_START);
                 if (view != null) {
                     blitMap(graphics, view, sampler, sx0, sy0, sx1, sy1, 0.0F, 1.0F, 0.0F, 1.0F);
                     // A level built before recent changes: the changed tiles, drawn over it.
@@ -2271,8 +2278,22 @@ public final class MapScreen extends Screen {
     }
 
     private GpuTextureView resolveTileTexture(
-            MapTileStore store, MapTileTextures textures, int lod, int tx, int tz) {
+            MapTileStore store,
+            MapTileTextures textures,
+            int lod,
+            int tx,
+            int tz,
+            boolean closeUp) {
         MapTileStore.TileKey key = new MapTileStore.TileKey(surfaceKey(), lod, tx, tz);
+        // Already drawn from what the tile holds: drawn as it is, the tile neither read nor drawn
+        // again. Up close, the block textures drawn over it need the tile itself.
+        GpuTextureView clean = textures.cleanView(store, key);
+        if (clean != null) {
+            if (closeUp && store.getLoadedTile(surfaceKey(), tx, tz) == null) {
+                store.requestTileAsync(surfaceKey(), 0, tx, tz);
+            }
+            return clean;
+        }
         if (lod == 0) {
             MapTile tile = store.getLoadedTile(surfaceKey(), tx, tz);
             if (tile == null) {
@@ -2280,7 +2301,7 @@ public final class MapScreen extends Screen {
                 store.requestTileAsync(surfaceKey(), 0, tx, tz);
                 return textures.peekTextureView(key);
             }
-            GpuTextureView view = textures.textureForLevel0(key, tile, loadedTiles(store));
+            GpuTextureView view = textures.textureForLevel0(store, key, tile);
             return view != null ? view : textures.peekTextureView(key);
         }
         MapTileStore.LodTile lodTile = store.getLoadedLod(surfaceKey(), lod, tx, tz);
@@ -2288,7 +2309,7 @@ public final class MapScreen extends Screen {
             store.requestTileAsync(surfaceKey(), lod, tx, tz);
             return textures.peekTextureView(key);
         }
-        GpuTextureView view = textures.textureForLod(key, lodTile);
+        GpuTextureView view = textures.textureForLod(store, key, lodTile);
         return view != null ? view : textures.peekTextureView(key);
     }
 
@@ -2323,7 +2344,7 @@ public final class MapScreen extends Screen {
             if (view == null) {
                 MapTileStore.LodTile lodTile = store.getLoadedLod(surfaceKey(), coarse, ctx, ctz);
                 if (lodTile != null) {
-                    view = textures.textureForLod(cKey, lodTile);
+                    view = textures.textureForLod(store, cKey, lodTile);
                 } else if (targetLod > 0 && coarse == targetLod + 1) {
                     store.requestTileAsync(surfaceKey(), coarse, ctx, ctz);
                 }
@@ -2410,11 +2431,11 @@ public final class MapScreen extends Screen {
             MapTile tile = store.peekLoadedTile(surfaceKey(), tx, tz);
             if (tile != null) {
                 store.getLoadedTile(surfaceKey(), tx, tz); // pin: it is drawn this frame
-                view = textures.textureForLevel0(key, tile, loadedTiles(store));
+                view = textures.textureForLevel0(store, key, tile);
             }
         } else {
             MapTileStore.LodTile lod = store.getLoadedLod(surfaceKey(), level, tx, tz);
-            if (lod != null) view = textures.textureForLod(key, lod);
+            if (lod != null) view = textures.textureForLod(store, key, lod);
         }
         return view != null ? view : textures.peekTextureView(key);
     }

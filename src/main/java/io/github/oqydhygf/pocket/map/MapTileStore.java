@@ -132,6 +132,8 @@ public final class MapTileStore implements AutoCloseable {
     private final ExecutorService writer;
 
     private final LinkedHashMap<TileKey, Slot> lru = new LinkedHashMap<>(64, 0.75f, true);
+    // The same entries, found without counting as a use (which moves them in the LRU order).
+    private final HashMap<TileKey, Slot> resident = new HashMap<>();
     private final Set<TileKey> loading = new HashSet<>();
     // Bounded: forgetting an entry only costs one more off-thread existence check.
     private final Set<TileKey> knownMissing =
@@ -151,6 +153,31 @@ public final class MapTileStore implements AutoCloseable {
                 }
             };
     private long nextGeneration = 1L;
+
+    /**
+     * What each tile last changed to, so its drawn images stay valid while it is reloaded: a tile
+     * dropped from RAM and read again holds what it did, and keeps its revision. Level-0 tiles also
+     * keep the revision their edge chunks (which the tiles around shade against) last changed at.
+     * Bounded: a forgotten tile only gets a new revision, and is drawn again.
+     */
+    private static final class Revision {
+        long content;
+        long edge;
+        // The tile object (its id) the revision was last checked against, and its change counters
+        // then; 0 for none.
+        long seen;
+        int seenVersion;
+        int seenEdgeVersion;
+    }
+
+    private final Map<TileKey, Revision> revisions =
+            new LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<TileKey, Revision> eldest) {
+                    return size() > MAX_KNOWN_MISSING;
+                }
+            };
+    private long nextRevision = 1L;
     private final ConcurrentHashMap<TileKey, MapTile.Snapshot> inFlightWrites =
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<TileKey, int[]> inFlightLodWrites = new ConcurrentHashMap<>();
@@ -248,10 +275,13 @@ public final class MapTileStore implements AutoCloseable {
             if (entry.getKey().level > 0) {
                 usedBytes -= entry.getValue().bytes;
                 it.remove();
+                resident.remove(entry.getKey());
             }
         }
         knownMissing.removeIf(key -> key.level > 0);
         loading.removeIf(key -> key.level > 0);
+        // Every image is drawn again with the new palette.
+        revisions.keySet().removeIf(key -> key.level > 0);
         // Saved tiles still waiting for their parents are covered by the full rebuild.
         pendingLodSources.clear();
         lodPendingSinceNanos = 0L;
@@ -608,7 +638,7 @@ public final class MapTileStore implements AutoCloseable {
      * incidental reads that should not keep off-screen tiles in RAM).
      */
     public MapTile peekLoadedTile(String dimension, int tx, int tz) {
-        Slot slot = lru.get(new TileKey(dimension, 0, tx, tz));
+        Slot slot = resident.get(new TileKey(dimension, 0, tx, tz));
         return slot != null && slot.value instanceof MapTile tile ? tile : null;
     }
 
@@ -636,6 +666,62 @@ public final class MapTileStore implements AutoCloseable {
         loading.add(key);
         long gen = currentGen(key);
         reader.submit(() -> loadOnReader(key, gen));
+    }
+
+    /**
+     * The revision of a tile's content: it changes whenever the tile does (a chunk put, changed or
+     * removed, a zoomed-out image redrawn, the palette), never when it is merely read again.
+     */
+    public long revision(TileKey key) {
+        return sync(key).content;
+    }
+
+    /** The revision a level-0 tile's edge chunks last changed at (see {@link #revision}). */
+    public long edgeRevision(String dimension, int tx, int tz) {
+        return sync(new TileKey(dimension, 0, tx, tz)).edge;
+    }
+
+    /** A tile's revision, brought up to date with the changes made to it in RAM since. */
+    private Revision sync(TileKey key) {
+        Revision revision = revisions.get(key);
+        if (revision == null) {
+            // Unknown (or forgotten): it may hold anything, so it gets a revision of its own.
+            revision = new Revision();
+            revision.content = revision.edge = nextRevision++;
+            revisions.put(key, revision);
+        }
+        if (key.level != 0) return revision;
+        Slot slot = resident.get(key);
+        if (slot != null && slot.value instanceof MapTile tile) syncTile(revision, tile);
+        return revision;
+    }
+
+    private void syncTile(Revision revision, MapTile tile) {
+        if (revision.seen != tile.id()) {
+            // Read again: it holds what it held when it was last seen.
+            watch(revision, tile);
+        } else if (tile.version() != revision.seenVersion) {
+            revision.content = nextRevision++;
+            if (tile.edgeVersion() != revision.seenEdgeVersion) revision.edge = revision.content;
+            watch(revision, tile);
+        }
+    }
+
+    private static void watch(Revision revision, MapTile tile) {
+        revision.seen = tile.id();
+        revision.seenVersion = tile.version();
+        revision.seenEdgeVersion = tile.edgeVersion();
+    }
+
+    /** Gives a tile a new revision, its content (and edge) changed as {@code tile} now holds it. */
+    private void changed(TileKey key, @Nullable MapTile tile) {
+        Revision revision = revisions.get(key);
+        if (revision == null) {
+            revision = new Revision();
+            revisions.put(key, revision);
+        }
+        revision.content = revision.edge = nextRevision++;
+        if (tile != null) watch(revision, tile);
     }
 
     private long currentGen(TileKey key) {
@@ -734,6 +820,7 @@ public final class MapTileStore implements AutoCloseable {
                 localIdx, colors, colorOff, heights, hOff, blocks, columns, blockOff, layers, stamp,
                 true);
         putInLru(key, tile, tile.estimatedBytes());
+        changed(key, tile);
         dirtyTiles.add(key);
         evictIfNeeded();
     }
@@ -809,6 +896,7 @@ public final class MapTileStore implements AutoCloseable {
                     MapTile tile = new MapTile(result.key.tx, result.key.tz);
                     applyStashed(tile, stashed);
                     putInLru(result.key, tile, tile.estimatedBytes());
+                    changed(result.key, tile);
                     dirtyTiles.add(result.key);
                 } else {
                     knownMissing.add(result.key);
@@ -821,6 +909,8 @@ public final class MapTileStore implements AutoCloseable {
                     dirtyTiles.add(result.key);
                 }
                 putInLru(result.key, result.tile, result.tile.estimatedBytes());
+                // Chunks that arrived while it was on disk change it; reading it alone does not.
+                if (stashed != null) changed(result.key, result.tile);
             } else if (result.lod != null) {
                 if (result.lodEpoch != lodEpoch) continue; // drawn with an older palette
                 knownMissing.remove(result.key);
@@ -832,6 +922,7 @@ public final class MapTileStore implements AutoCloseable {
             if (result.lodEpoch != lodEpoch) continue;
             knownMissing.remove(result.key);
             bumpGen(result.key);
+            changed(result.key, null);
             Slot cur = lru.get(result.key);
             if (cur != null && cur.value instanceof LodTile existing && result.lod != null) {
                 System.arraycopy(result.lod.argb, 0, existing.argb, 0, existing.argb.length);
@@ -1019,6 +1110,7 @@ public final class MapTileStore implements AutoCloseable {
         closed = true;
         reader.shutdown();
         lru.clear();
+        resident.clear();
         usedBytes = 0;
         pendingWriteFutures.clear();
         CompletableFuture<Void> done = new CompletableFuture<>();
@@ -1403,7 +1495,9 @@ public final class MapTileStore implements AutoCloseable {
     }
 
     private void putInLru(TileKey key, Object value, int bytes) {
-        Slot prev = lru.put(key, new Slot(value, bytes, epoch));
+        Slot slot = new Slot(value, bytes, epoch);
+        Slot prev = lru.put(key, slot);
+        resident.put(key, slot);
         if (prev != null) usedBytes -= prev.bytes;
         usedBytes += bytes;
     }
@@ -1423,11 +1517,17 @@ public final class MapTileStore implements AutoCloseable {
             // Never evict what the current or previous frame drew (or is about to draw).
             if (isPinned(slot)) continue;
             TileKey key = entry.getKey();
-            if (slot.value instanceof MapTile tile && tile.isDirtyDisk()) {
-                dirtyTiles.remove(key);
-                submitTileWrite(key, tile);
+            if (slot.value instanceof MapTile tile) {
+                // Its changes count before it goes: read again, it is taken as unchanged.
+                Revision revision = revisions.get(key);
+                if (revision != null) syncTile(revision, tile);
+                if (tile.isDirtyDisk()) {
+                    dirtyTiles.remove(key);
+                    submitTileWrite(key, tile);
+                }
             }
             it.remove();
+            resident.remove(key);
             usedBytes -= slot.bytes;
         }
     }

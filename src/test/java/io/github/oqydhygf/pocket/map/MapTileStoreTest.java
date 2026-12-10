@@ -122,6 +122,91 @@ final class MapTileStoreTest {
     }
 
     @Test
+    void revisionsFollowChangesButNotReloads() throws Exception {
+        String dim = "minecraft:overworld";
+        byte[] grass = solidColors(MapColor.GRASS);
+        byte[] stone = solidColors(MapColor.STONE);
+        short[] h64 = flatHeights((short) 64);
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir,
+                        "singleplayer:/tmp/revisions",
+                        4L * 1024 * 1024,
+                        msg -> fail(msg))) {
+            MapTileStore.TileKey key = new MapTileStore.TileKey(dim, 0, 0, 0);
+            store.putChunk(dim, 5, 5, grass, 0, h64, 0, 1L);
+            // The first chunk waits for the store to find the tile is not saved yet.
+            awaitTile(store, dim, 0, 0);
+            long first = store.revision(key);
+            long edge = store.edgeRevision(dim, 0, 0);
+            assertEquals(first, store.revision(key), "Asking again changes nothing");
+
+            // The same chunk again is no change; an inner chunk changes the tile, not its edges.
+            store.putChunk(dim, 5, 5, grass, 0, h64, 0, 1L);
+            assertEquals(first, store.revision(key));
+            store.putChunk(dim, 5, 5, stone, 0, h64, 0, 2L);
+            long second = store.revision(key);
+            assertNotEquals(first, second);
+            assertEquals(edge, store.edgeRevision(dim, 0, 0));
+            // A chunk on its edge changes both.
+            store.putChunk(dim, 31, 7, stone, 0, h64, 0, 3L);
+            long third = store.revision(key);
+            assertNotEquals(second, third);
+            assertEquals(third, store.edgeRevision(dim, 0, 0));
+
+            // Dropped from RAM and read again, it holds what it did: same revision.
+            store.saveDirtyAsync(Integer.MAX_VALUE);
+            for (int i = 1; i <= 200 && store.peekLoadedTile(dim, 0, 0) != null; i++) {
+                store.advanceEpoch();
+                store.advanceEpoch();
+                store.putChunk(dim, i * 32, 64, grass, 0, h64, 0, 1L);
+                awaitTile(store, dim, i, 2);
+            }
+            assertNull(store.peekLoadedTile(dim, 0, 0), "evicted");
+            store.flush();
+            MapTile reloaded = awaitTile(store, dim, 0, 0);
+            assertEquals(third, store.revision(key));
+
+            // Changed while it was away (a chunk stashed while it loads): a new revision.
+            for (int i = 201; i <= 400 && store.peekLoadedTile(dim, 0, 0) != null; i++) {
+                store.advanceEpoch();
+                store.advanceEpoch();
+                store.putChunk(dim, i * 32, 64, grass, 0, h64, 0, 1L);
+                awaitTile(store, dim, i, 2);
+            }
+            assertNull(store.peekLoadedTile(dim, 0, 0), "evicted again");
+            store.flush();
+            store.putChunk(dim, 6, 6, stone, 0, h64, 0, 4L);
+            assertNotNull(reloaded);
+            awaitTile(store, dim, 0, 0);
+            assertNotEquals(third, store.revision(key));
+
+            // Redrawn zoomed-out images change; a new palette changes them all.
+            MapTileStore.TileKey lod = new MapTileStore.TileKey(dim, 1, 0, 0);
+            long lodBefore = store.revision(lod);
+            store.flush();
+            store.drainCompleted();
+            long lodAfter = store.revision(lod);
+            assertNotEquals(lodBefore, lodAfter);
+            assertEquals(lodAfter, store.revision(lod));
+            store.setLodSignature(0x5151);
+            assertNotEquals(lodAfter, store.revision(lod));
+        }
+    }
+
+    private static MapTile awaitTile(MapTileStore store, String dim, int tx, int tz)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        MapTile tile;
+        while ((tile = store.getLoadedTile(dim, tx, tz)) == null && System.nanoTime() < deadline) {
+            store.requestTileAsync(dim, 0, tx, tz);
+            store.drainCompleted();
+            Thread.sleep(2);
+        }
+        return tile;
+    }
+
+    @Test
     void storeSeparatesDimensionsPropagatesLodsAndReloadsAfterEviction() throws Exception {
         String world = "singleplayer:/tmp/test-world";
         byte[] grass = solidColors(MapColor.GRASS);

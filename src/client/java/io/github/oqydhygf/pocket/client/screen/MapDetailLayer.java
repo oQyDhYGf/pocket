@@ -32,7 +32,7 @@ import net.minecraft.data.AtlasIds;
  */
 final class MapDetailLayer {
     /** Real block textures fade in over the map image from this zoom (2^3 = 8 px/block)... */
-    private static final double DETAIL_FADE_START = 3.0;
+    static final double DETAIL_FADE_START = 3.0;
 
     /** ...and fully cover it from here (2^3.6 ≈ 12 px/block). */
     private static final double DETAIL_FADE_END = 3.6;
