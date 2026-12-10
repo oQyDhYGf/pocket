@@ -36,14 +36,20 @@ import org.lwjgl.system.MemoryUtil;
  * into the staging image in one go: the render thread only copies and uploads them. The tile's
  * previous image stays on screen meanwhile.
  *
+ * <p>Level-0 textures and those of the coarser levels are kept in two pools of their own, each with
+ * its own share of the cache: panning a close view never drops the coarser images the map falls
+ * back on, and zooming out never drops the close-up ones it returns to.
+ *
  * <p>Frame safety: textures used during the current or previous frame are never closed until a
- * later frame. The cache grows past its base cap when one screenful needs more tiles, and shrinks
+ * later frame. Each pool grows past its base cap when one screenful needs more tiles, and shrinks
  * back in {@link #beginFrame} as soon as those tiles leave the screen.
  */
 public final class MapTileTextures {
-    // Bounds of the base texture cap, which follows the 2D map cache size.
-    private static final int MIN_BASE_TEXTURES = 16;
-    private static final int MAX_BASE_TEXTURES = 48;
+    // Each pool keeps at least this many textures, whatever the 2D map cache size.
+    private static final int MIN_POOL_TEXTURES = 8;
+    // The pools: level 0, then the coarser levels together.
+    private static final int FINE = 0;
+    private static final int COARSE = 1;
     // Whole images copied to the GPU per frame: about a millisecond each.
     private static final int MAX_UPLOADS_PER_FRAME = 8;
     // More changed chunks than this are drawn as a whole tile, off the render thread.
@@ -87,6 +93,7 @@ public final class MapTileTextures {
     private static final class Entry {
         final GpuTexture texture;
         final GpuTextureView view;
+        final int pool;
         boolean initialized;
         long lastUsedFrame;
         // The revision of the tile's content drawn (MapTileStore#revision): reading the tile
@@ -100,9 +107,10 @@ public final class MapTileTextures {
         // The whole tile being drawn for it, if any.
         @Nullable Draw draw;
 
-        Entry(GpuTexture texture, GpuTextureView view) {
+        Entry(GpuTexture texture, GpuTextureView view, int pool) {
             this.texture = texture;
             this.view = view;
+            this.pool = pool;
         }
 
         void close() {
@@ -111,8 +119,13 @@ public final class MapTileTextures {
         }
     }
 
-    private final LinkedHashMap<MapTileStore.TileKey, Entry> cache =
-            new LinkedHashMap<>(64, 0.75f, true);
+    // Least recently used first, per pool.
+    @SuppressWarnings("unchecked")
+    private final LinkedHashMap<MapTileStore.TileKey, Entry>[] pools =
+            new LinkedHashMap[] {
+                new LinkedHashMap<>(64, 0.75f, true), new LinkedHashMap<>(64, 0.75f, true)
+            };
+
     // Pixel buffers of finished draws, kept for the next ones.
     private final ConcurrentLinkedQueue<int[]> spareBuffers = new ConcurrentLinkedQueue<>();
     private final long[] dirtyMaskScratch = new long[16];
@@ -123,50 +136,73 @@ public final class MapTileTextures {
     private final short[] floorWindow = new short[SurfaceData.WINDOW_CELLS];
     private NativeImage fullStaging;
     private NativeImage chunkStaging;
-    private int baseCapacity = MAX_BASE_TEXTURES;
+    private final int[] baseCapacity = {40, 24};
     private int uploadsThisFrame;
     private int drawsInFlight;
     private boolean warnedDrawFailure;
     private long frame;
-    private int usedThisFrame;
-    private int peakUsedPerFrame;
+    private final int[] usedThisFrame = new int[2];
+    private final int[] peakUsedPerFrame = new int[2];
 
     /**
      * Forces every level-0 texture to be redrawn (new palette or resource pack). Coarser levels
      * keep their image until the store hands over redrawn LOD tiles.
      */
     public void invalidateAll() {
-        for (Entry entry : cache.values()) entry.colorSignature = 0;
+        for (Entry entry : pools[FINE].values()) entry.colorSignature = 0;
     }
 
-    /** Scales the soft GPU texture count with the configured 2D map cache size. */
+    /**
+     * Scales the soft GPU texture count with the configured 2D map cache size: each texture is 1
+     * MiB, so one per MiB of it, five eighths for level 0 and the rest for the coarser levels.
+     */
     public void setTargetBudgetBytes(long surfaceCacheBytes) {
-        // Each GPU texture is 1 MiB: one per MiB of cache, from 16 up to 48 kept off screen
-        // (capacity() still grows to fit one screenful).
-        baseCapacity =
-                Math.clamp(
-                        surfaceCacheBytes / (1024L * 1024L), MIN_BASE_TEXTURES, MAX_BASE_TEXTURES);
+        int total = (int) Math.min(Integer.MAX_VALUE, surfaceCacheBytes / (1024L * 1024L));
+        baseCapacity[FINE] = Math.max(MIN_POOL_TEXTURES, total * 5 / 8);
+        baseCapacity[COARSE] = Math.max(MIN_POOL_TEXTURES, total - total * 5 / 8);
     }
 
-    /** Current soft capacity: base cap or one recent screenful plus slack. */
+    /** Current soft capacity of both pools (see {@link #capacity(int)}). */
     public int capacity() {
-        return Math.max(baseCapacity, peakUsedPerFrame + 8);
+        return capacity(0) + capacity(1);
+    }
+
+    /**
+     * Current soft capacity of the pool of {@code level}'s textures: its base cap, or one recent
+     * screenful of them plus slack.
+     */
+    public int capacity(int level) {
+        int pool = level == 0 ? FINE : COARSE;
+        return Math.max(baseCapacity[pool], peakUsedPerFrame[pool] + 8);
+    }
+
+    private static int pool(MapTileStore.TileKey key) {
+        return key.level() == 0 ? FINE : COARSE;
+    }
+
+    private LinkedHashMap<MapTileStore.TileKey, Entry> poolOf(MapTileStore.TileKey key) {
+        return pools[pool(key)];
     }
 
     public void beginFrame() {
         frame++;
         uploadsThisFrame = 0;
-        // Decay the screenful estimate slowly so zooming back in releases excess GPU textures.
-        peakUsedPerFrame = Math.max(usedThisFrame, peakUsedPerFrame - 1);
-        usedThisFrame = 0;
-        evictIfNeeded();
+        for (int pool = 0; pool < 2; pool++) {
+            // Decay the screenful estimate slowly so zooming back in releases excess textures.
+            peakUsedPerFrame[pool] = Math.max(usedThisFrame[pool], peakUsedPerFrame[pool] - 1);
+            usedThisFrame[pool] = 0;
+            evictIfNeeded(pool);
+        }
     }
 
     private void markUsed(Entry entry) {
         if (entry.lastUsedFrame != frame) {
             entry.lastUsedFrame = frame;
-            usedThisFrame++;
-            if (usedThisFrame > peakUsedPerFrame) peakUsedPerFrame = usedThisFrame;
+            int pool = entry.pool;
+            usedThisFrame[pool]++;
+            if (usedThisFrame[pool] > peakUsedPerFrame[pool]) {
+                peakUsedPerFrame[pool] = usedThisFrame[pool];
+            }
         }
     }
 
@@ -180,7 +216,7 @@ public final class MapTileTextures {
      * last uploaded image of a tile that is momentarily not resident in RAM).
      */
     public GpuTextureView peekTextureView(MapTileStore.TileKey key) {
-        Entry entry = cache.get(key);
+        Entry entry = poolOf(key).get(key);
         if (entry == null || !entry.initialized || entry.view.isClosed()) return null;
         markUsed(entry);
         return entry.view;
@@ -192,7 +228,7 @@ public final class MapTileTextures {
      * null}. Such a texture is drawn as it is: its tile need not be in RAM, read or drawn again.
      */
     public @Nullable GpuTextureView cleanView(MapTileStore store, MapTileStore.TileKey key) {
-        Entry entry = cache.get(key);
+        Entry entry = poolOf(key).get(key);
         if (entry == null) return null;
         finishDraw(entry);
         if (!entry.initialized || entry.view.isClosed()) return null;
@@ -410,7 +446,7 @@ public final class MapTileTextures {
     }
 
     private Entry obtain(MapTileStore.TileKey key, String label) {
-        Entry entry = cache.get(key);
+        Entry entry = poolOf(key).get(key);
         if (entry != null) return entry;
         if (uploadsThisFrame >= MAX_UPLOADS_PER_FRAME) return null;
         GpuDevice device = RenderSystem.getDevice();
@@ -424,12 +460,12 @@ public final class MapTileTextures {
                         1,
                         1);
         GpuTextureView view = device.createTextureView(texture);
-        entry = new Entry(texture, view);
-        cache.put(key, entry);
+        entry = new Entry(texture, view, pool(key));
+        poolOf(key).put(key, entry);
         // Count the new entry as used before evicting, or it is the first candidate and the
         // caller would write to a closed texture.
         markUsed(entry);
-        evictIfNeeded();
+        evictIfNeeded(entry.pool);
         return entry;
     }
 
@@ -448,8 +484,10 @@ public final class MapTileTextures {
     }
 
     public void closeAll() {
-        for (Entry entry : cache.values()) close(entry);
-        cache.clear();
+        for (LinkedHashMap<MapTileStore.TileKey, Entry> pool : pools) {
+            for (Entry entry : pool.values()) close(entry);
+            pool.clear();
+        }
         if (fullStaging != null) {
             fullStaging.close();
             fullStaging = null;
@@ -458,8 +496,8 @@ public final class MapTileTextures {
             chunkStaging.close();
             chunkStaging = null;
         }
-        peakUsedPerFrame = 0;
-        usedThisFrame = 0;
+        Arrays.fill(peakUsedPerFrame, 0);
+        Arrays.fill(usedThisFrame, 0);
     }
 
     /** Closes an entry's texture; a draw still running for it is dropped when done. */
@@ -473,8 +511,9 @@ public final class MapTileTextures {
         entry.close();
     }
 
-    private void evictIfNeeded() {
-        int capacity = capacity();
+    private void evictIfNeeded(int pool) {
+        LinkedHashMap<MapTileStore.TileKey, Entry> cache = pools[pool];
+        int capacity = capacity(pool == FINE ? 0 : 1);
         if (cache.size() <= capacity) return;
         Iterator<Map.Entry<MapTileStore.TileKey, Entry>> it = cache.entrySet().iterator();
         while (cache.size() > capacity && it.hasNext()) {
