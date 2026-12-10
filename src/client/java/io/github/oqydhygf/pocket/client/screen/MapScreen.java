@@ -225,6 +225,8 @@ public final class MapScreen extends Screen {
     private final MapDetailLayer detail = new MapDetailLayer();
     // The level of the image pyramid shown last frame (see MapLevels).
     private int shownLevel;
+    // Whether the view is currently sweeping across levels in a fast zoom.
+    private boolean zoomSweeping;
 
     // How far (in log2 of the zoom) the view must still be from where it is zooming to for the
     // levels it passes on the way not to be read.
@@ -2077,6 +2079,7 @@ public final class MapScreen extends Screen {
         int targetLod = MapLevels.level(1.0 / (targetPpb * Math.max(1.0, guiScale)), desiredLod);
         boolean sweeping =
                 Math.abs(targetLogZoom - logZoom) > SWEEP_ZOOM && targetLod != desiredLod;
+        zoomSweeping = sweeping;
         store.setViewport(
                 new MapTileStore.Viewport(
                         surfaceKey(),
@@ -2087,7 +2090,8 @@ public final class MapScreen extends Screen {
                         targetX,
                         targetZ,
                         targetHalfW,
-                        targetHalfH));
+                        targetHalfH,
+                        sweeping ? targetLod : desiredLod));
         double minWorldX = viewCenterX - halfW;
         double maxWorldX = viewCenterX + halfW;
         double minWorldZ = viewCenterZ - halfH;
@@ -3964,7 +3968,7 @@ public final class MapScreen extends Screen {
      */
     private void keepTileAt(int bx, int bz) {
         MapClientService map = PocketClient.map();
-        if (map == null || dimension == null || shownLevel != 0) return;
+        if (map == null || dimension == null || shownLevel != 0 || zoomSweeping) return;
         MapTileStore store = map.store();
         if (store == null) return;
         int tx = MapTile.tileCoord(bx >> 4);

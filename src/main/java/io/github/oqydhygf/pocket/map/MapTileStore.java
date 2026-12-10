@@ -67,9 +67,10 @@ public final class MapTileStore implements AutoCloseable {
 
     /**
      * What the map shows, to read the tiles it needs first and skip those it no longer does: the
-     * area on screen around {@code (centerX, centerZ)} (in blocks), and the area it is zooming
-     * towards, if any. Tiles of {@code dimension} reaching into either, or within one tile of them,
-     * are needed.
+     * area on screen around {@code (centerX, centerZ)} (in blocks), the area it is zooming towards,
+     * if any, and the finest LOD level still needed ({@code minLevel}). Tiles of {@code dimension}
+     * at or above {@code minLevel} reaching into either area, or within one tile of them, are
+     * needed.
      */
     public record Viewport(
             String dimension,
@@ -80,7 +81,8 @@ public final class MapTileStore implements AutoCloseable {
             double targetCenterX,
             double targetCenterZ,
             double targetHalfWidth,
-            double targetHalfHeight) {
+            double targetHalfHeight,
+            int minLevel) {
         /** A view standing still at its own zoom. */
         public Viewport(
                 String dimension,
@@ -97,12 +99,37 @@ public final class MapTileStore implements AutoCloseable {
                     centerX,
                     centerZ,
                     halfWidth,
-                    halfHeight);
+                    halfHeight,
+                    0);
+        }
+
+        /** A view zooming toward another area, accepting any level. */
+        public Viewport(
+                String dimension,
+                double centerX,
+                double centerZ,
+                double halfWidth,
+                double halfHeight,
+                double targetCenterX,
+                double targetCenterZ,
+                double targetHalfWidth,
+                double targetHalfHeight) {
+            this(
+                    dimension,
+                    centerX,
+                    centerZ,
+                    halfWidth,
+                    halfHeight,
+                    targetCenterX,
+                    targetCenterZ,
+                    targetHalfWidth,
+                    targetHalfHeight,
+                    0);
         }
 
         /** How far tile {@code key} lies from what is shown (in blocks), or -1 when not needed. */
         double distance(TileKey key) {
-            if (!key.dimension().equals(dimension)) return -1;
+            if (!key.dimension().equals(dimension) || key.level() < minLevel) return -1;
             double size = (double) MapTile.TILE_PIXELS * (1L << key.level());
             double x0 = key.tx() * size;
             double z0 = key.tz() * size;

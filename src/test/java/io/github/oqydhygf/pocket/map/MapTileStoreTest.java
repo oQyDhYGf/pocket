@@ -296,6 +296,100 @@ final class MapTileStoreTest {
         assertTrue(view.distance(new MapTileStore.TileKey(dim, 0, 2, 0)) > 0);
         // The area the zoom ends on counts too.
         assertEquals(0.0, view.distance(new MapTileStore.TileKey(dim, 0, 9, 0)));
+
+        // Zoomed out, finer levels below minLevel are excluded while coarser levels remain valid.
+        MapTileStore.Viewport zoomedOut =
+                new MapTileStore.Viewport(dim, 0, 0, 8192, 8192, 0, 0, 8192, 8192, 3);
+        assertEquals(-1.0, zoomedOut.distance(new MapTileStore.TileKey(dim, 0, 0, 0)));
+        assertEquals(-1.0, zoomedOut.distance(new MapTileStore.TileKey(dim, 2, 0, 0)));
+        assertEquals(0.0, zoomedOut.distance(new MapTileStore.TileKey(dim, 3, 0, 0)));
+        assertEquals(0.0, zoomedOut.distance(new MapTileStore.TileKey(dim, 4, 0, 0)));
+    }
+
+    @Test
+    void zoomingOutDropsQueuedFinerViewReadsAtTheCenter() throws Exception {
+        String dim = "minecraft:overworld";
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(1, 1));
+        SurfaceNames.Blocks testBlocks =
+                new SurfaceNames.Blocks() {
+                    @Override
+                    public String name(int stateId) {
+                        return stateId == 1 ? "test:stone" : "";
+                    }
+
+                    @Override
+                    public int id(String name) {
+                        return "test:stone".equals(name) ? 1 : 0;
+                    }
+
+                    @Override
+                    public int mapColor(int stateId) {
+                        return 0;
+                    }
+                };
+        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
+        String world = "singleplayer:/tmp/zoom-out-drops-fine";
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, world, 64L * 1024 * 1024, msg -> fail(msg), testBlocks, named)) {
+            for (int tx = 0; tx < 4; tx++) {
+                store.putChunk(dim, tx * 32, 0, grass, 0, h64, 0, blocks, null, 0, null, 1L);
+            }
+            store.flush();
+        }
+        var reading = new java.util.concurrent.CountDownLatch(2);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        SurfaceNames.Biomes held =
+                new SurfaceNames.Biomes() {
+                    @Override
+                    public int id(String name) {
+                        reading.countDown();
+                        try {
+                            release.await();
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return 1;
+                    }
+
+                    @Override
+                    public String name(int id) {
+                        return "minecraft:plains";
+                    }
+                };
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, world, 64L * 1024 * 1024, msg -> fail(msg), testBlocks, held)) {
+            try {
+                // Hold both reader threads so subsequent reads wait in readQueue.
+                store.requestTileAsync(dim, 0, 0, 0);
+                store.requestTileAsync(dim, 0, 1, 0);
+                assertTrue(reading.await(5, java.util.concurrent.TimeUnit.SECONDS));
+
+                // Queue level-0 view reads at the center, plus a background read and a LOD-3 read.
+                store.setViewport(new MapTileStore.Viewport(dim, 1280, 256, 2000, 2000));
+                store.requestViewTileAsync(dim, 0, 2, 0);
+                store.requestTileAsync(dim, 0, 3, 0);
+                store.requestViewTileAsync(dim, 3, 0, 0);
+                assertEquals(3, store.queuedReads());
+
+                // Zoom out to level 3 over the exact same center: level-0 view read must be dropped
+                // while the background level-0 read and level-3 view read remain queued.
+                store.setViewport(
+                        new MapTileStore.Viewport(
+                                dim, 1280, 256, 8192, 8192, 1280, 256, 8192, 8192, 3));
+                assertEquals(2, store.queuedReads());
+                assertFalse(store.isLoading(dim, 0, 2, 0), "finer view read dropped");
+                assertTrue(store.isLoading(dim, 0, 3, 0), "background read kept");
+                assertTrue(store.isLoading(dim, 3, 0, 0), "target-level read kept");
+            } finally {
+                release.countDown();
+            }
+            store.setViewport(null);
+        }
     }
 
     private static MapTile awaitTile(MapTileStore store, String dim, int tx, int tz)
