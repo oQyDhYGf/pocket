@@ -168,11 +168,30 @@ final class MapSyncTest {
                 assertEquals(
                         fast ? MapSync.FAST_IN_FLIGHT : MapSync.MAX_IN_FLIGHT,
                         host.count(MapPayloads.SyncSurfaceRequest.class));
+                int expectedBatch = fast ? MapSync.FAST_UNSEEN_BATCH : MapSync.UNSEEN_BATCH;
                 assertTrue(
                         host.sent.stream()
                                 .filter(MapPayloads.SyncSurfaceRequest.class::isInstance)
                                 .allMatch(
-                                        p -> ((MapPayloads.SyncSurfaceRequest) p).fast() == fast));
+                                        p -> {
+                                            var req = (MapPayloads.SyncSurfaceRequest) p;
+                                            return req.fast() == fast
+                                                    && req.request().chunks().length
+                                                            == expectedBatch;
+                                        }));
+                if (fast) {
+                    int before = host.count(MapPayloads.SyncSurfaceRequest.class);
+                    var first = host.first(MapPayloads.SyncSurfaceRequest.class).request();
+                    sync.answered(
+                            sync.claim(first.requestId()),
+                            answer(first.chunks().length, new BitSet(), new BitSet()),
+                            first.chunks().length,
+                            now);
+                    assertEquals(
+                            before + 1,
+                            host.count(MapPayloads.SyncSurfaceRequest.class),
+                            "Fast sync refills immediately on response without waiting for tick");
+                }
                 sync.cancel();
             }
         }

@@ -94,6 +94,7 @@ public final class MapSync {
     }
 
     static final int UNSEEN_BATCH = 32;
+    static final int FAST_UNSEEN_BATCH = MapPayloads.MAX_SURFACE_CHUNKS;
     static final int CHECK_BATCH = MapPayloads.MAX_SURFACE_CHUNKS;
     static final int MAX_IN_FLIGHT = 2;
 
@@ -385,6 +386,7 @@ public final class MapSync {
         else updatedChunks += surfaces;
         unchangedChunks += payload.unchangedBits().cardinality();
         if (region.done()) completeRegion(region);
+        if (host.fast()) sendBatches(nowNanos);
     }
 
     private void retry(Region region, long chunk, long hash, long stamp, long nowNanos) {
@@ -554,7 +556,7 @@ public final class MapSync {
             long[] hashes;
             long[] stamps;
             if (unseen) {
-                chunks = take(region.unseen, UNSEEN_BATCH);
+                chunks = take(region.unseen, fast ? FAST_UNSEEN_BATCH : UNSEEN_BATCH);
                 hashes = new long[chunks.length];
                 stamps = new long[chunks.length];
             } else {
