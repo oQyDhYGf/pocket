@@ -122,6 +122,7 @@ public final class MapTileStore implements AutoCloseable {
 
     private final Path worldDir;
     private final Consumer<String> warning;
+    private final SurfaceNames.Blocks blocks;
     private final SurfaceNames.Biomes biomes;
     // Palette the LOD pyramid is drawn with; LOD files from another palette read as missing.
     private volatile int lodSignature;
@@ -182,15 +183,28 @@ public final class MapTileStore implements AutoCloseable {
 
     public MapTileStore(
             Path rootDirectory, String worldKey, long maxBytes, Consumer<String> warning) {
-        this(rootDirectory, worldKey, maxBytes, warning, SurfaceNames.NO_BIOMES);
+        this(
+                rootDirectory,
+                worldKey,
+                maxBytes,
+                warning,
+                SurfaceNames.CURRENT,
+                SurfaceNames.NO_BIOMES);
     }
 
+    /**
+     * @param blocks the block state numbering the tiles of this store are sampled under, which must
+     *     stay the same while it is open: tiles are written in the background, maybe after Fabric
+     *     numbers the states anew on leaving a server
+     */
     public MapTileStore(
             Path rootDirectory,
             String worldKey,
             long maxBytes,
             Consumer<String> warning,
+            SurfaceNames.Blocks blocks,
             SurfaceNames.Biomes biomes) {
+        this.blocks = blocks;
         this.biomes = biomes;
         this.lodSignature = SurfaceData.colorizer().signature();
         this.worldDir = worldDirectory(rootDirectory, worldKey);
@@ -339,6 +353,7 @@ public final class MapTileStore implements AutoCloseable {
                                                 tilePath(dimension, coord[0], coord[1]),
                                                 coord[0],
                                                 coord[1],
+                                                blocks,
                                                 biomes)
                                         .snapshot();
                     } catch (IOException | RuntimeException exception) {
@@ -1055,7 +1070,7 @@ public final class MapTileStore implements AutoCloseable {
             tile = MapTile.fromSnapshot(pending);
         } else if (!unwritableTiles.contains(key) && Files.exists(path)) {
             try {
-                tile = MapTile.readFile(path, key.tx, key.tz, biomes);
+                tile = MapTile.readFile(path, key.tx, key.tz, blocks, biomes);
             } catch (IOException | RuntimeException exception) {
                 setAsideUnreadable(key, path, exception);
             }
@@ -1064,7 +1079,7 @@ public final class MapTileStore implements AutoCloseable {
         if (tile == null) tile = new MapTile(key.tx, key.tz);
         applyStashed(tile, ops);
         MapTile.Snapshot snap = tile.snapshot();
-        MapTile.writeFile(path, snap, biomes);
+        MapTile.writeFile(path, snap, blocks, biomes);
         // Supersedes a failed write of the same tile, which must not be retried over it.
         if (pending != null) inFlightWrites.remove(key, pending);
         return tile.isDirtyLod() ? snap : null;
@@ -1101,7 +1116,7 @@ public final class MapTileStore implements AutoCloseable {
             return;
         }
         try {
-            MapTile.writeFile(tilePath(key.dimension, key.tx, key.tz), snap, biomes);
+            MapTile.writeFile(tilePath(key.dimension, key.tx, key.tz), snap, blocks, biomes);
             writeFailures.remove(key);
             inFlightWrites.remove(key, snap);
         } catch (IOException | RuntimeException exception) {
@@ -1126,7 +1141,8 @@ public final class MapTileStore implements AutoCloseable {
             TileKey key = failed.key;
             if (inFlightWrites.get(key) != failed.snap) continue;
             try {
-                MapTile.writeFile(tilePath(key.dimension, key.tx, key.tz), failed.snap, biomes);
+                MapTile.writeFile(
+                        tilePath(key.dimension, key.tx, key.tz), failed.snap, blocks, biomes);
             } catch (IOException | RuntimeException exception) {
                 warning.accept(
                         "Could not save map tile "
@@ -1271,7 +1287,7 @@ public final class MapTileStore implements AutoCloseable {
                 if (snap == null) {
                     Path path = tilePath(key.dimension, key.tx, key.tz);
                     if (!Files.exists(path)) return null;
-                    snap = MapTile.readFile(path, key.tx, key.tz, biomes).snapshot();
+                    snap = MapTile.readFile(path, key.tx, key.tz, blocks, biomes).snapshot();
                 }
                 int[] argb = new int[MapTile.TILE_PIXELS * MapTile.TILE_PIXELS];
                 MapTile.rasterizeSnapshotArgb(snap, argb);
@@ -1310,7 +1326,7 @@ public final class MapTileStore implements AutoCloseable {
         if (!Files.exists(path)) return new LoadedResult(key, gen, null, null, true);
         try {
             return new LoadedResult(
-                    key, gen, MapTile.readFile(path, key.tx, key.tz, biomes), null, false);
+                    key, gen, MapTile.readFile(path, key.tx, key.tz, blocks, biomes), null, false);
         } catch (IOException | RuntimeException exception) {
             setAsideUnreadable(key, path, exception);
             return new LoadedResult(key, gen, null, null, true);

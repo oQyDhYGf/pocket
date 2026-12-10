@@ -366,10 +366,13 @@ final class MalformedMapDataTest {
                 1L,
                 true);
         Path file = tempDir.resolve("t.0.0.umap");
-        MapTile.writeFile(file, tile.snapshot(), biomes("minecraft:plains", 7));
+        MapTile.writeFile(
+                file, tile.snapshot(), SurfaceNames.CURRENT, biomes("minecraft:plains", 7));
 
         // The loading world numbers its biomes differently; names map them back.
-        MapTile loaded = MapTile.readFile(file, 0, 0, biomes("minecraft:plains", 21));
+        MapTile loaded =
+                MapTile.readFile(
+                        file, 0, 0, SurfaceNames.fixedBlocks(), biomes("minecraft:plains", 21));
         int off = loaded.chunkDataOffset(idx);
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             int word = loaded.blocksArray()[off + i];
@@ -381,6 +384,55 @@ final class MalformedMapDataTest {
             assertEquals(columns[i], loaded.columnsArray()[off + i], "Column " + i);
         }
         assertArrayEquals(someLayers(), loaded.layersOf(idx));
+    }
+
+    @Test
+    void blocksAreNamedByTheNumberingTheyWereSampledUnder() throws IOException {
+        int glass = Block.getId(Blocks.GLASS.defaultBlockState());
+        int stone = Block.getId(Blocks.STONE.defaultBlockState());
+        // A server's numbering, where the client's stone number is glass, kept after leaving it.
+        SurfaceNames.Blocks server =
+                new SurfaceNames.Blocks() {
+                    @Override
+                    public String name(int stateId) {
+                        return SurfaceNames.stateName(stateId == stone ? glass : stateId);
+                    }
+
+                    @Override
+                    public int id(String name) {
+                        int id = SurfaceNames.stateId(name);
+                        return id == glass ? stone : id;
+                    }
+                };
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(stone, -1));
+        MapTile tile = new MapTile(0, 0);
+        int idx = MapTile.localIndex(1, 2);
+        tile.putChunk(idx, hillyColors(), 0, hillyHeights(), 0, blocks, null, 0, null, 1L, true);
+        Path file = tempDir.resolve("t.0.0.umap");
+        MapTile.writeFile(file, tile.snapshot(), server, SurfaceNames.NO_BIOMES);
+
+        MapTile loaded = MapTile.readFile(file, 0, 0);
+        int off = loaded.chunkDataOffset(idx);
+        assertEquals(glass, SurfaceData.blockState(loaded.blocksArray()[off]));
+        MapTile again = MapTile.readFile(file, 0, 0, server, SurfaceNames.NO_BIOMES);
+        assertEquals(stone, SurfaceData.blockState(again.blocksArray()[off]));
+    }
+
+    @Test
+    void fixedBlocksKeepTheNumberingInUse() {
+        SurfaceNames.Blocks fixed = SurfaceNames.fixedBlocks();
+        for (var state :
+                new net.minecraft.world.level.block.state.BlockState[] {
+                    Blocks.OAK_STAIRS.defaultBlockState(), Blocks.WATER.defaultBlockState()
+                }) {
+            int id = Block.getId(state);
+            assertEquals(SurfaceNames.stateName(id), fixed.name(id));
+            assertEquals(id, fixed.id(fixed.name(id)));
+        }
+        assertEquals("", fixed.name(0));
+        assertEquals("", fixed.name(Integer.MAX_VALUE));
+        assertEquals(0, fixed.id("minecraft:no_such_block"));
     }
 
     static SurfaceNames.Biomes biomes(String name, int id) {

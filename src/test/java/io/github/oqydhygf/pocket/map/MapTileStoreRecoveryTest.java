@@ -152,7 +152,9 @@ final class MapTileStoreRecoveryTest {
         int[] blocks = new int[SurfaceData.COLUMNS];
         Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
         SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
-        try (MapTileStore store = new MapTileStore(tempDir, "decode", CAP, warnings::add, named)) {
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, "decode", CAP, warnings::add, SurfaceNames.CURRENT, named)) {
             store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
             store.flush();
         }
@@ -170,7 +172,8 @@ final class MapTileStoreRecoveryTest {
                     }
                 };
         try (MapTileStore store =
-                new MapTileStore(tempDir, "decode", CAP, warnings::add, throwing)) {
+                new MapTileStore(
+                        tempDir, "decode", CAP, warnings::add, SurfaceNames.CURRENT, throwing)) {
             store.requestTileAsync(DIM, 0, 0, 0);
             long deadline = System.nanoTime() + 5_000_000_000L;
             while (store.isLoading(DIM, 0, 0, 0) && System.nanoTime() < deadline) {

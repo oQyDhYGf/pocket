@@ -1208,6 +1208,9 @@ public final class MapClientService {
                 CompletableFuture<Void> waitClose = pendingClose;
                 SurfaceNames.Biomes names =
                         biomeNames(nextLevel.registryAccess().lookupOrThrow(Registries.BIOME));
+                // Fabric has numbered states for this server by now, and numbers them back on
+                // leaving it, maybe before the store has saved everything.
+                SurfaceNames.Blocks blocks = SurfaceNames.fixedBlocks();
                 storeOpening =
                         CompletableFuture.supplyAsync(
                                 () -> {
@@ -1217,6 +1220,7 @@ public final class MapClientService {
                                             keyToOpen,
                                             capBytes,
                                             Pocket.LOGGER::warn,
+                                            blocks,
                                             names);
                                 },
                                 worldOpener);

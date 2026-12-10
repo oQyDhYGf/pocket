@@ -727,16 +727,18 @@ public final class MapTile {
 
     /** Atomically writes a tile snapshot without biome names (tests and tools). */
     public static void writeFile(Path path, Snapshot snap) throws IOException {
-        writeFile(path, snap, SurfaceNames.NO_BIOMES);
+        writeFile(path, snap, SurfaceNames.CURRENT, SurfaceNames.NO_BIOMES);
     }
 
     /**
      * Atomically writes a tile snapshot to a GZIP-compressed {@code .umap} file. Block words and
      * the block states of layers are stored through a per-file palette of block state and biome
      * names; the column words (light and layer counts) as they are, and each layer as its palette
-     * index and depth.
+     * index and depth. Block states are named by {@code blocks}, the numbering they were sampled
+     * under.
      */
-    public static void writeFile(Path path, Snapshot snap, SurfaceNames.Biomes biomes)
+    public static void writeFile(
+            Path path, Snapshot snap, SurfaceNames.Blocks blocks, SurfaceNames.Biomes biomes)
             throws IOException {
         AtomicFiles.write(
                 path,
@@ -762,7 +764,7 @@ public final class MapTile {
                         out.writeInt(paletteWords.size());
                         for (int i = 0; i < paletteWords.size(); i++) {
                             int word = paletteWords.getInt(i);
-                            out.writeUTF(SurfaceNames.stateName(SurfaceData.blockState(word)));
+                            out.writeUTF(blocks.name(SurfaceData.blockState(word)));
                             int biome = SurfaceData.blockBiome(word);
                             String biomeName = biome < 0 ? null : biomes.name(biome);
                             out.writeUTF(biomeName == null ? "" : biomeName);
@@ -804,12 +806,17 @@ public final class MapTile {
     /** Reads a compressed {@code .umap} tile file from disk without biome names. */
     public static MapTile readFile(Path path, int expectedTileX, int expectedTileZ)
             throws IOException {
-        return readFile(path, expectedTileX, expectedTileZ, SurfaceNames.NO_BIOMES);
+        return readFile(
+                path, expectedTileX, expectedTileZ, SurfaceNames.CURRENT, SurfaceNames.NO_BIOMES);
     }
 
-    /** Reads a compressed {@code .umap} tile file from disk. */
+    /** Reads a compressed {@code .umap} tile file from disk, numbering states by {@code blocks}. */
     public static MapTile readFile(
-            Path path, int expectedTileX, int expectedTileZ, SurfaceNames.Biomes biomes)
+            Path path,
+            int expectedTileX,
+            int expectedTileZ,
+            SurfaceNames.Blocks blocks,
+            SurfaceNames.Biomes biomes)
             throws IOException {
         try (DataInputStream in = gzipIn(path)) {
             int magic = in.readInt();
@@ -843,7 +850,7 @@ public final class MapTile {
                 String biomeName = in.readUTF();
                 palette[i] =
                         SurfaceData.packBlock(
-                                SurfaceNames.stateId(stateName),
+                                blocks.id(stateName),
                                 biomeName.isEmpty() ? -1 : biomes.id(biomeName));
             }
             int present = in.readInt();

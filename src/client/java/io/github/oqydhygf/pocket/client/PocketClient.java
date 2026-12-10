@@ -431,6 +431,14 @@ public class PocketClient implements ClientModInitializer {
         settingsHub().reopen(client.gui.screen());
     }
 
+    /**
+     * Called on the client thread as it starts leaving a world, while block states are still
+     * numbered as the server numbers them: the map samples its pending block edits now.
+     */
+    public static void leavingWorld() {
+        if (map != null) map.worldClosed();
+    }
+
     private static void flushPendingWorldClose() {
         if (!pendingWorldClose.getAndSet(false)) return;
         GiveSummonScreen.worldClosed();
