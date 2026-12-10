@@ -307,10 +307,10 @@ final class MapTileStoreRecoveryTest {
                 store.putChunk(DIM, 0, 0, corrupt ? STONE : GRASS, 0, H64, 0, 2L);
                 store.flush();
                 int[] argb = MapTile.readLodFile(lod1, 1, 0, 0);
-                assertEquals(corrupt ? stone : grass, argb[0]);
-                assertEquals(grass, argb[256], "east sibling");
-                assertEquals(grass, argb[256 * 512], "south sibling");
-                assertEquals(grass, argb[256 * 512 + 256], "south-east sibling");
+                LodImagesTest.assertSameLook(corrupt ? stone : grass, argb[0], "changed child");
+                LodImagesTest.assertSameLook(grass, argb[256], "east sibling");
+                LodImagesTest.assertSameLook(grass, argb[256 * 512], "south sibling");
+                LodImagesTest.assertSameLook(grass, argb[256 * 512 + 256], "south-east sibling");
             }
         }
         assertEquals(List.of(), warnings);
@@ -334,8 +334,9 @@ final class MapTileStoreRecoveryTest {
             assertEquals(2L, awaitTile(store, -2, -1).stamp(MapTile.localIndex(-33, -1)));
             int[] lod1 = MapTile.readLodFile(store.lodPath(DIM, 1, -1, -1), 1, -1, -1);
             // Tile (-1,-1) is the south-east child; its last chunk is the bottom-right corner.
-            assertEquals(grass, lod1[511 * 512 + 511]);
-            assertEquals(grass, lod1[511 * 512 + 255]); // tile (-2,-1), the south-west child
+            LodImagesTest.assertSameLook(grass, lod1[511 * 512 + 511], "south-east child");
+            // Tile (-2,-1), the south-west child.
+            LodImagesTest.assertSameLook(grass, lod1[511 * 512 + 255], "south-west child");
             assertEquals(0, lod1[0]);
         }
         assertEquals(List.of(), warnings);
@@ -485,29 +486,25 @@ final class MapTileStoreRecoveryTest {
                             .resolve("lod-palette.txt");
         }
         // As 1.0.0 left them: version 1 images, and a marker naming the palette alone.
-        setVersion(lod1, 1);
+        LodImagesTest.writeLegacyLod(
+                lod1,
+                1,
+                0,
+                0,
+                1,
+                SurfaceData.MAP_COLORS.signature(),
+                new int[MapTile.TILE_PIXELS * MapTile.TILE_PIXELS]);
         Files.writeString(marker, Integer.toHexString(SurfaceData.MAP_COLORS.signature()));
         assertThrows(MapTile.StaleLodException.class, () -> MapTile.readLodFile(lod1, 1, 0, 0));
         try (MapTileStore store = open("legacy-lod")) {
             store.flush();
         }
-        assertEquals(unlit(MapColor.GRASS), MapTile.readLodFile(lod1, 1, 0, 0)[0]);
+        LodImagesTest.assertSameLook(
+                unlit(MapColor.GRASS), MapTile.readLodFile(lod1, 1, 0, 0)[0], "redrawn");
         assertEquals(
                 MapTileStore.lodMarker(SurfaceData.MAP_COLORS.signature()),
                 Files.readString(marker).trim());
         assertEquals(List.of(), warnings);
-    }
-
-    /** Rewrites the version in a saved LOD image's header. */
-    private static void setVersion(Path file, int version) throws IOException {
-        byte[] raw;
-        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
-            raw = in.readAllBytes();
-        }
-        ByteBuffer.wrap(raw).putInt(4, version);
-        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
-            out.write(raw);
-        }
     }
 
     @Test

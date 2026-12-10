@@ -181,7 +181,8 @@ final class MapTileStoreTest {
             assertEquals(SurfaceData.STATUS_ABSENT, ow.status(MapTile.localIndex(1, 0)));
             assertEquals(SurfaceData.STATUS_ABSENT, ow.status(MapTile.localIndex(2, 0)));
             assertEquals(222L, nether.stamp(MapTile.localIndex(0, 0)));
-            assertEquals(unlit(MapColor.GRASS), lod1.argb[0]);
+            // Read back from disk: its colors as near as the JPEG keeps them.
+            LodImagesTest.assertSameLook(unlit(MapColor.GRASS), lod1.argb[0], "lod1");
             assertEquals(0, lod1.argb[511 * 512 + 511]);
         }
     }
@@ -225,7 +226,8 @@ final class MapTileStoreTest {
             MapTileStore.LodTile lod1 = store.getLoadedLod(dim, 1, 0, 0);
             assertNotNull(lod1);
             // Chunk (3, 5) covers level-1 pixels 24-31 across and 40-47 down.
-            assertEquals(unlit(MapColor.GRASS), lod1.argb[44 * MapTile.TILE_PIXELS + 28]);
+            LodImagesTest.assertSameLook(
+                    unlit(MapColor.GRASS), lod1.argb[44 * MapTile.TILE_PIXELS + 28], "lod1");
         }
     }
 
@@ -332,10 +334,10 @@ final class MapTileStoreTest {
                     MapTile.readLodFile(store.lodPath("minecraft:overworld", 1, 0, 0), 1, 0, 0);
             int grassArgb = unlit(MapColor.GRASS);
             // Chunk (0,0) of each child lands in its own quadrant of the parent.
-            assertEquals(grassArgb, lod1[0]);
-            assertEquals(grassArgb, lod1[256]);
-            assertEquals(grassArgb, lod1[256 * 512]);
-            assertEquals(grassArgb, lod1[256 * 512 + 256]);
+            LodImagesTest.assertSameLook(grassArgb, lod1[0], "north-west child");
+            LodImagesTest.assertSameLook(grassArgb, lod1[256], "north-east child");
+            LodImagesTest.assertSameLook(grassArgb, lod1[256 * 512], "south-west child");
+            LodImagesTest.assertSameLook(grassArgb, lod1[256 * 512 + 256], "south-east child");
             assertEquals(0, lod1[100 * 512 + 100]);
         }
     }

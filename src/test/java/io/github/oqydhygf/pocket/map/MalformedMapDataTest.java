@@ -332,13 +332,16 @@ final class MalformedMapDataTest {
         Arrays.fill(argb, 0xFF336699);
         Path file = tempDir.resolve("t.-3.-4.ulod");
         MapTile.writeLodFile(file, 2, -3, -4, argb);
-        assertArrayEquals(argb, MapTile.readLodFile(file, 2, -3, -4));
+        int[] back = MapTile.readLodFile(file, 2, -3, -4);
+        for (int i = 0; i < argb.length; i += 101) {
+            LodImagesTest.assertSameLook(argb[i], back[i], "pixel " + i);
+        }
         byte[] bytes = Files.readAllBytes(file);
         Path bad = tempDir.resolve("bad.ulod");
         Files.write(bad, Arrays.copyOf(bytes, bytes.length - 4));
         assertThrows(IOException.class, () -> MapTile.readLodFile(bad, 2, -3, -4));
         byte[] flipped = bytes.clone();
-        flipped[bytes.length - 6] ^= 1; // inside the CRC32 trailer
+        flipped[bytes.length - 6] ^= 1; // inside the JPEG, under the CRC-32 trailer
         Files.write(bad, flipped);
         assertThrows(IOException.class, () -> MapTile.readLodFile(bad, 2, -3, -4));
     }

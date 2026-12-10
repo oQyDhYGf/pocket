@@ -3,12 +3,12 @@ package io.github.oqydhygf.pocket.map;
 import io.github.oqydhygf.pocket.AtomicFiles;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.io.BufferedOutputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 import java.util.zip.GZIPOutputStream;
 import org.jspecify.annotations.Nullable;
@@ -56,8 +56,13 @@ public final class MapTile {
     // floor).
     private static final int OLD_MAX_DEPTH = 64;
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
-    // Zoomed-out images are redrawn when their data is sampled or drawn differently.
-    static final int LOD_VERSION = (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
+    // How zoomed-out images are saved: 1, their alpha deflated and their colors as a JPEG.
+    private static final int LOD_LAYOUT = 1;
+    // Zoomed-out images are redrawn when their data is sampled, drawn or saved differently.
+    static final int LOD_VERSION =
+            LOD_LAYOUT << 16 | (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
+    // Magic, version, level, coordinates and palette.
+    private static final int LOD_HEADER_BYTES = 21;
     private static final AtomicLong NEXT_ID = new AtomicLong();
     private static final int BASE_OVERHEAD_BYTES = 20_480; // fixed metadata arrays
 
@@ -1049,39 +1054,45 @@ public final class MapTile {
     }
 
     /**
-     * Atomically writes a 512×512 ARGB downsampled LOD tile to a compressed {@code .ulod} file,
-     * tagged with the {@link SurfaceData.Colorizer#signature()} that produced its colors.
+     * Atomically writes a 512×512 ARGB downsampled LOD tile to a {@code .ulod} file, tagged with
+     * the {@link SurfaceData.Colorizer#signature()} that produced its colors: its header, its alpha
+     * plane deflated after its length, its colors as a JPEG ({@link LodImages}) of the blocks drawn
+     * after its length and where it starts (in blocks of 8 pixels), or none when nothing is drawn,
+     * then a CRC-32 of all of that.
      */
     public static void writeLodFile(
             Path path, int level, int tx, int tz, int[] argb, int colorSignature)
             throws IOException {
-        AtomicFiles.write(
-                path,
-                "lod-",
-                ".ulod.tmp",
-                raw -> {
-                    try (DataOutputStream out = gzipOut(raw, true)) {
-                        out.writeInt(LOD_MAGIC);
-                        out.writeInt(LOD_VERSION);
-                        out.writeByte(level);
-                        out.writeInt(tx);
-                        out.writeInt(tz);
-                        out.writeInt(colorSignature);
-                        byte[] rowBuf = new byte[TILE_PIXELS * 4];
-                        for (int y = 0; y < TILE_PIXELS; y++) {
-                            int base = y * TILE_PIXELS;
-                            for (int x = 0; x < TILE_PIXELS; x++) {
-                                int p = argb[base + x];
-                                int o = x << 2;
-                                rowBuf[o] = (byte) (p >>> 24);
-                                rowBuf[o + 1] = (byte) (p >>> 16);
-                                rowBuf[o + 2] = (byte) (p >>> 8);
-                                rowBuf[o + 3] = (byte) p;
-                            }
-                            out.write(rowBuf);
-                        }
-                    }
-                });
+        byte[] alpha = LodImages.deflateAlpha(argb);
+        int[] blocks = LodImages.drawnBlocks(argb);
+        byte[] jpeg =
+                blocks == null
+                        ? new byte[0]
+                        : LodImages.encodeJpeg(
+                                LodImages.bleed(argb),
+                                blocks[0],
+                                blocks[1],
+                                blocks[2] - blocks[0],
+                                blocks[3] - blocks[1]);
+        MapBytes.Sink out = new MapBytes.Sink(LOD_HEADER_BYTES + 14 + alpha.length + jpeg.length);
+        out.writeInt(LOD_MAGIC);
+        out.writeInt(LOD_VERSION);
+        out.writeByte(level);
+        out.writeInt(tx);
+        out.writeInt(tz);
+        out.writeInt(colorSignature);
+        out.writeInt(alpha.length);
+        out.writeBytes(alpha, 0, alpha.length);
+        out.writeInt(jpeg.length);
+        if (blocks != null) {
+            out.writeByte(blocks[0] >> 3);
+            out.writeByte(blocks[1] >> 3);
+        }
+        out.writeBytes(jpeg, 0, jpeg.length);
+        CRC32 crc = new CRC32();
+        crc.update(out.array(), 0, out.size());
+        out.writeInt((int) crc.getValue());
+        AtomicFiles.write(path, "lod-", ".ulod.tmp", raw -> raw.write(out.array(), 0, out.size()));
     }
 
     /** Thrown when a LOD tile was drawn with another palette, or by another version. */
@@ -1091,7 +1102,7 @@ public final class MapTile {
         }
     }
 
-    /** Reads a compressed 512×512 ARGB {@code .ulod} tile drawn with the default palette. */
+    /** Reads a 512×512 ARGB {@code .ulod} tile drawn with the default palette. */
     public static int[] readLodFile(Path path, int expectedLevel, int expectedTx, int expectedTz)
             throws IOException {
         return readLodFile(
@@ -1099,14 +1110,20 @@ public final class MapTile {
     }
 
     /**
-     * Reads a compressed 512×512 ARGB {@code .ulod} tile from disk.
+     * Reads a 512×512 ARGB {@code .ulod} tile from disk. Its alpha is exactly as written, and its
+     * colors as near as the JPEG keeps them.
      *
      * @throws StaleLodException if it was drawn with another palette or by another version
      */
     public static int[] readLodFile(
             Path path, int expectedLevel, int expectedTx, int expectedTz, int colorSignature)
             throws IOException {
-        MapBytes in = MapBytes.gunzip(path);
+        byte[] data = Files.readAllBytes(path);
+        // Versions before these JPEG images saved the raw image compressed with GZIP.
+        if (data.length >= 2 && (data[0] & 0xFF) == 0x1F && (data[1] & 0xFF) == 0x8B) {
+            throw new StaleLodException();
+        }
+        MapBytes in = new MapBytes(data, 0, data.length);
         int magic = in.readInt();
         int ver = in.readInt();
         int level = in.readUnsignedByte();
@@ -1119,34 +1136,36 @@ public final class MapTile {
         if (ver != LOD_VERSION || in.readInt() != colorSignature) {
             throw new StaleLodException();
         }
-        int[] argb = new int[TILE_PIXELS * TILE_PIXELS];
-        byte[] rowBuf = new byte[TILE_PIXELS * 4];
-        for (int y = 0; y < TILE_PIXELS; y++) {
-            in.readFully(rowBuf, 0, rowBuf.length);
-            int base = y * TILE_PIXELS;
-            for (int x = 0; x < TILE_PIXELS; x++) {
-                int o = x << 2;
-                argb[base + x] =
-                        ((rowBuf[o] & 0xFF) << 24)
-                                | ((rowBuf[o + 1] & 0xFF) << 16)
-                                | ((rowBuf[o + 2] & 0xFF) << 8)
-                                | (rowBuf[o + 3] & 0xFF);
-            }
+        if (data.length < LOD_HEADER_BYTES + 12) throw new IOException("Truncated LOD tile");
+        CRC32 crc = new CRC32();
+        crc.update(data, 0, data.length - 4);
+        if ((int) crc.getValue() != new MapBytes(data, data.length - 4, data.length).readInt()) {
+            throw new IOException("LOD tile checksum mismatch");
         }
+        int alphaLength = in.readInt();
+        int alphaAt = in.position();
+        in.slice(alphaLength);
+        byte[] alpha = LodImages.inflateAlpha(data, alphaAt, alphaLength);
+        int jpegLength = in.readInt();
+        int x0 = jpegLength == 0 ? 0 : in.readUnsignedByte() << 3;
+        int y0 = jpegLength == 0 ? 0 : in.readUnsignedByte() << 3;
+        int jpegAt = in.position();
+        in.slice(jpegLength);
+        in.readInt(); // the checksum, checked above
         in.requireEnd();
+        int[] argb = new int[TILE_PIXELS * TILE_PIXELS];
+        if (jpegLength == 0) {
+            for (int i = 0; i < argb.length; i++) {
+                if (alpha[i] != 0) throw new IOException("LOD tile has no colors");
+            }
+            return argb;
+        }
+        int[] rgb = new int[TILE_PIXELS * TILE_PIXELS];
+        LodImages.decodeJpeg(data, jpegAt, jpegLength, rgb, x0, y0);
+        for (int i = 0; i < argb.length; i++) {
+            int a = alpha[i] & 0xFF;
+            argb[i] = a == 0 ? 0 : a << 24 | rgb[i];
+        }
         return argb;
-    }
-
-    private static DataOutputStream gzipOut(OutputStream raw, boolean fast) throws IOException {
-        BufferedOutputStream buffered = new BufferedOutputStream(raw, 8192);
-        GZIPOutputStream gzip =
-                fast
-                        ? new GZIPOutputStream(buffered, 8192) {
-                            {
-                                def.setLevel(Deflater.BEST_SPEED);
-                            }
-                        }
-                        : new GZIPOutputStream(buffered, 8192);
-        return new DataOutputStream(new BufferedOutputStream(gzip, 8192));
     }
 }
