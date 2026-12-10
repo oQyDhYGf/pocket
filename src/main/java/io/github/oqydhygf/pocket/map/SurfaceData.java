@@ -114,7 +114,7 @@ public final class SurfaceData {
      * Bumped whenever the same surface data draws differently ({@link #relief}, the classic colors,
      * the light in the images' alpha), so saved zoomed-out images are redrawn.
      */
-    public static final int DRAWING = 5;
+    public static final int DRAWING = 6;
 
     /** Deepest a layer may lie under its column's surface, deeper than any world is tall. */
     public static final int MAX_DEPTH = (1 << (32 - STATE_BITS)) - 1;
@@ -1398,11 +1398,13 @@ public final class SurfaceData {
     /**
      * Copies the columns a chunk shares with the chunk at offset {@code (dcx, dcz)} (each -1, 0 or
      * 1) from it into that chunk's relief windows: the whole chunk for {@code (0, 0)}, else the
-     * row, column or corner bordering it. {@code surface} gets the height of the ground under
-     * plants, torches and other things that stand on it, and under glass, which casts no relief of
-     * its own, and the surface's height elsewhere; {@code floor} gets the height of the ground
-     * under the surface (its deepest layer, see {@link #groundHeight}), or the surface's where
-     * there is none. Cells nothing is copied into should hold {@link #NO_HEIGHT}.
+     * row, column or corner bordering it. {@code surface} gets the height of what plants, torches,
+     * lily pads and other things that stand on something stand on (the layer right under them), of
+     * what is seen through glass, which casts no relief of its own (the first layer under it that
+     * is not glass too: the ground, or the water under ice), and the surface's height elsewhere;
+     * {@code floor} gets the height of the ground under the surface (its deepest layer), or the
+     * surface's where there is none (see {@link #groundHeight}). Cells nothing is copied into
+     * should hold {@link #NO_HEIGHT}.
      */
     public static void copyIntoWindows(
             short[] heights,
@@ -1422,6 +1424,7 @@ public final class SurfaceData {
         int at = 0;
         for (int i = 0; i < COLUMNS; i++) {
             int count = columns == null || layers == null ? 0 : layerCount(columns[blockOff + i]);
+            int first = at;
             int deepest = at + count - 1;
             at += count;
             int lx = i & 15;
@@ -1438,11 +1441,14 @@ public final class SurfaceData {
             int groundY = count == 0 ? NO_HEIGHT : groundHeight(h, layers[deepest]);
             int ground;
             if (shadesAsGround(state)) {
-                // A plant, a torch, a fence... is shaded at the height of its ground.
-                ground = groundY != NO_HEIGHT ? groundY : h - 1;
-            } else if (isGlassy(state) && groundY != NO_HEIGHT) {
+                // A plant, a torch, a lily pad... is shaded at the height of what it stands on,
+                // not of the ground far under it (the bottom of the pond under a lily pad).
+                ground = count == 0 ? h - 1 : groundHeight(h, layers[first]);
+            } else if (isGlassy(state) && count > 0) {
                 // Glass (ice, slime...) is see-through: it casts no relief of its own.
-                ground = groundY;
+                int seen = first;
+                while (seen < deepest && isGlassy(layerState(layers[seen]))) seen++;
+                ground = groundHeight(h, layers[seen]);
             } else {
                 ground = h;
             }
@@ -1452,13 +1458,12 @@ public final class SurfaceData {
     }
 
     /**
-     * The height the ground under a column at {@code h} shades at, from its deepest layer: that
-     * layer's own height, or for one standing on the block under it without filling its own (a sea
-     * pickle, a fence: there only when the column was cut short), that block's.
+     * The height a layer under a column at {@code h} shades at: its own height, or for one standing
+     * on the block under it without filling its own (a sea pickle, a rail), that block's.
      */
-    private static int groundHeight(int h, int deepest) {
-        int y = h - layerDepth(deepest);
-        return (stateFlags(layerState(deepest)) & (SLIGHT | NO_HITBOX)) != 0 ? y - 1 : y;
+    private static int groundHeight(int h, int layer) {
+        int y = h - layerDepth(layer);
+        return (stateFlags(layerState(layer)) & (SLIGHT | NO_HITBOX)) != 0 ? y - 1 : y;
     }
 
     /**

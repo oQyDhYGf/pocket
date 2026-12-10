@@ -514,6 +514,38 @@ final class SurfaceSeeThroughTest {
     }
 
     @Test
+    void whatStandsOnWaterShadesAtTheWaterNotTheSeabed() {
+        // A lily pad on a pond five blocks deep: level with the water around it, not a pit.
+        int[] pad =
+                windows(
+                        64,
+                        id(Blocks.LILY_PAD),
+                        SurfaceData.packLayer(1, id(Blocks.WATER)),
+                        SurfaceData.packLayer(6, id(Blocks.SAND)));
+        assertEquals(63, pad[0]);
+        assertEquals(58, pad[1], "What is under the water still shades as the seabed");
+        // So does ice over a lake.
+        int[] ice =
+                windows(
+                        64,
+                        id(Blocks.ICE),
+                        SurfaceData.packLayer(1, id(Blocks.WATER)),
+                        SurfaceData.packLayer(6, id(Blocks.SAND)));
+        assertEquals(63, ice[0]);
+        // A flower on the grass, and a torch on a rail on stone.
+        assertEquals(
+                63,
+                windows(64, id(Blocks.POPPY), SurfaceData.packLayer(1, id(Blocks.GRASS_BLOCK)))[0]);
+        assertEquals(
+                62,
+                windows(
+                        64,
+                        id(Blocks.TORCH),
+                        SurfaceData.packLayer(1, id(Blocks.RAIL)),
+                        SurfaceData.packLayer(2, id(Blocks.STONE)))[0]);
+    }
+
+    @Test
     void theSeabedShadesAtItsHeight() {
         // Water at 64: sand four blocks down, under kelp from three blocks down.
         int water = id(Blocks.WATER);

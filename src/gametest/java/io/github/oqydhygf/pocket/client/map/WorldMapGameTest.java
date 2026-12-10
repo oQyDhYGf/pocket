@@ -115,6 +115,33 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         return Arrays.copyOfRange(tile.layersOf(localIdx), start, start + count);
     }
 
+    /** The colour the 2D map draws at a block column of a loaded tile, with relief shading. */
+    private static int drawnColor(MapTile tile, int x, int z) {
+        int localIdx = MapTile.localIndex(x >> 4, z >> 4);
+        int off = tile.chunkDataOffset(localIdx);
+        short[] surface = new short[SurfaceData.WINDOW_CELLS];
+        short[] floor = new short[SurfaceData.WINDOW_CELLS];
+        tile.reliefWindows(localIdx, null, surface, floor);
+        int[] argb = new int[SurfaceData.COLUMNS];
+        SurfaceData.rasterizeChunkArgb(
+                tile.colorsArray(),
+                off,
+                tile.blocksArray(),
+                tile.columnsArray(),
+                off,
+                tile.layersOf(localIdx),
+                surface,
+                floor,
+                argb,
+                0,
+                0,
+                SurfaceData.CHUNK_SIDE,
+                (x >> 4) << 4,
+                (z >> 4) << 4,
+                PocketClient.map().texturedColorizer());
+        return argb[((z & 15) << 4) | (x & 15)];
+    }
+
     /** How waypoints shared in chat look there. */
     private static void testSharedWaypointInChat(ClientGameTestContext context) {
         context.setScreen(() -> null);
@@ -2094,29 +2121,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     + Arrays.toString(pond));
                     // Kelp reaching the surface is drawn as a plant just under the water: green,
                     // tinted by the water (a plant on grass would have far less blue).
-                    int kelp = MapTile.localIndex(70 >> 4, -10 >> 4);
-                    int kelpOff = tile.chunkDataOffset(kelp);
-                    short[] surface = new short[SurfaceData.WINDOW_CELLS];
-                    short[] floorWindow = new short[SurfaceData.WINDOW_CELLS];
-                    tile.reliefWindows(kelp, null, surface, floorWindow);
-                    int[] argb = new int[SurfaceData.COLUMNS];
-                    SurfaceData.rasterizeChunkArgb(
-                            tile.colorsArray(),
-                            kelpOff,
-                            tile.blocksArray(),
-                            tile.columnsArray(),
-                            kelpOff,
-                            tile.layersOf(kelp),
-                            surface,
-                            floorWindow,
-                            argb,
-                            0,
-                            0,
-                            SurfaceData.CHUNK_SIDE,
-                            (70 >> 4) << 4,
-                            (-10 >> 4) << 4,
-                            PocketClient.map().texturedColorizer());
-                    int color = argb[((-10 & 15) << 4) | (70 & 15)];
+                    int color = drawnColor(tile, 70, -10);
                     int r = (color >>> 16) & 0xFF;
                     int g = (color >>> 8) & 0xFF;
                     int b = color & 0xFF;
@@ -2124,6 +2129,26 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             g > r && b > r && g + 10 > b,
                             "Kelp at the surface must look like kelp under water, not "
                                     + Integer.toHexString(color));
+                    // A lily pad is shaded at the water it floats on, not at the pond's floor:
+                    // shaded at the floor, it reads as a pit and draws almost black.
+                    short[] padSurface = new short[SurfaceData.WINDOW_CELLS];
+                    tile.reliefWindows(
+                            MapTile.localIndex(61 >> 4, -6 >> 4),
+                            null,
+                            padSurface,
+                            new short[SurfaceData.WINDOW_CELLS]);
+                    int padCell = ((-6 & 15) + 1) * SurfaceData.WINDOW + (61 & 15) + 1;
+                    check(
+                            padSurface[padCell] == padSurface[padCell - 1]
+                                    && padSurface[padCell] == padSurface[padCell + 1],
+                            "A lily pad must be shaded at the water around it, not at "
+                                    + padSurface[padCell]
+                                    + " next to "
+                                    + padSurface[padCell - 1]);
+                    int pad = drawnColor(tile, 61, -6);
+                    check(
+                            ((pad >>> 8) & 0xFF) > 45,
+                            "A lily pad must be drawn green, not " + Integer.toHexString(pad));
                     ((MapScreen) client.gui.screen()).setViewImmediate(72, -22, 2.5);
                 });
         context.waitTicks(6);
