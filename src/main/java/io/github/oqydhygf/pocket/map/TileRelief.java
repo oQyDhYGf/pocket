@@ -21,7 +21,6 @@ public final class TileRelief {
 
     private final short[] surface = new short[SIDE * SIDE];
     private final short[] floor = new short[SIDE * SIDE];
-    private final int[] layerStart = new int[SurfaceData.COLUMNS + 1];
 
     /**
      * The ring of relief heights around a tile, from its neighbors: the row north of it, the row
@@ -54,6 +53,9 @@ public final class TileRelief {
                         put(edge, x, z, border, base + 1 + i, starts, i % CHUNK == 0);
                     }
                 }
+                // Only north and south carry the four corner cells; fillBorder skips them on
+                // east/west.
+                if (side >= 2) continue;
                 for (int end = 0; end < 2; end++) {
                     int cdx = dx == 0 ? (end == 0 ? -1 : 1) : dx;
                     int cdz = dz == 0 ? (end == 0 ? -1 : 1) : dz;

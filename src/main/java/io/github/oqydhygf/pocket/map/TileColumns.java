@@ -491,7 +491,7 @@ final class TileColumns {
         byte[] colors = new byte[columnCount];
         // Where each chunk's row of columns' layers start among those read: a chunk's rows are read
         // in turn, each row's columns in order, so its layers are read in column order, row by row.
-        int[] rowLayers = new int[present * SurfaceData.CHUNK_SIDE + 1];
+        int[] rowLayers = new int[present * SurfaceData.CHUNK_SIDE];
         int[][] scratch = LAYER_SCRATCH.get();
         int[] layerWords = scratch[0];
         int layerAt = 0;
