@@ -42,7 +42,6 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -67,7 +66,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -176,8 +174,8 @@ public final class MapServerService {
             new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Identifier, StorageContext> storageContexts =
             new ConcurrentHashMap<>();
-    // Fast-path cache for palette entries with no Properties tag (e.g. minecraft:stone, air).
-    private static final ConcurrentHashMap<String, BlockState> defaultBlockStates =
+    // Cache of section palette CompoundTags to resolved BlockStates (bounded to 4096 entries).
+    private static final ConcurrentHashMap<CompoundTag, BlockState> paletteBlockStates =
             new ConcurrentHashMap<>();
 
     // Worker pool (bounded by queuedTasks backpressure) and outgoing response queue. Each server
@@ -569,7 +567,7 @@ public final class MapServerService {
         readyPackets.clear();
         dataFixContexts.clear();
         storageContexts.clear();
-        defaultBlockStates.clear();
+        paletteBlockStates.clear();
         clearCaches();
         queuedTasks = new AtomicInteger();
     }
@@ -2380,29 +2378,16 @@ public final class MapServerService {
     }
 
     /**
-     * Resolves a section palette entry to its {@link BlockState}, fast-pathing entries without a
-     * {@code Properties} compound through a bounded name cache.
+     * Resolves a section palette entry to its {@link BlockState}, caching resolved entries (both
+     * with and without {@code Properties}) in a bounded map.
      */
     private static BlockState readPaletteState(CompoundTag entry) {
-        if (!entry.contains("Properties")) {
-            String name = entry.getStringOr("Name", "");
-            if (!name.isEmpty()) {
-                BlockState cached = defaultBlockStates.get(name);
-                if (cached != null) return cached;
-                Identifier id = Identifier.tryParse(name);
-                if (id != null) {
-                    Optional<Holder.Reference<Block>> holder = BuiltInRegistries.BLOCK.get(id);
-                    if (holder.isPresent()) {
-                        BlockState state = holder.get().value().defaultBlockState();
-                        if (defaultBlockStates.size() < 4096) {
-                            defaultBlockStates.putIfAbsent(name, state);
-                        }
-                        return state;
-                    }
-                }
-            }
-            return Blocks.AIR.defaultBlockState();
+        BlockState cached = paletteBlockStates.get(entry);
+        if (cached != null) return cached;
+        BlockState state = NbtUtils.readBlockState(BuiltInRegistries.BLOCK, entry);
+        if (paletteBlockStates.size() < 4096) {
+            paletteBlockStates.putIfAbsent(entry.copy(), state);
         }
-        return NbtUtils.readBlockState(BuiltInRegistries.BLOCK, entry);
+        return state;
     }
 }
