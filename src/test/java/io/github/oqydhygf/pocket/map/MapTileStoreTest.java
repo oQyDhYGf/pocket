@@ -195,6 +195,42 @@ final class MapTileStoreTest {
     }
 
     @Test
+    void aTileChangedRightAfterItIsReadAgainGetsANewRevision() throws Exception {
+        String dim = "minecraft:overworld";
+        byte[] grass = solidColors(MapColor.GRASS);
+        byte[] stone = solidColors(MapColor.STONE);
+        short[] h64 = flatHeights((short) 64);
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir,
+                        "singleplayer:/tmp/revisions-reread",
+                        4L * 1024 * 1024,
+                        msg -> fail(msg))) {
+            MapTileStore.TileKey key = new MapTileStore.TileKey(dim, 0, 0, 0);
+            store.putChunk(dim, 5, 5, grass, 0, h64, 0, 1L);
+            awaitTile(store, dim, 0, 0);
+            long drawn = store.revision(key);
+            long drawnEdge = store.edgeRevision(dim, 0, 0);
+
+            store.saveDirtyAsync(Integer.MAX_VALUE);
+            for (int i = 1; i <= 200 && store.peekLoadedTile(dim, 0, 0) != null; i++) {
+                store.advanceEpoch();
+                store.advanceEpoch();
+                store.putChunk(dim, i * 32, 64, grass, 0, h64, 0, 1L);
+                awaitTile(store, dim, i, 2);
+            }
+            assertNull(store.peekLoadedTile(dim, 0, 0), "evicted");
+            store.flush();
+
+            // Read again with nothing waiting on it, then changed before anyone asks its revision.
+            assertNotNull(awaitTile(store, dim, 0, 0));
+            store.putChunk(dim, 31, 7, stone, 0, h64, 0, 2L);
+            assertNotEquals(drawn, store.revision(key), "the change is not taken as the reload");
+            assertNotEquals(drawnEdge, store.edgeRevision(dim, 0, 0));
+        }
+    }
+
+    @Test
     void viewReadsGoNearestFirstAndAreDroppedOnceOutOfView() throws Exception {
         String dim = "minecraft:overworld";
         byte[] grass = solidColors(MapColor.GRASS);

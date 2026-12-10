@@ -1152,8 +1152,11 @@ public final class MapTileStore implements AutoCloseable {
                     dirtyTiles.add(result.key);
                 }
                 putInLru(result.key, result.tile, result.tile.estimatedBytes());
-                // Chunks that arrived while it was on disk change it; reading it alone does not.
+                // Chunks that arrived while it was on disk change it; reading it alone does not,
+                // but what changes it from here on does, whenever its revision is next asked.
+                Revision revision = revisions.get(result.key);
                 if (stashed != null) changed(result.key, result.tile);
+                else if (revision != null) watch(revision, result.tile);
             } else if (result.lod != null) {
                 if (result.lodEpoch != lodEpoch) continue; // drawn with an older palette
                 knownMissing.remove(result.key);
