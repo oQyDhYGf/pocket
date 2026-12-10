@@ -1,7 +1,6 @@
 package io.github.oqydhygf.pocket.map;
 
 import io.github.oqydhygf.pocket.AtomicFiles;
-import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.io.BufferedOutputStream;
 import java.io.DataOutputStream;
@@ -37,15 +36,21 @@ public final class MapTile {
      * unreadable: tiles sampled with another one are read with no server stamp, so a server checks
      * their chunks by hash and sends those that sample differently now.
      *
-     * <p>Older layouts, still read: 1 (Pocket 1.0.0, format 1), with no light beside the floor
-     * depths, read as unlit; 5 (format 5), layout 6 without the format field; and 6 (Pocket 1.1.0,
-     * format 5), with one floor under each column instead of its layers, read as its one layer.
+     * <p>Tiles are written column-wise ({@link TileColumns}, layout 8). Older layouts, still read:
+     * 1 (Pocket 1.0.0, format 1), with no light beside the floor depths, read as unlit; 5 (format
+     * 5), layout 6 without the format field; 6 (Pocket 1.1.0, format 5), with one floor under each
+     * column instead of its layers, read as its one layer; and 7 (Pocket 1.2.0), chunk by chunk
+     * with every field side by side.
      */
-    private static final int FILE_LAYOUT = 7;
+    private static final int FILE_LAYOUT = TileColumns.LAYOUT;
 
     private static final int LAYOUT_1 = 1;
     private static final int LAYOUT_5 = 5;
     private static final int LAYOUT_6 = 6;
+    private static final int LAYOUT_7 = 7;
+
+    // The best compression saves 3% more, but takes seven times as long.
+    private static final int TILE_COMPRESSION = Deflater.DEFAULT_COMPRESSION;
 
     // Layouts 1 to 6 kept one floor under each column, at most this many blocks down (0 without a
     // floor).
@@ -663,13 +668,29 @@ public final class MapTile {
 
     /** Reconstructs a {@link MapTile} in memory from a detached {@link Snapshot}. */
     public static MapTile fromSnapshot(Snapshot snap) {
+        // Snapshot layers are never changed in place, so the tile may share them.
+        return adopt(
+                new Snapshot(
+                        snap.tileX,
+                        snap.tileZ,
+                        snap.presentIndices,
+                        snap.presentStamps,
+                        snap.colors.clone(),
+                        snap.heights.clone(),
+                        snap.blocks.clone(),
+                        snap.columns.clone(),
+                        snap.layers));
+    }
+
+    /** A tile holding a snapshot's arrays as they are, for a snapshot no one else holds. */
+    private static MapTile adopt(Snapshot snap) {
         MapTile tile = new MapTile(snap.tileX, snap.tileZ);
         int present = snap.presentIndices.length;
         if (present > 0) {
-            tile.colors = snap.colors.clone();
-            tile.heights = snap.heights.clone();
-            tile.blocks = snap.blocks.clone();
-            tile.columns = snap.columns.clone();
+            tile.colors = snap.colors;
+            tile.heights = snap.heights;
+            tile.blocks = snap.blocks;
+            tile.columns = snap.columns;
             tile.layers = new int[present][];
             tile.slotCount = present;
             for (int i = 0; i < present; i++) {
@@ -677,7 +698,6 @@ public final class MapTile {
                 tile.slots[localIdx] = (short) i;
                 tile.status[localIdx] = SurfaceData.STATUS_PRESENT;
                 tile.stamps[localIdx] = snap.presentStamps[i];
-                // Snapshot layers are never changed in place, so the tile may share them.
                 tile.setLayers(i, snap.layers[i]);
                 tile.presentCount++;
             }
@@ -745,76 +765,45 @@ public final class MapTile {
     }
 
     /**
-     * Atomically writes a tile snapshot to a GZIP-compressed {@code .umap} file. Block words and
-     * the block states of layers are stored through a per-file palette of block state and biome
-     * names; the column words (light and layer counts) as they are, and each layer as its palette
-     * index and depth. Block states are named by {@code blocks}, the numbering they were sampled
-     * under.
+     * Atomically writes a tile snapshot to a GZIP-compressed {@code .umap} file, column-wise
+     * ({@link TileColumns}). Block states and biomes are stored by name, the states named by {@code
+     * blocks}, the numbering they were sampled under.
      */
     public static void writeFile(
             Path path, Snapshot snap, SurfaceNames.Blocks blocks, SurfaceNames.Biomes biomes)
             throws IOException {
+        TileColumns.Streams streams =
+                new TileColumns.Streams(snap.presentIndices().length * SurfaceData.COLUMNS);
+        TileColumns.write(streams, snap, blocks, biomes);
+        MapBytes.Sink header = new MapBytes.Sink(20);
+        header.writeInt(FILE_MAGIC);
+        header.writeInt(FILE_LAYOUT);
+        header.writeInt(SurfaceData.FORMAT);
+        header.writeInt(snap.tileX());
+        header.writeInt(snap.tileZ());
         AtomicFiles.write(
                 path,
                 "tile-",
                 ".umap.tmp",
                 raw -> {
-                    try (DataOutputStream out = gzipOut(raw, false)) {
-                        out.writeInt(FILE_MAGIC);
-                        out.writeInt(FILE_LAYOUT);
-                        out.writeInt(SurfaceData.FORMAT);
-                        out.writeInt(snap.tileX);
-                        out.writeInt(snap.tileZ);
-                        // Palette: file index (1-based) per distinct block word; 0 stays "unknown".
-                        Int2IntOpenHashMap fileIndex = new Int2IntOpenHashMap();
-                        IntArrayList paletteWords = new IntArrayList();
-                        for (int word : snap.blocks) addToPalette(word, fileIndex, paletteWords);
-                        for (int[] chunkLayers : snap.layers) {
-                            for (int layer : chunkLayers) {
-                                int word = SurfaceData.packBlock(SurfaceData.layerState(layer), -1);
-                                addToPalette(word, fileIndex, paletteWords);
-                            }
-                        }
-                        out.writeInt(paletteWords.size());
-                        for (int i = 0; i < paletteWords.size(); i++) {
-                            int word = paletteWords.getInt(i);
-                            out.writeUTF(blocks.name(SurfaceData.blockState(word)));
-                            int biome = SurfaceData.blockBiome(word);
-                            String biomeName = biome < 0 ? null : biomes.name(biome);
-                            out.writeUTF(biomeName == null ? "" : biomeName);
-                        }
-                        int[] fileWords = new int[SurfaceData.COLUMNS];
-                        out.writeInt(snap.presentIndices.length);
-                        for (int i = 0; i < snap.presentIndices.length; i++) {
-                            out.writeShort(snap.presentIndices[i]);
-                            out.writeLong(snap.presentStamps[i]);
-                            int off = i * SurfaceData.COLUMNS;
-                            SurfaceData.writeCompactChunk(out, snap.colors, off, snap.heights, off);
-                            for (int c = 0; c < SurfaceData.COLUMNS; c++) {
-                                int word = snap.blocks[off + c];
-                                fileWords[c] = word == 0 ? 0 : fileIndex.get(word);
-                            }
-                            SurfaceData.writeBlockLayer(out, fileWords, 0);
-                            SurfaceData.writeBlockLayer(out, snap.columns, off);
-                            int[] chunkLayers = snap.layers[i];
-                            int count = SurfaceData.layerTotal(snap.columns, off);
-                            SurfaceData.writeVarInt(out, count);
-                            for (int k = 0; k < count; k++) {
-                                int layer = chunkLayers[k];
-                                int word = SurfaceData.packBlock(SurfaceData.layerState(layer), -1);
-                                SurfaceData.writeVarInt(out, word == 0 ? 0 : fileIndex.get(word));
-                                SurfaceData.writeVarInt(out, SurfaceData.layerDepth(layer));
-                            }
-                        }
+                    BufferedOutputStream buffered = new BufferedOutputStream(raw, 1 << 16);
+                    // Flushing ends a compressed block: each stream gets codes of its own.
+                    GZIPOutputStream gzip =
+                            new GZIPOutputStream(buffered, 1 << 16, true) {
+                                {
+                                    def.setLevel(TILE_COMPRESSION);
+                                }
+                            };
+                    gzip.write(header.array(), 0, header.size());
+                    gzip.write(streams.head.array(), 0, streams.head.size());
+                    gzip.flush();
+                    for (MapBytes.Sink stream : streams.body()) {
+                        gzip.write(stream.array(), 0, stream.size());
+                        gzip.flush();
                     }
+                    gzip.finish();
+                    buffered.flush();
                 });
-    }
-
-    private static void addToPalette(int word, Int2IntOpenHashMap fileIndex, IntArrayList words) {
-        if (word != 0 && !fileIndex.containsKey(word)) {
-            words.add(word);
-            fileIndex.put(word, words.size());
-        }
     }
 
     /** Reads a compressed {@code .umap} tile file from disk without biome names. */
@@ -839,16 +828,22 @@ public final class MapTile {
                 || (layout != FILE_LAYOUT
                         && layout != LAYOUT_1
                         && layout != LAYOUT_5
-                        && layout != LAYOUT_6)) {
+                        && layout != LAYOUT_6
+                        && layout != LAYOUT_7)) {
             throw new IOException("Unsupported map tile header");
         }
         // Layouts 1 and 5 named their format by their version.
-        int format = layout == FILE_LAYOUT || layout == LAYOUT_6 ? in.readInt() : layout;
+        int format = layout == LAYOUT_1 || layout == LAYOUT_5 ? layout : in.readInt();
         boolean resample = format != SurfaceData.FORMAT;
         int tx = in.readInt();
         int tz = in.readInt();
         if (tx != expectedTileX || tz != expectedTileZ) {
             throw new IOException("Mismatched tile coordinates in file");
+        }
+        if (layout == FILE_LAYOUT) {
+            Snapshot snap = TileColumns.read(in, tx, tz, blocks, biomes, resample);
+            in.requireEnd();
+            return adopt(snap);
         }
         int paletteSize = in.readInt();
         if (paletteSize < 0
@@ -893,7 +888,7 @@ public final class MapTile {
                 tile.blocks[c] = paletteWord(palette, tile.blocks[c]);
             }
             int[] chunkLayers =
-                    layout == FILE_LAYOUT
+                    layout == LAYOUT_7
                             ? readLayers(in, palette, tile.columns, off)
                             : readFloors(in, palette, tile.columns, off);
             tile.setLayers(i, chunkLayers);

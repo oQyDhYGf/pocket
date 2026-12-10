@@ -4,11 +4,14 @@ import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.material.MapColor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -49,6 +52,14 @@ public final class SurfaceNames {
 
         /** Block state ID for a name, or 0 when the block no longer exists. */
         int id(String name);
+
+        /**
+         * The {@link MapColor} ID (0 to 63) a block state is sampled with, 0 when it has none or is
+         * unknown. Saved tiles keep it beside each state's name, to tell their colors from.
+         */
+        default int mapColor(int stateId) {
+            return mapColorOf(parseState(name(stateId)));
+        }
     }
 
     /** The numbering in use right now, which Fabric changes on joining and leaving servers. */
@@ -62,6 +73,11 @@ public final class SurfaceNames {
                 @Override
                 public int id(String name) {
                     return stateId(name);
+                }
+
+                @Override
+                public int mapColor(int stateId) {
+                    return stateId <= 0 ? 0 : mapColorOf(Block.BLOCK_STATE_REGISTRY.byId(stateId));
                 }
             };
 
@@ -106,6 +122,11 @@ public final class SurfaceNames {
                 // Bounded by the names saved tiles hold: every state, plus a few of removed mods.
                 if (parsed.size() < MAX_PARSED_NAMES) parsed.put(name, id);
                 return id;
+            }
+
+            @Override
+            public int mapColor(int stateId) {
+                return stateId <= 0 || stateId >= byId.length ? 0 : mapColorOf(byId[stateId]);
             }
         };
     }
@@ -152,6 +173,17 @@ public final class SurfaceNames {
             }
         }
         return state;
+    }
+
+    /** The map color ID a state is sampled with (see {@link SurfaceData}), 0 for none. */
+    private static int mapColorOf(@Nullable BlockState state) {
+        if (state == null) return 0;
+        try {
+            return state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).id;
+        } catch (RuntimeException exception) {
+            // A block whose color needs a level: told apart per column instead.
+            return 0;
+        }
     }
 
     private static <T extends Comparable<T>> BlockState withValue(

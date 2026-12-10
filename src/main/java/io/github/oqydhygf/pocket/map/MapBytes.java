@@ -75,6 +75,14 @@ final class MapBytes {
         return pos >= end;
     }
 
+    /** A cursor over the next {@code length} bytes, which this one then skips. */
+    MapBytes slice(int length) throws EOFException {
+        need(length);
+        MapBytes slice = new MapBytes(buf, pos, pos + length);
+        pos += length;
+        return slice;
+    }
+
     /** Fails unless every byte was read: trailing data means a damaged or foreign file. */
     void requireEnd() throws IOException {
         if (pos != end) throw new IOException("Unexpected trailing map data");
@@ -142,6 +150,19 @@ final class MapBytes {
         }
     }
 
+    /** A 64-bit LEB128 varint, as {@link Sink#writeVarLong} writes them. */
+    long readVarLong() throws IOException {
+        long result = 0;
+        for (int shift = 0; ; shift += 7) {
+            if (pos >= end) throw new EOFException("Truncated map data");
+            int b = buf[pos++];
+            // The tenth byte only has room for the top bit of 64.
+            if (shift == 63 && (b & 0xFE) != 0) throw new IOException("VarLong overflow");
+            result |= (long) (b & 0x7F) << shift;
+            if (b >= 0) return result;
+        }
+    }
+
     /** The rest of a varint whose first byte, {@code first}, was read already. */
     int readVarIntAfter(int first) throws IOException {
         pos--;
@@ -161,5 +182,68 @@ final class MapBytes {
         return new java.io.DataInputStream(
                         new java.io.ByteArrayInputStream(buf, start - 2, len + 2))
                 .readUTF();
+    }
+
+    /** A growable byte array written to the way {@link MapBytes} reads it back. */
+    static final class Sink {
+        private byte[] buf;
+        private int len;
+
+        Sink(int capacity) {
+            buf = new byte[Math.max(16, capacity)];
+        }
+
+        int size() {
+            return len;
+        }
+
+        byte[] array() {
+            return buf;
+        }
+
+        private void ensure(int more) {
+            if (buf.length - len < more) {
+                buf = Arrays.copyOf(buf, Math.max(buf.length * 2, len + more));
+            }
+        }
+
+        void writeByte(int b) {
+            ensure(1);
+            buf[len++] = (byte) b;
+        }
+
+        void writeInt(int v) {
+            ensure(4);
+            buf[len++] = (byte) (v >>> 24);
+            buf[len++] = (byte) (v >>> 16);
+            buf[len++] = (byte) (v >>> 8);
+            buf[len++] = (byte) v;
+        }
+
+        void writeBytes(byte[] src, int off, int n) {
+            ensure(n);
+            System.arraycopy(src, off, buf, len, n);
+            len += n;
+        }
+
+        /** A LEB128 varint, as {@link MapBytes#readVarInt} reads it. */
+        void writeVarInt(int v) {
+            ensure(5);
+            while ((v & ~0x7F) != 0) {
+                buf[len++] = (byte) ((v & 0x7F) | 0x80);
+                v >>>= 7;
+            }
+            buf[len++] = (byte) v;
+        }
+
+        /** A 64-bit LEB128 varint, as {@link MapBytes#readVarLong} reads it. */
+        void writeVarLong(long v) {
+            ensure(10);
+            while ((v & ~0x7FL) != 0) {
+                buf[len++] = (byte) ((v & 0x7F) | 0x80);
+                v >>>= 7;
+            }
+            buf[len++] = (byte) v;
+        }
     }
 }
