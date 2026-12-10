@@ -68,6 +68,32 @@ final class MapActions {
         return x + " " + (y == null ? "~" : y.toString()) + " " + z;
     }
 
+    /**
+     * Reads coordinates typed to go to: {@code X Z} or {@code X Y Z}, apart by spaces or commas,
+     * each maybe labeled ({@code X: 10}), as the map's own copied coordinates read too (a height of
+     * {@code ~} is unknown). Whole numbers name a block, so they point at its middle.
+     *
+     * @return x, y ({@code NaN} when not given) and z, or {@code null} when it is not coordinates
+     */
+    static double @Nullable [] parseCoordinates(String text) {
+        String[] parts = text.replaceAll("(?i)[xyz]\\s*[:=]", " ").trim().split("[\\s,;]+");
+        if (parts.length != 2 && parts.length != 3) return null;
+        double[] values = new double[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            boolean height = parts.length == 3 && i == 1;
+            if (height && parts[i].equals("~")) {
+                values[i] = Double.NaN;
+                continue;
+            }
+            if (!parts[i].matches("[+-]?(\\d+(\\.\\d*)?|\\.\\d+)")) return null;
+            double value = Double.parseDouble(parts[i]);
+            boolean whole = !parts[i].contains(".");
+            // A block's height is its floor; across, a block is seen from its middle.
+            values[i] = whole && !height ? value + 0.5 : value;
+        }
+        return parts.length == 3 ? values : new double[] {values[0], Double.NaN, values[1]};
+    }
+
     /** Copies text to the clipboard. */
     static void copy(Minecraft client, String text) {
         client.keyboardHandler.setClipboard(text);

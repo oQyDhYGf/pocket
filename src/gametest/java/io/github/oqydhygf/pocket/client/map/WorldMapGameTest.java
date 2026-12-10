@@ -90,6 +90,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testLightByDayAndNight(context, game);
                 test3DFaithfulScene(context, game);
                 testMaxZoom(context);
+                testGoToCoordinates(context);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
                 testSharedWaypointInChat(context);
@@ -218,6 +219,38 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         check(
                                 MapScreenAccess.view((MapScreen) client.gui.screen())[2] <= 4.0,
                                 "A lowered limit must take the map back out"));
+    }
+
+    /** The go-to tool centers the map on typed coordinates, then closes its field. */
+    private static void testGoToCoordinates(ClientGameTestContext context) {
+        openFlatMap(context, 88, -8, 1.0);
+        GameTestSupport.clickBelowTabs(context, "Go to coordinates");
+        context.waitTicks(2);
+        context.getInput().typeChars("200 -300");
+        context.waitTick();
+        context.takeScreenshot("map-go-to");
+        context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
+        context.waitTicks(2);
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    double[] view = MapScreenAccess.view(screen);
+                    check(
+                            Math.abs(view[0] - 200.5) < 1e-6 && Math.abs(view[1] + 299.5) < 1e-6,
+                            "The map must head for the typed coordinates, not "
+                                    + view[0]
+                                    + ", "
+                                    + view[1]);
+                    check(
+                            screen.children().stream()
+                                    .noneMatch(
+                                            child ->
+                                                    child instanceof EditBox box
+                                                            && box.getMessage()
+                                                                    .getString()
+                                                                    .equals("Go to coordinates")),
+                            "The go-to field must close once it went there");
+                });
     }
 
     /** How waypoints shared in chat look there. */

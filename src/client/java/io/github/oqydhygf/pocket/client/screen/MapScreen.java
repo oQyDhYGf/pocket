@@ -194,6 +194,13 @@ public final class MapScreen extends Screen {
     private boolean syncShown;
     private Button heatScanPicker;
     private boolean legendHasPicker;
+    // The field to type coordinates to go to, beside the tools while it is open (below them when
+    // the bar has no room), and what was last typed in it.
+    private boolean goToOpen;
+    private String goToDraft = "";
+    private PocketEditBox goToField;
+    private boolean goToBelow;
+    private boolean focusGoTo;
     private long entered3DNanos;
 
     /** Opacity the 2D map draws with: below 1 only while switching to or from 3D. */
@@ -514,6 +521,18 @@ public final class MapScreen extends Screen {
                         UiText.component("Center on player"),
                         UiText.component("Center the map on your current position and dimension."),
                         button -> centerOnPlayer()));
+        toolX -= MapToolButton.WIDTH;
+        MapToolButton goToTool =
+                addRenderableWidget(
+                        MapToolButton.toggle(
+                                toolX,
+                                barY,
+                                MapToolButton.GO_TO,
+                                UiText.component("Go to coordinates"),
+                                UiText.component(
+                                        "Type coordinates to center the map on, as X Z or X Y Z."),
+                                button -> toggleGoTo()));
+        goToTool.setSelected(() -> goToOpen);
         syncShown = syncAvailable();
         if (syncShown) {
             toolX -= MapToolButton.WIDTH;
@@ -558,6 +577,7 @@ public final class MapScreen extends Screen {
         } else {
             heatScanPicker = null;
         }
+        addGoToField(barY, x + modeWidth + 8);
 
         modeTooltipState = -1;
         updateModeButton();
@@ -1134,8 +1154,9 @@ public final class MapScreen extends Screen {
         }
         if (super.mouseClicked(event, doubleClick)) return true;
         if (event.y() < mapTop()) return false;
-        // Clicking the canvas clears widget focus so keys move the map.
+        // Clicking the canvas clears widget focus so keys move the map, and closes the go-to field.
         setFocused(null);
+        closeGoTo();
         glideX = 0;
         glideZ = 0;
         int button = event.button();
@@ -1401,6 +1422,22 @@ public final class MapScreen extends Screen {
             contextMenu = null;
             return true;
         }
+        if (contextMenu == null && typingGoTo()) {
+            // Typing coordinates: no key moves the map or closes it.
+            switch (event.key()) {
+                case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                    goToTyped();
+                    return true;
+                }
+                case GLFW.GLFW_KEY_ESCAPE -> {
+                    closeGoTo();
+                    return true;
+                }
+                default -> {
+                    return super.keyPressed(event);
+                }
+            }
+        }
         if (PocketClient.openMapKey() != null && PocketClient.openMapKey().matches(event)) {
             onClose();
             return true;
@@ -1487,6 +1524,7 @@ public final class MapScreen extends Screen {
     /** Smooth movement from held keys, scaled by frame time. */
     private void applyHeldKeys(double dt) {
         if (minecraft == null || contextMenu != null || minecraft.gui.screen() != this) return;
+        if (typingGoTo()) return;
         boolean arrows = !arrowsNavigate();
         var options = minecraft.options;
         double forward = 0, right = 0, rise = 0, zoom = 0;
@@ -1718,6 +1756,14 @@ public final class MapScreen extends Screen {
         updateAnimation();
         updateModeButton();
 
+        if (focusGoTo) {
+            focusGoTo = false;
+            if (goToField != null) {
+                setFocused(goToField);
+                goToField.moveCursorToEnd(false);
+                goToField.setHighlightPos(0);
+            }
+        }
         int top = mapTop();
         graphics.fill(0, 0, width, height, CANVAS_BG);
         // Once per frame: the waypoints shown and the one under the cursor.
@@ -2247,7 +2293,94 @@ public final class MapScreen extends Screen {
 
     /** Tools showing in the top-right group (sync joins only where the server offers it). */
     private int visibleTools() {
-        return 3 + (syncShown ? 1 : 0);
+        return 4 + (syncShown ? 1 : 0);
+    }
+
+    /**
+     * Lays out the go-to field when it is open: in the bar, left of the tools, or below them when
+     * the bar leaves it too little room.
+     */
+    private void addGoToField(int barY, int barLeft) {
+        // Laid out again (a resize, another tool): what was typed stays.
+        if (goToField != null) goToDraft = goToField.getValue();
+        goToField = null;
+        goToBelow = false;
+        if (!goToOpen) return;
+        int toolsX = width - 8 - visibleTools() * MapToolButton.WIDTH;
+        int fieldWidth = Math.min(120, toolsX - 4 - barLeft);
+        int fieldX = toolsX - 4 - fieldWidth;
+        int fieldY = barY;
+        if (fieldWidth < 72) {
+            goToBelow = true;
+            fieldWidth = Math.min(120, width - 16);
+            fieldX = width - 8 - fieldWidth;
+            fieldY = rightColumnY(mapTop());
+        }
+        goToField =
+                addRenderableWidget(
+                        new PocketEditBox(
+                                font,
+                                fieldX,
+                                fieldY,
+                                fieldWidth,
+                                PocketStyle.CONTROL_HEIGHT,
+                                UiText.component("Go to coordinates")));
+        goToField.setMaxLength(64);
+        goToField.setHint(UiText.component("X Z"));
+        goToField.setValue(goToDraft);
+        goToField.setResponder(this::goToChanged);
+        goToChanged(goToDraft);
+    }
+
+    /** Opens the go-to field with the map's center to edit, or closes it. */
+    private void toggleGoTo() {
+        if (goToOpen) {
+            closeGoTo();
+            return;
+        }
+        goToOpen = true;
+        goToDraft = (int) Math.floor(targetCenterX) + " " + (int) Math.floor(targetCenterZ);
+        rebuildWidgets();
+        // Focused next frame: the click on the tool hands it focus once its press returns.
+        focusGoTo = true;
+    }
+
+    private void closeGoTo() {
+        if (!goToOpen) return;
+        if (goToField != null) goToDraft = goToField.getValue();
+        goToOpen = false;
+        rebuildWidgets();
+    }
+
+    /** Typed coordinates turn red while they cannot be read. */
+    private void goToChanged(String text) {
+        boolean valid = text.isBlank() || MapActions.parseCoordinates(text) != null;
+        goToField.setTextColor(valid ? PocketStyle.TEXT : PocketStyle.RED);
+        goToField.setTooltip(
+                valid
+                        ? Tooltip.create(UiText.component("Press Enter to go there."))
+                        : Tooltip.create(UiText.component("Type coordinates as X Z or X Y Z.")));
+    }
+
+    /** Centers the map on the typed coordinates (and closes the field), if they can be read. */
+    private void goToTyped() {
+        double[] at = MapActions.parseCoordinates(goToField.getValue());
+        if (at == null) return;
+        targetCenterX = clampCoord(at[0]);
+        targetCenterZ = clampCoord(at[2]);
+        if (!Double.isNaN(at[1])) {
+            targetFocusY = at[1];
+            followTerrain = false;
+        }
+        hasZoomAnchor = false;
+        glideX = 0;
+        glideZ = 0;
+        lastViewMoveNanos = System.nanoTime();
+        closeGoTo();
+    }
+
+    private boolean typingGoTo() {
+        return goToField != null && goToField.isFocused();
     }
 
     private static boolean syncAvailable() {
@@ -2282,6 +2415,7 @@ public final class MapScreen extends Screen {
         int bottom = height - 8;
         boolean in3D = mode3D || tilt3D > 0.02;
         int statusY = rightColumnY(top);
+        if (goToBelow) statusY += PocketStyle.CONTROL_HEIGHT + 4;
         if (in3D) {
             render3DCompass(graphics, statusY);
             statusY += COMPASS_SIZE + 4;

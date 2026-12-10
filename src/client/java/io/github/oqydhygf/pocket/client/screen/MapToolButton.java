@@ -25,6 +25,7 @@ final class MapToolButton extends PocketButton {
     static final Identifier WAYPOINTS = Pocket.id("map/waypoints");
     static final Identifier HEATMAP = Pocket.id("map/heatmap");
     static final Identifier SYNC = Pocket.id("map/sync");
+    static final Identifier GO_TO = Pocket.id("map/goto");
 
     private final Identifier icon;
     private final boolean toggles;
