@@ -822,21 +822,22 @@ public final class MapTile {
                 raw -> {
                     BufferedOutputStream buffered = new BufferedOutputStream(raw, 1 << 16);
                     // Flushing ends a compressed block: each stream gets codes of its own.
-                    GZIPOutputStream gzip =
+                    // Closed (the file with it) so the compressor's memory outside the heap is
+                    // given back now, not whenever the garbage collector gets to it.
+                    try (GZIPOutputStream gzip =
                             new GZIPOutputStream(buffered, 1 << 16, true) {
                                 {
                                     def.setLevel(TILE_COMPRESSION);
                                 }
-                            };
-                    gzip.write(header.array(), 0, header.size());
-                    gzip.write(streams.head.array(), 0, streams.head.size());
-                    gzip.flush();
-                    for (MapBytes.Sink stream : streams.body()) {
-                        gzip.write(stream.array(), 0, stream.size());
+                            }) {
+                        gzip.write(header.array(), 0, header.size());
+                        gzip.write(streams.head.array(), 0, streams.head.size());
                         gzip.flush();
+                        for (MapBytes.Sink stream : streams.body()) {
+                            gzip.write(stream.array(), 0, stream.size());
+                            gzip.flush();
+                        }
                     }
-                    gzip.finish();
-                    buffered.flush();
                 });
     }
 
