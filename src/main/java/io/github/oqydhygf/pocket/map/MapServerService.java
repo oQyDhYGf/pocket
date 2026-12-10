@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -108,13 +109,19 @@ public final class MapServerService {
             Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 2, 8);
 
     /**
-     * Chunks the workers may have in hand at once, across all players. Most of a stored chunk's
-     * time is spent waiting in its {@code IOWorker}'s queue, which runs one task at a time and
-     * keeps vanilla's chunk saves and every later map read (even for the map view) waiting behind
-     * these. So this does not grow with the pool: more workers decode faster, but a longer queue
-     * would only make everyone wait longer.
+     * Chunks the map pipeline may hold in flight at once, across all players. Storage reads wait in
+     * {@link #ioLimiter} so {@code IOWorker}'s {@code BACKGROUND} queue stays short (at most
+     * {@value #MAX_IN_FLIGHT_IO} reads ahead of vanilla chunk saves), while scaling total queued
+     * work with {@link #WORKER_THREADS} keeps all decode workers fed between server ticks.
      */
-    private static final int MAX_QUEUED_TASKS = 64;
+    private static final int MAX_QUEUED_TASKS = WORKER_THREADS * 64;
+
+    /**
+     * Maximum concurrent storage reads submitted to {@code IOWorker}'s {@code BACKGROUND} queue at
+     * once. Kept small so vanilla's chunk saves and map-view reads never wait behind a long line of
+     * map sync reads.
+     */
+    private static final int MAX_IN_FLIGHT_IO = 32;
 
     private static final int CAPS_CHECK_INTERVAL_TICKS = 20;
     private static final int MAX_VOXEL_PACKET_BYTES = 384 * 1024;
@@ -178,11 +185,13 @@ public final class MapServerService {
     private static final ConcurrentHashMap<CompoundTag, BlockState> paletteBlockStates =
             new ConcurrentHashMap<>();
 
-    // Worker pool (bounded by queuedTasks backpressure) and outgoing response queue. Each server
-    // session gets a fresh counter; tasks decrement the one they incremented, so stragglers from
-    // a stopped session (singleplayer world switch) cannot skew the next session's backpressure.
+    // Worker pool (bounded by queuedTasks backpressure), I/O read limiter (bounds IOWorker's
+    // BACKGROUND queue), and outgoing response queue. Each server session gets fresh counters and
+    // a fresh limiter; tasks decrement the ones they incremented, so stragglers from a stopped
+    // session (singleplayer world switch) cannot skew the next session's backpressure.
     private static volatile ExecutorService workers;
     private static volatile AtomicInteger queuedTasks = new AtomicInteger();
+    private static volatile IoReadLimiter ioLimiter = new IoReadLimiter(MAX_IN_FLIGHT_IO);
     private static final ConcurrentLinkedQueue<ReadyPacket> readyPackets =
             new ConcurrentLinkedQueue<>();
 
@@ -299,6 +308,13 @@ public final class MapServerService {
         /** Called once for each chunk result as it completes, with its slot. */
         void count(int idx, R result) {}
 
+        /**
+         * Whether this batch belongs to a background map sync (lower I/O priority than the view).
+         */
+        boolean isSync() {
+            return false;
+        }
+
         /** Whether its next chunk costs the player no tokens (a fast sync's, while allowed). */
         boolean free() {
             return false;
@@ -342,6 +358,11 @@ public final class MapServerService {
             this.sync = sync;
             this.fast = fast;
             this.paid = new boolean[chunks.length];
+        }
+
+        @Override
+        boolean isSync() {
+            return sync;
         }
 
         /**
@@ -570,6 +591,8 @@ public final class MapServerService {
         paletteBlockStates.clear();
         clearCaches();
         queuedTasks = new AtomicInteger();
+        ioLimiter.clear();
+        ioLimiter = new IoReadLimiter(MAX_IN_FLIGHT_IO);
     }
 
     public static MapServerConfig config() {
@@ -1381,10 +1404,9 @@ public final class MapServerService {
     }
 
     /**
-     * Reads a chunk asynchronously at {@code BACKGROUND} priority on {@code IOWorker} and runs
-     * {@code decode} on the map worker pool once I/O completes — never blocking a map worker thread
-     * waiting on {@code IOWorker}. {@code decode} gets an absent or stamp-only result, or a parsed
-     * tag.
+     * Reads a chunk asynchronously at {@code BACKGROUND} priority on {@code IOWorker} (paced by
+     * {@link #ioLimiter} so {@code IOWorker}'s queue stays short and map-view/3D reads jump ahead
+     * of map sync reads) and runs {@code decode} on the map worker pool once I/O completes.
      */
     private static <R> void submitStorageRead(
             Batch<R> batch,
@@ -1399,19 +1421,122 @@ public final class MapServerService {
             return;
         }
         AtomicInteger counter = queuedTasks;
+        IoReadLimiter limiter = ioLimiter;
         counter.incrementAndGet();
         Executor onWorkers = workerHop(batch, idx, counter);
-        try {
-            readRawAsync(ctx, pos, skipStreamForStamp)
-                    .whenCompleteAsync(
-                            (raw, error) ->
-                                    decodeStored(
-                                            batch, idx, ctx, pos, decode, counter, onWorkers, raw,
-                                            error),
-                            onWorkers);
-        } catch (Throwable throwable) {
-            counter.decrementAndGet();
-            completeUnavailable(batch, idx);
+        limiter.enqueue(
+                batch.isSync(),
+                new IoReadLimiter.QueuedRead(
+                        () -> batch.cancelled() || counter != queuedTasks,
+                        counter::decrementAndGet,
+                        () ->
+                                readRawAsync(ctx, pos, skipStreamForStamp)
+                                        .whenComplete((raw, error) -> limiter.completed())
+                                        .whenCompleteAsync(
+                                                (raw, error) ->
+                                                        decodeStored(
+                                                                batch, idx, ctx, pos, decode,
+                                                                counter, limiter, onWorkers, raw,
+                                                                error),
+                                                onWorkers),
+                        throwable -> {
+                            counter.decrementAndGet();
+                            completeUnavailable(batch, idx);
+                        }));
+    }
+
+    /**
+     * Caps how many map storage reads sit in {@code IOWorker}'s {@code BACKGROUND} queue at once,
+     * refilling as each read completes and always starting map-view / 3D reads ahead of map sync
+     * reads.
+     */
+    static final class IoReadLimiter {
+        record QueuedRead(
+                BooleanSupplier cancelled,
+                Runnable onCancel,
+                Runnable start,
+                Consumer<Throwable> onFail) {}
+
+        private static final ThreadLocal<IoReadLimiter> PUMPING = new ThreadLocal<>();
+
+        private final int maxInFlight;
+        private final AtomicInteger inFlight = new AtomicInteger();
+        private final ConcurrentLinkedDeque<QueuedRead> viewQueue = new ConcurrentLinkedDeque<>();
+        private final ConcurrentLinkedDeque<QueuedRead> syncQueue = new ConcurrentLinkedDeque<>();
+
+        IoReadLimiter(int maxInFlight) {
+            this.maxInFlight = maxInFlight;
+        }
+
+        void enqueue(boolean sync, QueuedRead read) {
+            (sync ? syncQueue : viewQueue).addLast(read);
+            pump();
+        }
+
+        /**
+         * Queues a follow-up read (e.g. an outdated chunk's full read) at the front of its lane.
+         */
+        void enqueueFront(boolean sync, QueuedRead read) {
+            (sync ? syncQueue : viewQueue).addFirst(read);
+            pump();
+        }
+
+        /**
+         * Releases one I/O slot when a read finishes and immediately starts the next queued one.
+         */
+        void completed() {
+            inFlight.decrementAndGet();
+            pump();
+        }
+
+        void clear() {
+            viewQueue.clear();
+            syncQueue.clear();
+        }
+
+        int inFlight() {
+            return inFlight.get();
+        }
+
+        private QueuedRead pollNext() {
+            QueuedRead next = viewQueue.pollFirst();
+            return next != null ? next : syncQueue.pollFirst();
+        }
+
+        private void pump() {
+            // Avoid deep recursion when reads complete synchronously (e.g. during server shutdown):
+            // the outer pump() loop picks up the freed slot iteratively.
+            IoReadLimiter previous = PUMPING.get();
+            if (previous == this) return;
+            PUMPING.set(this);
+            try {
+                while (true) {
+                    if (viewQueue.isEmpty() && syncQueue.isEmpty()) return;
+                    int current = inFlight.get();
+                    if (current >= maxInFlight) return;
+                    if (!inFlight.compareAndSet(current, current + 1)) continue;
+                    QueuedRead next = pollNext();
+                    if (next == null) {
+                        inFlight.decrementAndGet();
+                        if (viewQueue.isEmpty() && syncQueue.isEmpty()) return;
+                        continue;
+                    }
+                    if (next.cancelled.getAsBoolean()) {
+                        inFlight.decrementAndGet();
+                        next.onCancel.run();
+                        continue;
+                    }
+                    try {
+                        next.start.run();
+                    } catch (Throwable throwable) {
+                        inFlight.decrementAndGet();
+                        next.onFail.accept(throwable);
+                    }
+                }
+            } finally {
+                if (previous == null) PUMPING.remove();
+                else PUMPING.set(previous);
+            }
         }
     }
 
@@ -1448,6 +1573,7 @@ public final class MapServerService {
             ChunkPos pos,
             Function<MapStorageAccess.RawChunk, R> decode,
             AtomicInteger counter,
+            IoReadLimiter limiter,
             Executor onWorkers,
             MapStorageAccess.RawChunk raw,
             Throwable error) {
@@ -1458,26 +1584,44 @@ public final class MapServerService {
             } else if (raw.diskStream() != null) {
                 CompoundTag tag = readSelectiveTag(raw);
                 if (tag != null && isOutdated(tag)) {
-                    readRawAsync(ctx, pos, null)
-                            .whenCompleteAsync(
-                                    (fullRaw, fullError) -> {
-                                        // Read here, not in decodeStored's arguments, so a cancel
-                                        // or failure closes the stream and still frees the slot.
-                                        MapStorageAccess.RawChunk full = null;
-                                        Throwable failure = fullError;
-                                        if (failure != null || batch.cancelled())
-                                            closeRawStream(fullRaw);
-                                        else
-                                            try {
-                                                full = readFullTag(fullRaw);
-                                            } catch (Throwable throwable) {
-                                                failure = throwable;
-                                            }
-                                        decodeStored(
-                                                batch, idx, ctx, pos, decode, counter, onWorkers,
-                                                full, failure);
-                                    },
-                                    onWorkers);
+                    limiter.enqueueFront(
+                            batch.isSync(),
+                            new IoReadLimiter.QueuedRead(
+                                    () -> batch.cancelled() || counter != queuedTasks,
+                                    counter::decrementAndGet,
+                                    () ->
+                                            readRawAsync(ctx, pos, null)
+                                                    .whenComplete(
+                                                            (fullRaw, fullError) ->
+                                                                    limiter.completed())
+                                                    .whenCompleteAsync(
+                                                            (fullRaw, fullError) -> {
+                                                                // Read here, not in decodeStored's
+                                                                // arguments, so a cancel or failure
+                                                                // closes the stream and still frees
+                                                                // the slot.
+                                                                MapStorageAccess.RawChunk full =
+                                                                        null;
+                                                                Throwable failure = fullError;
+                                                                if (failure != null
+                                                                        || batch.cancelled())
+                                                                    closeRawStream(fullRaw);
+                                                                else
+                                                                    try {
+                                                                        full = readFullTag(fullRaw);
+                                                                    } catch (Throwable throwable) {
+                                                                        failure = throwable;
+                                                                    }
+                                                                decodeStored(
+                                                                        batch, idx, ctx, pos,
+                                                                        decode, counter, limiter,
+                                                                        onWorkers, full, failure);
+                                                            },
+                                                            onWorkers),
+                                    throwable -> {
+                                        counter.decrementAndGet();
+                                        completeUnavailable(batch, idx);
+                                    }));
                     // The continuation now owns this task's queue slot.
                     return;
                 }

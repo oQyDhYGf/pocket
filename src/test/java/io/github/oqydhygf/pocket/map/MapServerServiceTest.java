@@ -7,10 +7,17 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -168,6 +175,154 @@ final class MapServerServiceTest {
         // A paid chunk that sends its surface pays for the rest of it.
         batch.count(1, MapServerService.SurfaceResult.present(1L, new byte[8]));
         assertEquals(before - MapTokenBucket.SURFACE_COST, tokens.tokens(), 1e-6);
+    }
+
+    @Test
+    void ioReadLimiterCapsInFlightPrioritizesViewAndSkipsCancelled() {
+        MapServerService.IoReadLimiter limiter = new MapServerService.IoReadLimiter(2);
+        List<String> started = new ArrayList<>();
+        AtomicBoolean cancelledFlag = new AtomicBoolean(false);
+        AtomicInteger cancels = new AtomicInteger();
+        AtomicInteger failures = new AtomicInteger();
+
+        // Fill the 2 in-flight slots with sync reads.
+        limiter.enqueue(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false, () -> {}, () -> started.add("sync1"), t -> {}));
+        limiter.enqueue(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false, () -> {}, () -> started.add("sync2"), t -> {}));
+        assertEquals(List.of("sync1", "sync2"), started);
+        assertEquals(2, limiter.inFlight());
+
+        // Queue more sync reads (one cancelled before dispatch, one failing synchronously), a
+        // front-queued follow-up sync read, and a map-view read.
+        limiter.enqueue(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        cancelledFlag::get,
+                        cancels::incrementAndGet,
+                        () -> started.add("syncCancelled"),
+                        t -> {}));
+        limiter.enqueue(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false,
+                        () -> {},
+                        () -> {
+                            throw new RuntimeException("boom");
+                        },
+                        t -> failures.incrementAndGet()));
+        limiter.enqueue(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false, () -> {}, () -> started.add("sync3"), t -> {}));
+        limiter.enqueueFront(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false, () -> {}, () -> started.add("syncFollowUp"), t -> {}));
+        limiter.enqueue(
+                false,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false, () -> {}, () -> started.add("view1"), t -> {}));
+        cancelledFlag.set(true);
+        assertEquals(2, started.size(), "Nothing new starts while at maxInFlight");
+
+        // Finishing one slot dispatches the view read first.
+        limiter.completed();
+        assertEquals(List.of("sync1", "sync2", "view1"), started);
+        assertEquals(2, limiter.inFlight());
+
+        // Next slot dispatches the front-queued follow-up sync read ahead of the rest.
+        limiter.completed();
+        assertEquals(List.of("sync1", "sync2", "view1", "syncFollowUp"), started);
+        assertEquals(2, limiter.inFlight());
+
+        // Next slot skips the cancelled read, handles the failing read, and starts sync3.
+        limiter.completed();
+        assertEquals(List.of("sync1", "sync2", "view1", "syncFollowUp", "sync3"), started);
+        assertEquals(1, cancels.get());
+        assertEquals(1, failures.get());
+        assertEquals(2, limiter.inFlight());
+
+        limiter.completed();
+        limiter.completed();
+        assertEquals(0, limiter.inFlight());
+    }
+
+    @Test
+    void ioReadLimiterHandlesImmediateCompletionsClearAndConcurrency() throws Exception {
+        // Immediate completions must drain iteratively without overflowing the stack.
+        MapServerService.IoReadLimiter syncLimiter = new MapServerService.IoReadLimiter(1);
+        AtomicInteger ran = new AtomicInteger();
+        syncLimiter.enqueue(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false, () -> {}, () -> {}, t -> {}));
+        for (int i = 0; i < 2000; i++) {
+            syncLimiter.enqueue(
+                    true,
+                    new MapServerService.IoReadLimiter.QueuedRead(
+                            () -> false,
+                            () -> {},
+                            () -> {
+                                ran.incrementAndGet();
+                                syncLimiter.completed();
+                            },
+                            t -> {}));
+        }
+        syncLimiter.completed();
+        assertEquals(2000, ran.get());
+        assertEquals(0, syncLimiter.inFlight());
+
+        // clear() drops queued reads so they never start.
+        MapServerService.IoReadLimiter clearLimiter = new MapServerService.IoReadLimiter(1);
+        AtomicInteger startedAfterClear = new AtomicInteger();
+        clearLimiter.enqueue(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false, () -> {}, () -> {}, t -> {}));
+        clearLimiter.enqueue(
+                true,
+                new MapServerService.IoReadLimiter.QueuedRead(
+                        () -> false, () -> {}, startedAfterClear::incrementAndGet, t -> {}));
+        clearLimiter.clear();
+        clearLimiter.completed();
+        assertEquals(0, startedAfterClear.get());
+        assertEquals(0, clearLimiter.inFlight());
+
+        // Concurrent enqueue + async completion never exceeds maxInFlight or strands work.
+        int total = 400;
+        MapServerService.IoReadLimiter concurrent = new MapServerService.IoReadLimiter(8);
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        CountDownLatch done = new CountDownLatch(total);
+        AtomicInteger peak = new AtomicInteger();
+        try {
+            for (int i = 0; i < total; i++) {
+                boolean isSync = (i & 1) == 0;
+                concurrent.enqueue(
+                        isSync,
+                        new MapServerService.IoReadLimiter.QueuedRead(
+                                () -> false,
+                                () -> {},
+                                () -> {
+                                    peak.accumulateAndGet(concurrent.inFlight(), Math::max);
+                                    pool.execute(
+                                            () -> {
+                                                concurrent.completed();
+                                                done.countDown();
+                                            });
+                                },
+                                t -> done.countDown()));
+            }
+            assertTrue(done.await(10, TimeUnit.SECONDS), "All reads completed");
+            assertTrue(peak.get() <= 8, "Never exceeded maxInFlight: " + peak.get());
+            assertEquals(0, concurrent.inFlight());
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     private static final double CHECK = MapTokenBucket.CHECK_COST;
