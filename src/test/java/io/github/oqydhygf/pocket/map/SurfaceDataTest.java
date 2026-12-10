@@ -287,6 +287,22 @@ final class SurfaceDataTest {
     }
 
     @Test
+    void columnsReadFromOlderVersionsKeepNotKnowingWhatLiesUnder() throws Exception {
+        int column = SurfaceData.withUnknownBelow(SurfaceData.packColumn(1, 9));
+        assertTrue(SurfaceData.isUnknownBelow(column));
+        assertFalse(SurfaceData.isUnknownBelow(SurfaceData.packColumn(1, 9)));
+        assertEquals(1, SurfaceData.layerCount(column));
+        assertEquals(9, SurfaceData.columnLight(column));
+        // Relit, it still does not know.
+        column = SurfaceData.withLight(column, 3);
+        assertTrue(SurfaceData.isUnknownBelow(column));
+        assertEquals(3, SurfaceData.columnLight(column));
+        int[] columns = new int[SurfaceData.COLUMNS];
+        columns[5] = column;
+        SurfaceData.checkColumns(columns, 0);
+    }
+
+    @Test
     void blockWordsPackStateAndBiome() {
         int word = SurfaceData.packBlock(12345, 42);
         assertEquals(12345, SurfaceData.blockState(word));

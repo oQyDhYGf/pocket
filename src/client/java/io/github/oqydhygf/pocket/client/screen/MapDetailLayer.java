@@ -332,7 +332,7 @@ final class MapDetailLayer {
                 break;
             }
         }
-        if (from == 0 && cols.open[i]) cell.fill(TexturedColorizer.VOID, 1.0f);
+        if (from == 0 && cols.open[i]) cell.fill(cols.under[i], 1.0f);
         // The steps under water: the water is drawn over them within their own block only.
         int lastUnderWater = -1;
         for (int j = from; j < count; j++) {

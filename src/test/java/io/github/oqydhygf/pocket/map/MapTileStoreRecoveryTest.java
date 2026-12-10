@@ -412,6 +412,9 @@ final class MapTileStoreRecoveryTest {
                 int column = tile.columnsArray()[tile.chunkDataOffset(idx)];
                 assertEquals(1, SurfaceData.layerCount(column));
                 assertEquals(9, SurfaceData.columnLight(column));
+                assertTrue(
+                        SurfaceData.isUnknownBelow(column),
+                        "What lies under the floor was never recorded");
                 int layer = tile.layersOf(idx)[0];
                 assertEquals(5, SurfaceData.layerDepth(layer));
                 assertEquals(sand, SurfaceData.layerState(layer));

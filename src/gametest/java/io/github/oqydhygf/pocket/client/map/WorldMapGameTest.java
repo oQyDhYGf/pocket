@@ -115,6 +115,43 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         return Arrays.copyOfRange(tile.layersOf(localIdx), start, start + count);
     }
 
+    /**
+     * A frozen river saved by Pocket 1.1.0 or older recorded the water under its ice and nothing
+     * deeper: it is drawn as ice over water, not over the dark of the void.
+     */
+    private static void checkOlderFrozenRiver() {
+        int ice = Block.getId(Blocks.ICE.defaultBlockState());
+        int water = Block.getId(Blocks.WATER.defaultBlockState());
+        byte[] packed = new byte[SurfaceData.COLUMNS];
+        Arrays.fill(packed, SurfaceData.packColor(MapColor.ICE.id, (short) 64, (short) 64));
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, SurfaceData.packBlock(ice, -1));
+        int[] layers = new int[SurfaceData.COLUMNS];
+        Arrays.fill(layers, SurfaceData.packLayer(1, water));
+        int[] shade = new int[SurfaceData.COLUMNS];
+        Arrays.fill(shade, SurfaceData.FLAT_SHADE);
+        int[] columns = new int[SurfaceData.COLUMNS];
+        int[] out = new int[SurfaceData.COLUMNS];
+        Arrays.fill(columns, SurfaceData.withUnknownBelow(SurfaceData.packColumn(1, 0)));
+        PocketClient.map()
+                .texturedColorizer()
+                .colorChunk(packed, blocks, columns, layers, 0, shade, shade, 0, 0, out);
+        int older = out[0];
+        // The same column sampled now, with the void under its water, does draw dark.
+        Arrays.fill(columns, SurfaceData.packColumn(1, 0));
+        PocketClient.map()
+                .texturedColorizer()
+                .colorChunk(packed, blocks, columns, layers, 0, shade, shade, 0, 0, out);
+        int overVoid = out[0];
+        check(
+                (older & 0xFF) > (overVoid & 0xFF) + 16 && (older & 0xFF) > 0x60,
+                "A frozen river saved by an older version must look like ice over water, not "
+                        + Integer.toHexString(older)
+                        + " (over the void: "
+                        + Integer.toHexString(overVoid)
+                        + ")");
+    }
+
     /** The colour the 2D map draws at a block column of a loaded tile, with relief shading. */
     private static int drawnColor(MapTile tile, int x, int z) {
         int localIdx = MapTile.localIndex(x >> 4, z >> 4);
@@ -2149,6 +2186,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     check(
                             ((pad >>> 8) & 0xFF) > 45,
                             "A lily pad must be drawn green, not " + Integer.toHexString(pad));
+                    checkOlderFrozenRiver();
                     ((MapScreen) client.gui.screen()).setViewImmediate(72, -22, 2.5);
                 });
         context.waitTicks(6);

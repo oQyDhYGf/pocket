@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TexturedColorizer implements SurfaceData.Colorizer {
     /** Bumped whenever columns are drawn differently from the same blocks. */
-    private static final int DRAWING_VERSION = 8;
+    private static final int DRAWING_VERSION = 9;
 
     /** How much of the relief of the ground under glass shows through it (0 to 1). */
     private static final float RELIEF_THROUGH_GLASS = 0.5f;
@@ -66,9 +66,16 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
 
         /**
          * Whether a column's bottom step lies on nothing (the void, or deeper than was recorded),
-         * so {@link #VOID} is drawn under it.
+         * so its {@link #under} color is drawn under it.
          */
         public final boolean[] open = new boolean[SurfaceData.COLUMNS];
+
+        /**
+         * What an {@link #open} column's bottom step lies on: {@link #VOID}, or, in a column read
+         * from an older version that did not record what lies that deep, its water or its classic
+         * color.
+         */
+        public final int[] under = new int[SurfaceData.COLUMNS];
 
         /** Each step's block state. */
         public final int[] state = new int[SurfaceData.COLUMNS * MAX_STEPS];
@@ -191,7 +198,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 out[i] = multiply(SurfaceData.baseArgb(p), c.shade[i]);
                 continue;
             }
-            int color = c.open[i] ? VOID : 0;
+            int color = c.open[i] ? c.under[i] : 0;
             for (int k = i * Columns.MAX_STEPS, end = k + count; k < end; k++) {
                 int own = stepColor(c, i, k);
                 color = mix(color, own, c.weight[k]);
@@ -255,6 +262,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             at += layerCount;
             out.count[i] = 0;
             out.open[i] = false;
+            out.under[i] = VOID;
             out.shade[i] = gray(shade[i]);
             out.floorShade[i] = gray(floorShade[i]);
             out.underGlass[i] = false;
@@ -318,6 +326,14 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             // Under its deepest step a column shows the void, unless that step hides it.
             out.open[i] = count == 0 || out.weight[base] < 1.0f;
             out.deepWater[i] = count == 0 && water > 0;
+            // An older version recorded one block under the surface at most: under it lies the
+            // water, or what the classic color shows, rather than the void.
+            if (columns != null && SurfaceData.isUnknownBelow(columns[blockOff + i])) {
+                out.under[i] =
+                        water > 0
+                                ? out.waterColor[i]
+                                : multiply(SurfaceData.baseArgb(packed[i]), out.floorShade[i]);
+            }
             // The water over each step: a step is seen through all the water above it, so each
             // step's share takes over from the share over the step above it.
             for (int j = 0; j < count; j++) {

@@ -124,11 +124,12 @@ public final class SurfaceData {
      */
     public static final int MAX_WATER_DEPTH = 64;
 
-    // A column word: how many layers lie under the column's surface in its low bits, and the
-    // column's block light (0 to 15) above them.
+    // A column word: how many layers lie under the column's surface in its low bits, the column's
+    // block light (0 to 15) above them, then whether what lies under its layers is unknown.
     private static final int COUNT_MASK = 0xF;
     private static final int LIGHT_SHIFT = 4;
     private static final int LIGHT_MASK = 0xF;
+    private static final int UNKNOWN_BELOW = 1 << 8;
 
     /** The brightest block light, next to a torch, glowstone or lava. */
     public static final int MAX_LIGHT = 15;
@@ -272,6 +273,19 @@ public final class SurfaceData {
     /** The block light over a column (0 to 15), from its column word. */
     public static int columnLight(int column) {
         return (column >>> LIGHT_SHIFT) & LIGHT_MASK;
+    }
+
+    /**
+     * A column word marked as read from an older version, which recorded one block under a column's
+     * surface at most: what lies under its layers is unknown, not the void.
+     */
+    public static int withUnknownBelow(int column) {
+        return column | UNKNOWN_BELOW;
+    }
+
+    /** Whether what lies under a column's layers is unknown ({@link #withUnknownBelow}). */
+    public static boolean isUnknownBelow(int column) {
+        return (column & UNKNOWN_BELOW) != 0;
     }
 
     /**
@@ -1268,7 +1282,7 @@ public final class SurfaceData {
     public static void checkColumns(int[] columns, int off) throws IOException {
         for (int i = 0; i < COLUMNS; i++) {
             int column = columns[off + i];
-            if ((column & ~(COUNT_MASK | LIGHT_MASK << LIGHT_SHIFT)) != 0
+            if ((column & ~(COUNT_MASK | LIGHT_MASK << LIGHT_SHIFT | UNKNOWN_BELOW)) != 0
                     || layerCount(column) > MAX_LAYERS) {
                 throw new IOException("Invalid column word: " + Integer.toHexString(column));
             }

@@ -923,7 +923,9 @@ public final class MapTile {
 
     /**
      * Reads a chunk saved by an older layout, with one floor under each column (its depth and the
-     * column's light, then its block): as a column word, and that floor as its one layer.
+     * column's light, then its block): as a column word, and that floor as its one layer. What lies
+     * under that floor was never recorded, so each column is marked as not knowing it ({@link
+     * SurfaceData#withUnknownBelow}) rather than lying on the void.
      */
     private static int[] readFloors(DataInputStream in, int[] palette, int[] columns, int off)
             throws IOException {
@@ -945,7 +947,8 @@ public final class MapTile {
             // Deep water's unseen floor was saved without a block: nothing is known under it.
             boolean layer = depth > 0 && state != 0;
             if (layer) chunkLayers.add(SurfaceData.packLayer(depth, state));
-            columns[off + c] = SurfaceData.packColumn(layer ? 1 : 0, light);
+            columns[off + c] =
+                    SurfaceData.withUnknownBelow(SurfaceData.packColumn(layer ? 1 : 0, light));
         }
         return chunkLayers.isEmpty() ? SurfaceData.NO_LAYERS : chunkLayers.toIntArray();
     }
