@@ -1221,12 +1221,8 @@ public final class MapScreen extends Screen {
         pressNanos = System.nanoTime();
         pressDragged = false;
         lastDragNanos = pressNanos;
-        pressChunkX =
-                Math.floorDiv(
-                        (int) Math.floor(screenToWorldX(pressX, viewLogZoom, viewCenterX)), 16);
-        pressChunkZ =
-                Math.floorDiv(
-                        (int) Math.floor(screenToWorldZ(pressY, viewLogZoom, viewCenterZ)), 16);
+        pressChunkX = chunkXAt(pressX);
+        pressChunkZ = chunkZAt(pressY);
         selectStarted = false;
         selectCapShown = false;
         // In 3D, left-drag orbits and right-drag pans; Ctrl or Alt with left-drag (or the middle
@@ -1336,8 +1332,8 @@ public final class MapScreen extends Screen {
     private void dragSelection(double x, double y) {
         MapClientService map = PocketClient.map();
         if (map == null || dimension == null || tilt3D > 0.02) return;
-        int cx = Math.floorDiv((int) Math.floor(screenToWorldX(x, viewLogZoom, viewCenterX)), 16);
-        int cz = Math.floorDiv((int) Math.floor(screenToWorldZ(y, viewLogZoom, viewCenterZ)), 16);
+        int cx = chunkXAt(x);
+        int cz = chunkZAt(y);
         // The far corner, pulled in where the cursor is further than an area can span.
         int toX = MapChunkSelection.areaCorner(pressChunkX, cx);
         int toZ = MapChunkSelection.areaCorner(pressChunkZ, cz);
@@ -1367,20 +1363,34 @@ public final class MapScreen extends Screen {
     }
 
     /**
-     * A right click on the flat map away from the selection (outside the box around it) clears it,
-     * as a new selection would. A waypoint's marker keeps it, as that opens the waypoint's menu.
+     * A right click at (x, y) on the flat map away from the selection (outside the box around it)
+     * clears it, as a new selection would: judged on the chunk the menu it opens there is for, and
+     * only where that menu offers the selection's actions. A waypoint's marker keeps it, as that
+     * opens the waypoint's menu.
      */
     private void clearSelectionAwayFrom(double x, double y) {
         MapClientService map = PocketClient.map();
         if (map == null || dimension == null || rise() >= 0.5 || waypointAt(x, y) != null) return;
         MapChunkSelection.Extent extent = map.selection().extent(dimension);
         if (extent == null) return;
-        if (pressChunkX < extent.minX() >> 4
-                || pressChunkX > extent.maxX() >> 4
-                || pressChunkZ < extent.minZ() >> 4
-                || pressChunkZ > extent.maxZ() >> 4) {
+        int cx = chunkXAt(x);
+        int cz = chunkZAt(y);
+        if (cx < extent.minX() >> 4
+                || cx > extent.maxX() >> 4
+                || cz < extent.minZ() >> 4
+                || cz > extent.maxZ() >> 4) {
             map.selection().clear(dimension);
         }
+    }
+
+    /** The chunk column under screen x on the flat map, as it is shown now. */
+    private int chunkXAt(double x) {
+        return Math.floorDiv((int) Math.floor(screenToWorldX(x, viewLogZoom, viewCenterX)), 16);
+    }
+
+    /** The chunk row under screen y on the flat map, as it is shown now. */
+    private int chunkZAt(double y) {
+        return Math.floorDiv((int) Math.floor(screenToWorldZ(y, viewLogZoom, viewCenterZ)), 16);
     }
 
     /**
@@ -2468,12 +2478,8 @@ public final class MapScreen extends Screen {
             for (GuiEventListener child : children()) {
                 if (child.isMouseOver(mouseX, mouseY)) return;
             }
-            cx =
-                    Math.floorDiv(
-                            (int) Math.floor(screenToWorldX(mouseX, viewLogZoom, viewCenterX)), 16);
-            cz =
-                    Math.floorDiv(
-                            (int) Math.floor(screenToWorldZ(mouseY, viewLogZoom, viewCenterZ)), 16);
+            cx = chunkXAt(mouseX);
+            cz = chunkZAt(mouseY);
         }
         int x0 = (int) Math.round(worldToScreenX(cx * 16.0));
         int x1 = (int) Math.round(worldToScreenX(cx * 16.0 + 16.0));
