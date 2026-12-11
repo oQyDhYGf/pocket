@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket, a Fabric mod for Minecraft</title>
+  <meta name="description" content="Pocket for Minecraft Java Edition includes a 2D and 3D world map, mechanics overlays, block scans, encyclopedias and visual command builders. Optional on servers.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/png" href="assets/pocket.png">
+  <link rel="preload" href="assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/site.css">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Pocket, a Fabric mod for Minecraft">
+  <meta property="og:description" content="A 2D and 3D world map, mechanics overlays, block scans, encyclopedias and visual command builders for Minecraft 26.2.">
+  <meta property="og:image" content="https://oqydhygf.github.io/pocket/assets/shots/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="./" aria-label="Pocket home"><img src="assets/wordmark.png" width="135" height="45" alt="Pocket"></a>
+      <nav aria-label="Site">
+        <a href="#features">Features</a>
+        <a href="#install">Installation</a>
+        <a href="docs/">Docs</a>
+      </nav>
+      <a class="search" href="docs/#search" aria-label="Search docs"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></svg><span>Search docs</span><kbd>/</kbd></a>
+      <a class="github" href="https://github.com/oQyDhYGf/pocket" aria-label="Pocket on GitHub"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.93-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.55.74.55 1.5v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg></a>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="workbench">
+      <div class="wrap">
+        <header class="intro">
+          <div>
+            <h1>Pocket for Minecraft</h1>
+            <p>A Fabric utility mod for Java Edition 26.2</p>
+          </div>
+          <a class="button" href="https://github.com/oQyDhYGf/pocket/releases/latest" data-download><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download Pocket</a>
+        </header>
+
+        <section id="features" aria-label="Pocket tools">
+          <article class="tool">
+            <div class="tool-info" id="overlays">
+              <h2><a class="tool-link" href="#overlays"><i class="sprite overlays"></i>Overlays</a></h2>
+              <div class="guide">
+                <p>See how far a piglin can reach for items or check the exact shape of a lantern’s hitbox.</p>
+                <a href="docs/#overlays">Using overlays</a>
+              </div>
+            </div>
+            <figure class="shot">
+              <img src="assets/shots/ranges.webp" width="1600" height="900" fetchpriority="high" alt="The pink box marks the area a piglin checks for nearby items.">
+              <figcaption>
+                <button type="button" data-shot="ranges" data-alt="The pink box marks the area a piglin checks for nearby items." aria-pressed="true">Piglin pickup range</button>
+                <button type="button" data-shot="hitboxes" data-alt="Cyan lines trace the collision cells of a lantern on the dock." aria-pressed="false">Lantern hitbox</button>
+              </figcaption>
+            </figure>
+          </article>
+          <article class="tool">
+            <div class="tool-info" id="map">
+              <h2><a class="tool-link" href="#map"><i class="sprite map"></i>World map</a></h2>
+              <div class="guide">
+                <p>Press <kbd>M</kbd> to explore the terrain from above. Mark a base, share its coordinates or tilt the map into 3D.</p>
+                <a href="docs/#map">Map controls</a>
+              </div>
+            </div>
+            <figure class="shot">
+              <img src="assets/shots/orbit-3.webp" width="1600" height="900" loading="lazy" alt="The lakeside cabin and its dock in the 3D map.">
+              <figcaption>
+                <button type="button" data-shot="orbit-3" data-alt="The lakeside cabin and its dock in the 3D map." aria-pressed="true">3D terrain</button>
+                <button type="button" data-shot="map-2d" data-alt="A C marks the cabin beside the lake on the overhead map." aria-pressed="false">2D waypoints</button>
+              </figcaption>
+            </figure>
+          </article>
+          <article class="tool">
+            <div class="tool-info" id="scans">
+              <h2><a class="tool-link" href="#scans"><i class="sprite scans"></i>Block scans</a></h2>
+              <div class="guide">
+                <p>Find blocks by name or tag. Highlight every lantern on the dock, then view the same results on a heatmap.</p>
+                <a href="docs/#block-scans">Running a scan</a>
+              </div>
+            </div>
+            <figure class="shot">
+              <img src="assets/shots/lake-scan.webp" width="1600" height="900" loading="lazy" alt="Purple outlines mark lanterns along the dock.">
+              <figcaption>
+                <button type="button" data-shot="lake-scan" data-alt="Purple outlines mark lanterns along the dock." aria-pressed="true">Highlighted blocks</button>
+                <button type="button" data-shot="map-heatmap" data-alt="The brightest area follows the eight lanterns found by the scan." aria-pressed="false">Heatmap</button>
+              </figcaption>
+            </figure>
+          </article>
+          <article class="tool">
+            <div class="tool-info" id="library">
+              <h2><a class="tool-link" href="#library"><i class="sprite library"></i>Encyclopedias</a></h2>
+              <div class="guide">
+                <p>Check which blocks a piston can move, inspect collision shapes or compare drop rates with and without Looting.</p>
+                <a href="docs/#encyclopedias">Block and entity guide</a>
+              </div>
+            </div>
+            <figure class="shot">
+              <img src="assets/shots/blocks.webp" width="1600" height="900" loading="lazy" alt="The grindstone entry with its collision shape and properties.">
+              <figcaption>
+                <button type="button" data-shot="blocks" data-alt="The grindstone entry with its collision shape and properties." aria-pressed="true">Block properties</button>
+                <button type="button" data-shot="drops" data-alt="Zombie drop chances with and without Looting III." aria-pressed="false">Mob drops</button>
+              </figcaption>
+            </figure>
+          </article>
+          <article class="tool">
+            <div class="tool-info" id="commands">
+              <h2><a class="tool-link" href="#commands"><i class="sprite commands"></i>Commands</a></h2>
+              <div class="guide">
+                <p>Choose an item and its enchantments to generate a command. Open the editor from chat with <kbd>Ctrl</kbd> + <kbd>E</kbd> or <kbd>⌘</kbd> + <kbd>E</kbd>.</p>
+                <a href="docs/#commands">Command tools guide</a>
+              </div>
+            </div>
+            <figure class="shot">
+              <img src="assets/shots/give.webp" width="1600" height="900" loading="lazy" alt="A diamond sword in the item builder with a generated give command.">
+              <figcaption>
+                <button type="button" data-shot="give" data-alt="A diamond sword in the item builder with a generated give command." aria-pressed="true">Item builder</button>
+                <button type="button" data-shot="command-editor" data-alt="A give command with syntax highlighting in the command editor." aria-pressed="false">Editor</button>
+              </figcaption>
+            </figure>
+          </article>
+        </section>
+      </div>
+    </div>
+
+    <section class="section" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="install-title">Installation</h2>
+          <p>Requires Java 25 and Fabric Loader 0.19.3 or newer.</p>
+          <p data-release><a href="https://github.com/oQyDhYGf/pocket/releases">Release notes</a></p>
+        </div>
+        <ol class="steps">
+          <li>Set up a profile with the <a href="https://fabricmc.net/use/installer/">Fabric installer</a> if you don’t already have one.</li>
+          <li>Put the Pocket JAR and <a href="https://modrinth.com/mod/fabric-api">Fabric API</a> in your Minecraft <code>mods</code> folder.</li>
+          <li>Launch the Fabric profile and press <kbd>U</kbd> to open Pocket.</li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="server" aria-labelledby="server-title">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="server-title">Multiplayer</h2>
+          <p>Pocket works on vanilla servers. Installing it on a Fabric server unlocks the features below, subject to <a href="docs/#server">server permissions</a>.</p>
+        </div>
+        <div class="table-scroll">
+          <table class="compare stack">
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col">Client only</th>
+                <th scope="col">Client and server</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Entity positions, hitboxes, explosion rays and entity data</th>
+                <td data-label="Your game only">Estimated by your game</td>
+                <td data-label="On the server">Exact, from the server</td>
+              </tr>
+              <tr>
+                <th scope="row">2D map</th>
+                <td data-label="Your game only">Records the chunks you load</td>
+                <td data-label="On the server">Also fills in chunks you haven't explored, and can sync a whole dimension</td>
+              </tr>
+              <tr>
+                <th scope="row">3D map view</th>
+                <td data-label="Your game only">Not available</td>
+                <td data-label="On the server">Available</td>
+              </tr>
+              <tr>
+                <th scope="row">Mob drop chances</th>
+                <td data-label="Your game only">Not shown</td>
+                <td data-label="On the server">Read from the server's loot tables, data packs included</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div>
+        <p>Pocket is open source under the MIT license.</p>
+        <p><a href="https://github.com/oQyDhYGf/pocket">Source code</a>&ensp; <a href="https://github.com/oQyDhYGf/pocket/issues">Report a problem</a></p>
+      </div>
+      <p class="legal">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
+    </div>
+  </footer>
+
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

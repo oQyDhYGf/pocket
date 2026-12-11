@@ -4,6 +4,8 @@ A Fabric mod for Minecraft that lets you inspect game mechanics, explore worlds 
 
 Works in singleplayer and multiplayer, and is **optional on servers**.
 
+Docs and screenshots: **[oqydhygf.github.io/pocket](https://oqydhygf.github.io/pocket/)**
+
 ## Requirements
 
 - **Minecraft** 26.2
@@ -89,7 +91,14 @@ Admins (and the host of a singleplayer or LAN world) can also change them in gam
 ./gradlew build                             # Build + unit tests, formatting, and translation checks (needs python3)
 python3 scripts/update_translations.py      # Sync en_us.json after changing UI text
 ./gradlew runClientGameTest -PgameTests=map # Run client game tests (comma-separated categories, or omit for all)
+python3 scripts/update_site_images.py       # Refresh UI screenshots after the full client suite
+./gradlew runClientGameTest -PgameTests=site # Stage the lakeside cabin in a fresh test world
+python3 scripts/update_site_images.py --lake # Export its screenshots before running another suite
 ```
+
+### Website
+
+The site in `site/` is static HTML, CSS and JavaScript. The Pages workflow publishes it to GitHub Pages when it changes on `main`.
 
 ### Releasing
 

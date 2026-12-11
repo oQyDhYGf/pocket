@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket docs</title>
+  <meta name="description" content="How to install and use Pocket: the world map and waypoints, mechanics overlays, block scans, encyclopedias, command tools, and server setup.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/png" href="../assets/pocket.png">
+  <link rel="preload" href="../assets/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../assets/site.css">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Pocket docs">
+  <meta property="og:description" content="Install Pocket and learn its map, overlays, scans, encyclopedias and command tools.">
+  <meta property="og:image" content="https://oqydhygf.github.io/pocket/assets/shots/og.jpg">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="../" aria-label="Pocket home"><img src="../assets/wordmark.png" width="135" height="45" alt="Pocket"></a>
+      <nav aria-label="Site">
+        <a href="../#features">Features</a>
+        <a href="../#install">Installation</a>
+        <a href="../docs/" aria-current="page">Docs</a>
+      </nav>
+      <a class="search" href="../docs/#search" aria-label="Search docs"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17l5 5M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0"/></svg><span>Search docs</span><kbd>/</kbd></a>
+      <a class="github" href="https://github.com/oQyDhYGf/pocket" aria-label="Pocket on GitHub"><svg width="22" height="22" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.93-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.83-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.7 7.7 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.52.56.83 1.27.83 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.55.74.55 1.5v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg></a>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <aside class="toc" aria-label="Contents">
+      <details open>
+        <summary>Contents</summary>
+        <nav aria-label="Contents">
+          <h2 class="toc-title">Contents</h2>
+          <ol>
+            <li><a href="#start">Getting started</a>
+              <ol>
+                <li><a href="#install">Install</a></li>
+                <li><a href="#first-steps">Open Pocket</a></li>
+                <li><a href="#controls">Keys and commands</a></li>
+              </ol>
+            </li>
+            <li><a href="#map">World map</a>
+              <ol>
+                <li><a href="#map-moving">Moving around</a></li>
+                <li><a href="#map-tools">Map tools</a></li>
+                <li><a href="#map-menu">Right-click menu</a></li>
+                <li><a href="#map-selection">Selecting chunks</a></li>
+                <li><a href="#map-3d">3D view</a></li>
+                <li><a href="#waypoints">Waypoints</a></li>
+                <li><a href="#map-sync">Map sync</a></li>
+              </ol>
+            </li>
+            <li><a href="#overlays">Overlays</a>
+              <ol>
+                <li><a href="#ranges">Ranges</a></li>
+                <li><a href="#explosions">Explosions</a></li>
+                <li><a href="#hitboxes">Hitboxes and entity data</a></li>
+                <li><a href="#portals">Nether portals</a></li>
+                <li><a href="#projectiles">Projectile reach limit</a></li>
+              </ol>
+            </li>
+            <li><a href="#scans">Scans and encyclopedias</a>
+              <ol>
+                <li><a href="#block-scans">Block scans</a></li>
+                <li><a href="#encyclopedias">Encyclopedias</a></li>
+                <li><a href="#mob-drops">Mob drops</a></li>
+              </ol>
+            </li>
+            <li><a href="#commands">Command tools</a>
+              <ol>
+                <li><a href="#give-summon">Give and summon</a></li>
+                <li><a href="#command-editor">Command editor</a></li>
+                <li><a href="#command-blocks">Command blocks</a></li>
+              </ol>
+            </li>
+            <li><a href="#server">Server setup</a>
+              <ol>
+                <li><a href="#server-adds">What it adds</a></li>
+                <li><a href="#server-config">Settings</a></li>
+                <li><a href="#pocketserver">Changing them in game</a></li>
+              </ol>
+            </li>
+            <li><a href="#help">Troubleshooting</a></li>
+            <li><a href="#build">Building from source</a></li>
+          </ol>
+        </nav>
+      </details>
+    </aside>
+
+    <main id="main" class="prose">
+      <h1>Pocket docs</h1>
+      <p class="lede">Start here to set up Pocket for Minecraft 26.2. Already installed it? Press <kbd>U</kbd> for settings or <kbd>M</kbd> for the map.</p>
+
+      <section aria-labelledby="start">
+        <h2 id="start"><i class="sprite grass"></i><a class="anchor" href="#start">Getting started</a></h2>
+
+        <h3 id="install"><a class="anchor" href="#install">Install</a></h3>
+        <p>Pocket needs Minecraft 26.2, Fabric Loader 0.19.3 or newer, Fabric API and Java 25.</p>
+        <ol>
+          <li>Install Fabric for Minecraft 26.2 with the <a href="https://fabricmc.net/use/installer/">Fabric installer</a>. Skip this if you already play with Fabric.</li>
+          <li>Download <code>pocket-&lt;version&gt;.jar</code> from the <a href="https://github.com/oQyDhYGf/pocket/releases/latest">latest release</a>. Take the JAR without <code class="nowrap">-sources</code> in its name.</li>
+          <li>Download <a href="https://modrinth.com/mod/fabric-api">Fabric API</a> for Minecraft 26.2.</li>
+          <li>Put both JARs in the <code>mods</code> folder of your Minecraft directory.</li>
+          <li>Start Minecraft with the Fabric profile.</li>
+        </ol>
+        <p>To run Pocket on a server as well, put the same JAR and Fabric API in the server's <code>mods</code> folder. See <a href="#server">Server setup</a> for what that adds.</p>
+
+        <h3 id="first-steps"><a class="anchor" href="#first-steps">Open Pocket</a></h3>
+        <p>Press <kbd>U</kbd> or type <code>/pocket</code> in chat. Pocket's tools share one tab bar: Settings, Scans, Blocks, Entities, Commands, Give &amp; summon and Map.</p>
+        <p>Every overlay starts off. Open Settings and turn on the ones you want. Settings are grouped into categories (Projectiles, Explosions, Ranges, Entity data, Entity tracker, Block hitboxes, Portals, Scan rendering, Map and Rendering), and the search field finds a setting by name. <strong>Reset tab</strong> puts a category back to its defaults; <strong>Undo reset</strong> brings your values back.</p>
+        <p>The bottom corner of the screen shows <strong>Server mod: yes</strong> when the server you're on has Pocket installed.</p>
+        <figure class="shot">
+          <img src="../assets/shots/settings.webp" width="1280" height="720" loading="lazy" alt="Pocket's Settings tab. Categories are listed on the left with Ranges selected; on the right are a Range overlays switch, a range line thickness of 3 pixels and a block marker color. The bottom left reads Server mod: no world.">
+          <figcaption>The Settings tab, on the Ranges category.</figcaption>
+        </figure>
+        <p>Pocket keeps its settings, waypoints and scans in <code>config/pocket/</code> in your Minecraft directory.</p>
+
+        <h3 id="controls"><a class="anchor" href="#controls">Keys and commands</a></h3>
+        <p>Change keys in Options → Controls → Key Binds, in the Pocket section. Keys without a default are there for you to set.</p>
+        <div class="table-scroll">
+          <table class="ref stack">
+            <caption>Keys</caption>
+            <thead>
+              <tr><th scope="col">Action</th><th scope="col">Default key</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">Open Pocket settings</th><td data-label="Default"><kbd>U</kbd></td></tr>
+              <tr><th scope="row">Open world map</th><td data-label="Default"><kbd>M</kbd></td></tr>
+              <tr><th scope="row">Open command editor</th><td data-label="Default">None. In chat, <kbd>Ctrl</kbd>&#8202;<kbd>E</kbd> (<kbd>Cmd</kbd>&#8202;<kbd>E</kbd> on Mac)</td></tr>
+              <tr><th scope="row">Open give &amp; summon</th><td data-label="Default">None</td></tr>
+              <tr><th scope="row">Add waypoint here</th><td data-label="Default">None</td></tr>
+              <tr><th scope="row">Toggle waypoints in game</th><td data-label="Default">None</td></tr>
+              <tr><th scope="row">Select Nether portal</th><td data-label="Default">None</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="table-scroll">
+          <table class="ref stack">
+            <caption>Commands</caption>
+            <thead>
+              <tr><th scope="col">Command</th><th scope="col">What it does</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>/pocket</code></td><td data-label="Does">Opens the settings.</td></tr>
+              <tr><td><code>/pocket map</code></td><td data-label="Does">Opens the world map.</td></tr>
+              <tr><td><code>/pocket give</code><br><code>/pocket summon</code></td><td data-label="Does">Opens give &amp; summon on items or on entities.</td></tr>
+              <tr><td><code>/pocket command [command]</code></td><td data-label="Does">Opens the command editor, with a command filled in if you give one.</td></tr>
+              <tr><td><code>/pocket scan &lt;blocks|preset&gt; [x1 y1 z1 x2 y2 z2]</code></td><td data-label="Does">Scans loaded chunks, or the box between two corners, for blocks, <code>#tags</code> or a saved preset.</td></tr>
+              <tr><td><code>/pocket scan list</code></td><td data-label="Does">Counts the blocks your scans have marked and the chunks still waiting to be scanned.</td></tr>
+              <tr><td><code>/pocket waypoint add [x y z] [name]</code></td><td data-label="Does">Adds a waypoint where you stand, or at the position given.</td></tr>
+              <tr><td><code>/pocket portal</code><br><code>/pocket portal clear</code></td><td data-label="Does">Selects the Nether portal you're looking at or standing in, or clears the selection.</td></tr>
+              <tr><td><code>/pocket blocks</code><br><code>/pocket entities</code></td><td data-label="Does">Opens the block or entity encyclopedia.</td></tr>
+              <tr><td><code>/pocketserver [key] [value]</code></td><td data-label="Does">Shows or changes server settings. For admins on a server with Pocket; see <a href="#pocketserver">Changing them in game</a>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="map">
+        <h2 id="map"><i class="sprite map"></i><a class="anchor" href="#map">World map</a></h2>
+        <p>Press <kbd>M</kbd> or type <code>/pocket map</code>. The map is drawn from the blocks' own textures, with height shading, biome tints and block light. Light follows the world's time of day, or you can fix it to day or night in the Map settings. In the Nether, <strong>Show Nether caverns</strong> draws the caves under the roof.</p>
+        <figure class="shot">
+          <img src="../assets/shots/map-2d.webp" width="1600" height="900" loading="lazy" alt="An overhead map of a forest lake. The C marks the cabin beside the dock.">
+          <figcaption>The player arrow points down the dock toward the cabin waypoint.</figcaption>
+        </figure>
+
+        <h3 id="map-moving"><a class="anchor" href="#map-moving">Moving around</a></h3>
+        <ul>
+          <li>Drag to move the map, and scroll to zoom. <kbd>+</kbd> and <kbd>−</kbd> zoom too.</li>
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or the arrow keys move the map.</li>
+          <li><kbd>C</kbd> or <kbd>Home</kbd> centers the map on you.</li>
+          <li>The dimension picker in the top left switches between the Overworld, the Nether and the End.</li>
+        </ul>
+        <p><strong>Max 2D map zoom</strong> in the Map settings sets how close you can zoom in.</p>
+
+        <h3 id="map-tools"><a class="anchor" href="#map-tools">Map tools</a></h3>
+        <p>The buttons in the top right of the map:</p>
+        <ul class="icon-list">
+          <li><span class="icon"><img src="../assets/icons/sync.png" alt=""></span><div><strong>Sync map</strong><span>Downloads every chunk the server has saved in this dimension that your map is missing or has outdated. It keeps running when the map is closed; press again to stop, and the next sync picks up where it left off. Only on servers with Pocket.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/goto.png" alt=""></span><div><strong>Go to coordinates</strong><span>Type coordinates as <code>X Z</code> or <code>X Y Z</code> and press <kbd>Enter</kbd> to center the map there.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/locate.png" alt=""></span><div><strong>Center on player</strong><span>Centers the map on your position and dimension.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/waypoints.png" alt=""></span><div><strong>Waypoints</strong><span>Lists, edits and shares your waypoints.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/heatmap.png" alt=""></span><div><strong>Scan heatmap</strong><span>Shades the 2D map by how many blocks your saved scans found in each area. With several scans, pick one from the legend.</span></div></li>
+        </ul>
+        <figure class="shot">
+          <img src="../assets/shots/map-heatmap.webp" width="1600" height="900" loading="lazy" alt="The brightest spot on the scan heatmap follows the lanterns along the dock.">
+          <figcaption>The heatmap shows where a scan found eight lanterns.</figcaption>
+        </figure>
+
+        <h3 id="map-menu"><a class="anchor" href="#map-menu">Right-click menu</a></h3>
+        <p>Right-click anywhere on the map for:</p>
+        <ul class="icon-list">
+          <li><span class="icon"><img src="../assets/icons/add_waypoint.png" alt="" data-small></span><div><strong>Create waypoint here</strong></div></li>
+          <li><span class="icon"><img src="../assets/icons/teleport.png" alt="" data-small></span><div><strong>Teleport here</strong><span>Needs cheats or operator permission. It's greyed out for another dimension, where you need <code>/execute</code>.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/center.png" alt="" data-small></span><div><strong>Center map here</strong></div></li>
+          <li><span class="icon"><img src="../assets/icons/copy.png" alt="" data-small></span><div><strong>Copy coordinates</strong></div></li>
+          <li><span class="icon"><img src="../assets/icons/select_chunk.png" alt="" data-small></span><div><strong>Select chunk</strong><span>Or <strong>Deselect chunk</strong> if it's already selected.</span></div></li>
+        </ul>
+        <figure class="shot">
+          <img src="../assets/shots/map-menu.webp" width="1600" height="900" loading="lazy" alt="The map menu offers Create waypoint here, Teleport here, Center map here, Copy coordinates and Select chunk.">
+          <figcaption>Right-click the spot you want to mark and choose Create waypoint here.</figcaption>
+        </figure>
+        <p>Right-click a waypoint to edit it, share it in chat, show or hide it in the world, teleport to it, copy its coordinates or delete it.</p>
+
+        <h3 id="map-selection"><a class="anchor" href="#map-selection">Selecting chunks</a></h3>
+        <p>Hold right-click on one corner chunk and drag to the opposite corner to select the chunks between them. The selection stays while you play in that world. Right-click away from it to clear it.</p>
+        <p>Right-click inside the selection for:</p>
+        <ul class="icon-list">
+          <li><span class="icon"><img src="../assets/icons/copy.png" alt="" data-small></span><div><strong>Copy bounds</strong></div></li>
+          <li><span class="icon"><img src="../assets/icons/scan.png" alt="" data-small></span><div><strong>Scan for blocks</strong><span>Opens <a href="#block-scans">Create scan</a> limited to the selected chunks, in the dimension you're in.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/refresh.png" alt="" data-small></span><div><strong>Refresh from server</strong><span>Downloads the selected chunks again, on servers with Pocket.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/delete.png" alt="" data-small></span><div><strong>Forget chunks</strong><span>Removes the selected chunks from your saved map.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/clear_selection.png" alt="" data-small></span><div><strong>Clear selection</strong></div></li>
+        </ul>
+        <p><strong>Selection color</strong> and <strong>Hover outline color</strong> in the Map settings change how the selection and the chunk under the cursor are outlined.</p>
+        <figure class="shot">
+          <img src="../assets/shots/map-selection.webp" width="1600" height="900" loading="lazy" alt="The 2D map with a rectangle of chunks outlined in yellow. A label at the bottom left reads 3 chunks, 48 by 16 blocks.">
+          <figcaption>Three selected chunks. The label gives the selection's size in chunks and blocks.</figcaption>
+        </figure>
+
+        <h3 id="map-3d"><a class="anchor" href="#map-3d">3D view</a></h3>
+        <p>Press <strong>3D</strong> in the top left to tilt the map. Press it again to return to the overhead view. The 3D view works in singleplayer and on servers with Pocket installed, where the server may limit it to operators or turn it off. When you're zoomed too far out, the button is disabled until you zoom in.</p>
+        <ul>
+          <li>Drag to orbit, right-drag to pan, and scroll to zoom.</li>
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move; <kbd>Space</kbd> and <kbd>Shift</kbd> go up and down.</li>
+          <li><kbd>R</kbd> faces north again.</li>
+        </ul>
+        <figure class="shot">
+          <img src="../assets/shots/orbit-3.webp" width="1600" height="900" loading="lazy" alt="The cabin, trees and dock seen from the side in the 3D map.">
+          <figcaption><label class="tilt" hidden>Top down <input type="range" min="0" max="4" value="4" aria-label="Explore the cabin map"> 3D</label>
+            Explore the same cabin from above and from four angles in 3D.</figcaption>
+        </figure>
+
+        <h3 id="waypoints"><a class="anchor" href="#waypoints">Waypoints</a></h3>
+        <p>Waypoints are saved for each world. Add one by right-clicking the map, with the <strong>Add waypoint here</strong> key, or with <code>/pocket waypoint add [x y z] [name]</code>. Open the list with the <img class="inline-icon" src="../assets/icons/waypoints.png" alt="Waypoints"> button on the map.</p>
+        <p>Each waypoint can be shown in the world with its name and distance. Turn on <strong>Waypoint beams</strong> to also draw a thin colored beam through each one, visible through walls and from far away. The <strong>Toggle waypoints in game</strong> key hides or shows them all.</p>
+        <figure class="shot">
+          <img src="../assets/shots/waypoint-world.webp" width="1344" height="756" loading="lazy" alt="A waypoint labelled Cabin, 14 m, above the door across the dock.">
+          <figcaption>Look toward a waypoint to see its name and distance.</figcaption>
+        </figure>
+        <p><strong>Share in chat</strong> posts a waypoint as a link. Other Pocket players click it to add it to their waypoints.</p>
+        <figure class="shot">
+          <img src="../assets/shots/waypoint-chat.webp" width="1012" height="55" loading="lazy" alt="Alex writes, meet at, then a waypoint link for Cave at 31, 21, 16 in the Nether, then or here, then a link for -5, 70, 12.">
+          <figcaption>Waypoints shared in chat appear as links.</figcaption>
+        </figure>
+
+        <h3 id="map-sync"><a class="anchor" href="#map-sync">Map sync</a></h3>
+        <p>On a vanilla server, the map records the chunks your game loads. On a server with Pocket, the server can also send chunks you haven't explored and updates to ones you have, and <strong>Sync map</strong> downloads every chunk it has saved in the dimension in the background.</p>
+        <p>Turn on <strong>Fast map sync</strong> in the Map settings to sync as fast as the server can read the chunks, if the server allows it. By default these features are for operators only; see <a href="#server-config">server settings</a>.</p>
+      </section>
+
+      <section aria-labelledby="overlays">
+        <h2 id="overlays"><i class="sprite overlays"></i><a class="anchor" href="#overlays">Overlays</a></h2>
+        <p>Overlays draw game mechanics into the world. They all start off; turn them on in Settings. On a server without Pocket, explosion sources, exposure rays, tracked hitboxes and some entity data are estimated by your game. With Pocket on the server they're exact.</p>
+
+        <h3 id="ranges"><a class="anchor" href="#ranges">Ranges</a></h3>
+        <p>The Ranges category draws the areas the game checks:</p>
+        <ul>
+          <li>Block detection ranges: sculk sensors and catalysts, pressure plates, tripwires, detector rails, wooden buttons and more.</li>
+          <li>Item ranges: how close items pick up and merge, and hopper minecart pickup.</li>
+          <li>Mob search volumes: what mobs like piglins, breezes, villagers and zombies notice, and how far they look.</li>
+        </ul>
+        <p>Each range can have its own color, and boxes are labelled with their size in blocks.</p>
+        <figure class="shot">
+          <img src="../assets/shots/ranges.webp" width="1600" height="900" loading="lazy" alt="A single piglin on a dock with a pink box around it measuring 2.6 × 1.95 × 2.6 blocks.">
+          <figcaption>A piglin checks this area for items to pick up.</figcaption>
+        </figure>
+
+        <h3 id="explosions"><a class="anchor" href="#explosions">Explosions</a></h3>
+        <p>When something explodes, Pocket draws its sphere and a hint at its source, and samples how exposed each nearby entity is. The rays from the explosion to each sample point show which were blocked, and a label gives the count, like <em>Exposed: 9/27 (33.3%)</em>. The overlay stays for a while, then fades; set both times in the Explosions settings.</p>
+        <figure class="shot">
+          <img src="../assets/shots/exposure.webp" width="630" height="354" loading="lazy" alt="A mob behind partial cover. Green and red rays run from the explosion to points on the mob, with the label Exposed: 9/27 (33.3%).">
+          <figcaption>Green rays reached the mob. The wall blocked the red rays.</figcaption>
+        </figure>
+
+        <h3 id="hitboxes"><a class="anchor" href="#hitboxes">Hitboxes and entity data</a></h3>
+        <ul>
+          <li><strong>Entity tracker</strong> draws entity hitboxes now and over the past ticks, and the block cells they overlap.</li>
+          <li><strong>Block hitboxes</strong> draws the occupied cells of a block's collision grid, so you can see shapes the outline hides.</li>
+          <li><strong>Entity data</strong> puts live labels on entities, filtered by type.</li>
+        </ul>
+        <figure class="shot">
+          <img src="../assets/shots/hitboxes.webp" width="1600" height="900" loading="lazy" alt="Cyan lines trace the stem and body of a lantern mounted on a dock post.">
+          <figcaption>The lantern’s narrow top and wider base have separate collision cells.</figcaption>
+        </figure>
+
+        <h3 id="portals"><a class="anchor" href="#portals">Nether portals</a></h3>
+        <p>The Portals category draws the other dimension's chunk borders, scaled like portal coordinates: Nether chunks every 128 blocks in the Overworld, and Overworld chunks every 2 blocks in the Nether.</p>
+        <p><strong>Portal linking range</strong> shows where a selected portal looks for its exit in the other dimension (16 blocks around the target in the Nether, 128 in the Overworld) and which loaded portal it links to. Portals are selected when you go through them, or with <code>/pocket portal</code> or the <strong>Select Nether portal</strong> key while you look at or stand in one.</p>
+
+        <h3 id="projectiles"><a class="anchor" href="#projectiles">Projectile reach limit</a></h3>
+        <p>Under Projectiles, <strong>Limit projectile interactions</strong> caps how far from your eyes your crosshair can target hittable projectiles like fireballs, wind charges and shulker bullets. At 0 your crosshair passes through them. It can't go past your normal reach, and it still applies while overlays are hidden.</p>
+      </section>
+
+      <section aria-labelledby="scans">
+        <h2 id="scans"><i class="sprite scans"></i><a class="anchor" href="#scans">Scans and encyclopedias</a></h2>
+
+        <h3 id="block-scans"><a class="anchor" href="#block-scans">Block scans</a></h3>
+        <p>A scan finds blocks and outlines them in the world. Start one from the Scans tab with <strong>Create scan</strong>, from a <a href="#map-selection">map selection</a>, or with a command:</p>
+        <ul>
+          <li><code>/pocket scan minecraft:diamond_ore</code> scans loaded chunks.</li>
+          <li><code>/pocket scan #minecraft:logs 0 -64 0 100 320 100</code> scans only the box between two corners.</li>
+          <li><code>/pocket scan valuables</code> runs a saved preset named <em>valuables</em>.</li>
+        </ul>
+        <p>Search by block ID or by <code>#tag</code>. The built-in <code>#pocket:immovable</code> tag finds blocks that pistons can't move. Save sets of blocks you look for often as presets under <strong>Presets</strong>.</p>
+        <figure class="shot">
+          <img src="../assets/shots/scans.webp" width="1600" height="900" loading="lazy" alt="The Scans tab listing three saved scans. The selected one, 2 block types, shows its area, the blocks it searched for, buttons to hide the area and copy the command, and counts for Diamond Ore and Emerald Ore.">
+          <figcaption>Saved scans, each with what it found and where it searched.</figcaption>
+        </figure>
+        <p>Scans you've made appear on the map's <a href="#map-tools">scan heatmap</a>. Their colors and line thickness are under Scan rendering in Settings.</p>
+
+        <h3 id="encyclopedias"><a class="anchor" href="#encyclopedias">Encyclopedias</a></h3>
+        <p>The Blocks and Entities tabs, also opened with <code>/pocket blocks</code> and <code>/pocket entities</code>, list every block and entity in the game. Search, sort and filter by properties such as hardness, light level, or whether a piston can move it.</p>
+        <p>Each entry has a 3D preview you can turn by dragging or with the arrow keys (double-click resets it), its hitbox, and its properties and stats. Blocks show every state and their collision shape.</p>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img src="../assets/shots/blocks.webp" width="1600" height="900" loading="lazy" alt="The Blocks tab with Grindstone selected, showing a 3D preview with its 12 collision boxes outlined and geometry properties below.">
+            <figcaption>A grindstone's collision shape.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="../assets/shots/entities.webp" width="1600" height="900" loading="lazy" alt="The Entities tab with Zombie selected, showing its model inside a hitbox of 0.6 by 0.6 by 1.95 blocks.">
+            <figcaption>A zombie's hitbox, 0.6 × 0.6 × 1.95 blocks.</figcaption>
+          </figure>
+        </div>
+
+        <h3 id="mob-drops"><a class="anchor" href="#mob-drops">Mob drops</a></h3>
+        <p>In the entity encyclopedia, each mob lists its loot: the exact chance of each drop and the average count, without Looting and with Looting III. Variants are included, such as drops when the mob is burning, and each size of slime and magma cube.</p>
+        <p>Drop chances are read from the server's loot tables, so they include data-pack changes. They need Pocket on the server, and are always available in singleplayer.</p>
+        <figure class="shot">
+          <img src="../assets/shots/drops.webp" width="1600" height="900" loading="lazy" alt="A zombie's drops: Rotten Flesh 66.7 percent, 0 to 2, and 94.4 percent with Looting III, 0 to 5; Iron Ingot, Carrot and Potato 0.83 percent; and more.">
+          <figcaption>A zombie's drops, without Looting and with Looting III.</figcaption>
+        </figure>
+      </section>
+
+      <section aria-labelledby="commands">
+        <h2 id="commands"><i class="sprite commands"></i><a class="anchor" href="#commands">Command tools</a></h2>
+
+        <h3 id="give-summon"><a class="anchor" href="#give-summon">Give and summon</a></h3>
+        <p>Open the Give &amp; summon tab, or type <code>/pocket give</code> or <code>/pocket summon</code>. Pick an item or entity from the inventory on the left; double-click an item to give it right away.</p>
+        <ul>
+          <li>For items, set the count, name, lore and rarity, enchantments, trims, attributes and a custom icon.</li>
+          <li>For entities, set entity-specific data, equipment, effects and riders, and whether to spawn at your feet or where you aim.</li>
+        </ul>
+        <p>The command builds at the bottom as you go. <strong>Give</strong> or <strong>Summon</strong> runs it, <strong>Copy</strong> copies it, and <strong>Edit as text</strong> opens it in the command editor.</p>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img src="../assets/shots/give.webp" width="1600" height="900" loading="lazy" alt="Give and summon with a diamond sword: count, name and rarity fields, then enchantment rows with level fields. The give command is at the bottom.">
+            <figcaption>An enchanted diamond sword.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="../assets/shots/summon.webp" width="1600" height="900" loading="lazy" alt="Give and summon on the Entities side with a creeper selected: spawn position, name and behavior switches, with the summon command at the bottom.">
+            <figcaption>A creeper, with behavior switches.</figcaption>
+          </figure>
+        </div>
+
+        <h3 id="command-editor"><a class="anchor" href="#command-editor">Command editor</a></h3>
+        <p>Press <kbd>Ctrl</kbd>&#8202;<kbd>E</kbd> (<kbd>Cmd</kbd>&#8202;<kbd>E</kbd> on Mac) in chat to take what you've typed into the editor, or type <code>/pocket command [command]</code>. While you type a command in chat, a button beside it opens the editor too. The editor has room for long commands over several lines, colors the syntax, and completes with <kbd>Tab</kbd>.</p>
+        <p>Below the text, each part of the command gets a field: selectors, coordinates, items, blocks and NBT each open a picker built for them.</p>
+        <figure class="shot">
+          <img src="../assets/shots/command-editor.webp" width="1600" height="900" loading="lazy" alt="The Commands tab with a give command in the editor. Below it, Command parts lists command, targets, item and count, each with a field and an Edit button.">
+          <figcaption>A give command split into its parts.</figcaption>
+        </figure>
+
+        <h3 id="command-blocks"><a class="anchor" href="#command-blocks">Command blocks</a></h3>
+        <p>In a command block, long commands wrap so you can read all of them. The <strong>Relative</strong> / <strong>Absolute</strong> button converts every coordinate between <code>~</code> offsets from the block and world coordinates.</p>
+        <figure class="shot">
+          <img src="../assets/shots/command-block.webp" width="1260" height="719" loading="lazy" alt="The command block screen with the command fill 1 5 1 3 7 3 minecraft:glass and an Absolute button beside it.">
+          <figcaption>A command block's coordinates after converting to absolute.</figcaption>
+        </figure>
+      </section>
+
+      <section aria-labelledby="server">
+        <h2 id="server"><i class="sprite library"></i><a class="anchor" href="#server">Server setup</a></h2>
+        <p>Pocket works on vanilla servers. Installing the same JAR on a Fabric server is optional, and gives players more.</p>
+
+        <h3 id="server-adds"><a class="anchor" href="#server-adds">What it adds</a></h3>
+        <ul>
+          <li>Exact entity positions, hitboxes, explosion rays and entity data, instead of client estimates.</li>
+          <li>Map chunks players haven't explored and updates to ones they have, <a href="#map-sync">map sync</a>, and the <a href="#map-3d">3D view</a>.</li>
+          <li><a href="#mob-drops">Mob drop chances</a> from the server's loot tables, data packs included.</li>
+        </ul>
+
+        <h3 id="server-config"><a class="anchor" href="#server-config">Settings</a></h3>
+        <p>On first start, the server creates <code>config/pocket/server.json</code>. Edits to it apply while the server runs. The map features are for operators only by default; the host of a singleplayer or LAN world counts as one.</p>
+        <div class="table-scroll">
+          <table class="config stack">
+            <thead>
+              <tr><th scope="col">Key</th><th scope="col">Default</th><th scope="col">What it does</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>allowMapFill</code><br><code>mapFillOperatorsOnly</code></td><td data-label="Default"><code>true</code><br><code>true</code></td><td data-label="Does">Send map chunks a player hasn't explored, and updates to ones they have. Reveals unexplored terrain.</td></tr>
+              <tr><td><code>allowMapSync</code><br><code>mapSyncOperatorsOnly</code></td><td data-label="Default"><code>true</code><br><code>true</code></td><td data-label="Does">Let players who may fill the map sync a whole dimension at once. Reveals how far the world was explored and, from save times, roughly where players were recently.</td></tr>
+              <tr><td><code>allowFastMapSync</code><br><code>fastMapSyncOperatorsOnly</code></td><td data-label="Default"><code>true</code><br><code>true</code></td><td data-label="Does">Let players who may sync do it as fast as the server can read the chunks, past <code>mapFillChunksPerSecond</code>. Keeps the server's disk busy while it runs.</td></tr>
+              <tr><td><code>allow3DView</code><br><code>view3DOperatorsOnly</code></td><td data-label="Default"><code>true</code><br><code>true</code></td><td data-label="Does">Stream blocks for the 3D view, underground included. Works like X-ray.</td></tr>
+              <tr><td><code>max3DAreaChunks</code></td><td data-label="Default"><code>256</code></td><td data-label="Does">The largest area, in chunks, the 3D view may show at once (1–1024).</td></tr>
+              <tr><td><code>mapFillChunksPerSecond</code></td><td data-label="Default"><code>64</code></td><td data-label="Does">Map chunks per second for each player, shared with map sync, which gets what the map view leaves (1–2048). Checking an unchanged chunk costs ⅛; reading a region's header for a sync costs 1. A fast sync skips this rate.</td></tr>
+              <tr><td><code>view3DChunksPerSecond</code></td><td data-label="Default"><code>16</code></td><td data-label="Does">3D chunks per second for each player (1–512).</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">If <code>server.json</code> can't be read when the server starts, the map features stay off until the file is fixed. A broken edit while the server runs keeps the settings already in use.</p>
+
+        <h3 id="pocketserver"><a class="anchor" href="#pocketserver">Changing them in game</a></h3>
+        <p>Admins, and the host of a singleplayer or LAN world, can change settings in game or from the server console. Changes are saved to the file and apply at once.</p>
+        <ul>
+          <li><code>/pocketserver</code> lists every setting.</li>
+          <li><code>/pocketserver &lt;key&gt;</code> explains one.</li>
+          <li><code>/pocketserver &lt;key&gt; &lt;value&gt;</code> changes it.</li>
+        </ul>
+        <p>While the file can't be read, <code>/pocketserver</code> leaves it alone so the edits in it aren't lost.</p>
+      </section>
+
+      <section aria-labelledby="help">
+        <h2 id="help"><a class="anchor" href="#help">Troubleshooting</a></h2>
+
+        <h3 id="help-overlays">Nothing shows in the world</h3>
+        <p>Overlays start off. Open Settings with <kbd>U</kbd> and turn on the ones you want, for example <strong>Range overlays</strong> under Ranges or <strong>Explosion overlays</strong> under Explosions.</p>
+
+        <h3 id="help-3d">The 3D button is disabled</h3>
+        <p>Its tooltip says why. The 3D view needs singleplayer or a server with Pocket, and the server may limit it to operators or turn it off. Zooming out past the area the server allows (<code>max3DAreaChunks</code>) also disables it until you zoom back in.</p>
+
+        <h3 id="help-map">The map only shows where I've been</h3>
+        <p>On a server without Pocket, the map records only the chunks your game loads. With Pocket on the server, operators get unexplored chunks and map sync by default; admins can open them to everyone in <a href="#server-config"><code>server.json</code></a>.</p>
+
+        <h3 id="help-drops">Mob drops are missing</h3>
+        <p>Drop chances come from the server's loot tables, so they need Pocket on the server. They always work in singleplayer.</p>
+
+        <h3 id="help-teleport">Teleport here is greyed out</h3>
+        <p>Teleporting needs cheats or operator permission. To another dimension, use <code>/execute</code> instead.</p>
+
+        <h3 id="help-key">A key does nothing</h3>
+        <p>Only <kbd>U</kbd> and <kbd>M</kbd> are set by default. Set the others, or fix a conflict, in Options → Controls → Key Binds.</p>
+
+        <p>Still stuck? <a href="https://github.com/oQyDhYGf/pocket/issues">Open an issue on GitHub</a> with your Minecraft and Pocket versions and what you expected to happen.</p>
+      </section>
+
+      <section aria-labelledby="build">
+        <h2 id="build"><a class="anchor" href="#build">Building from source</a></h2>
+        <p>You need Java 25. From a clone of the <a href="https://github.com/oQyDhYGf/pocket">repository</a>:</p>
+        <ul>
+          <li><code>./gradlew assemble</code> builds the mod into <code>build/libs/pocket-&lt;version&gt;.jar</code>.</li>
+          <li><code>./gradlew build</code> also runs the unit tests and the formatting and translation checks (needs <code>python3</code>).</li>
+          <li><code>./gradlew runClientGameTest -PgameTests=map</code> runs the client game tests in a Minecraft window. Name categories separated by commas, or leave out <code>-PgameTests</code> to run them all.</li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div>
+        <p>Pocket is open source under the MIT license.</p>
+        <p><a href="https://github.com/oQyDhYGf/pocket">Source code</a>&ensp; <a href="https://github.com/oQyDhYGf/pocket/issues">Report a problem</a>&ensp; <a href="https://github.com/oQyDhYGf/pocket/releases">Releases</a></p>
+      </div>
+      <p class="legal">Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.</p>
+    </div>
+  </footer>
+
+  <script src="../assets/site.js" defer></script>
+</body>
+</html>

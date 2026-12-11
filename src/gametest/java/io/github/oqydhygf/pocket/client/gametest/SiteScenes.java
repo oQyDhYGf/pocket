@@ -1,0 +1,280 @@
+package io.github.oqydhygf.pocket.client.gametest;
+
+import io.github.oqydhygf.pocket.client.PocketClient;
+import io.github.oqydhygf.pocket.client.screen.MapScreen;
+import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
+import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import java.util.Random;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+
+/** Opt-in singleplayer photo world for the guide. Run with -PgameTests=site. */
+@SuppressWarnings("UnstableApiUsage")
+public final class SiteScenes implements FabricClientGameTest {
+    private ServerLevel level;
+
+    private void put(int x, int y, int z, Block block) {
+        var state = block.defaultBlockState();
+        if (block instanceof LeavesBlock) state = state.setValue(LeavesBlock.PERSISTENT, true);
+        level.setBlock(new BlockPos(x, y, z), state, 2);
+    }
+
+    private void box(int a, int b, int c, int d, int e, int f, Block block) {
+        for (int x = a; x <= d; x++)
+            for (int z = c; z <= f; z++) for (int y = b; y <= e; y++) put(x, y, z, block);
+    }
+
+    private int height(int x, int z) {
+        double shore = Math.hypot(x * 0.82, z + 6) + 2 * Math.sin(x * .31) + 2 * Math.cos(z * .39);
+        double hills = Math.max(0, Math.abs(x) - 17) * .39 + Math.max(0, z - 23) * .54;
+        return shore < 16
+                ? 7
+                : 10 + (int) (hills * (1 + .35 * Math.cos(x * .26) + .25 * Math.sin(z * .26)));
+    }
+
+    private void tree(int x, int z, int h) {
+        int y = height(x, z);
+        for (int k = 2; k <= h; k++) {
+            int r = k == h ? 0 : k >= h - 2 ? 1 : k % 2 == 0 ? 2 : 1;
+            for (int i = -r; i <= r; i++)
+                for (int j = -r; j <= r; j++)
+                    if (Math.abs(i) + Math.abs(j) <= r + 1)
+                        put(x + i, y + k, z + j, Blocks.SPRUCE_LEAVES);
+        }
+        box(x, y + 1, z, x, y + h - 1, z, Blocks.SPRUCE_LOG);
+    }
+
+    private void build(ServerLevel world) {
+        level = world;
+        var random = new Random(30);
+        for (int x = -46; x <= 46; x++)
+            for (int z = -37; z <= 54; z++) {
+                int y = height(x, z);
+                box(x, Math.min(7, y - 4), z, x, y - 1, z, Blocks.STONE);
+                put(
+                        x,
+                        y,
+                        z,
+                        y < 10 ? Blocks.SAND : y > 27 ? Blocks.SNOW_BLOCK : Blocks.GRASS_BLOCK);
+                if (y < 10) box(x, y + 1, z, x, 9, z, Blocks.WATER);
+                else if (y < 25 && random.nextInt(7) == 0)
+                    put(
+                            x,
+                            y + 1,
+                            z,
+                            switch (random.nextInt(4)) {
+                                case 0 -> Blocks.POPPY;
+                                case 1 -> Blocks.OXEYE_DAISY;
+                                default -> Blocks.SHORT_GRASS;
+                            });
+            }
+        for (int i = 0; i < 330; i++) {
+            int x = random.nextInt(84) - 42, z = random.nextInt(84) - 34;
+            if (height(x, z) >= 10 && (Math.abs(x) > 14 || z > 24 || z < -26))
+                tree(x, z, 6 + random.nextInt(7));
+        }
+        for (int x : new int[] {-12, -9, 10, 13}) tree(x, 17, 9 + random.nextInt(5));
+        box(-6, 10, 10, 6, 10, 21, Blocks.COBBLESTONE);
+        box(-5, 11, 12, 5, 15, 20, Blocks.OAK_PLANKS);
+        for (int x : new int[] {-5, -1, 1, 5}) box(x, 11, 12, x, 15, 12, Blocks.SPRUCE_LOG);
+        for (int x : new int[] {-4, 2}) {
+            box(x, 12, 12, x + 2, 13, 12, Blocks.SEA_LANTERN);
+            box(
+                    x,
+                    12,
+                    11,
+                    x + 2,
+                    13,
+                    11,
+                    Blocks.STAINED_GLASS.pick(net.minecraft.world.item.DyeColor.ORANGE));
+        }
+        for (int i = 0; i <= 6; i++) {
+            int w = 6 - i;
+            box(-w, 15 + i, 12, w, 15 + i, 20, Blocks.OAK_PLANKS);
+            for (int x : new int[] {-w, w}) {
+                box(x, 15 + i, 10, x, 15 + i, 22, Blocks.RED_SANDSTONE);
+                put(x, 15 + i, 10, Blocks.DARK_OAK_PLANKS);
+            }
+        }
+        box(-1, 17, 12, 1, 18, 12, Blocks.SHROOMLIGHT);
+        box(-4, 17, 17, -3, 22, 18, Blocks.BRICKS);
+        box(0, 11, 12, 0, 13, 12, Blocks.DARK_OAK_PLANKS);
+        box(-1, 10, -4, 1, 10, 11, Blocks.SPRUCE_PLANKS);
+        for (int x : new int[] {-2, 2})
+            for (int z : new int[] {-4, 2, 8}) {
+                box(x, 7, z, x, 11, z, Blocks.OAK_LOG);
+                put(x, 12, z, Blocks.LANTERN);
+            }
+        for (int x : new int[] {-10, 11}) {
+            int z = x < 0 ? 10 : 9;
+            box(x - 3, 15, z - 2, x + 3, 16, z + 2, Blocks.CHERRY_LEAVES);
+            box(x - 2, 17, z - 1, x + 2, 17, z + 1, Blocks.CHERRY_LEAVES);
+            box(x, 9, z, x, 15, z, Blocks.CHERRY_LOG);
+            for (int i = -3; i <= 3; i++)
+                for (int j = -2; j <= 2; j++) {
+                    if (Math.abs(i) + Math.abs(j) >= 5)
+                        box(x + i, 15, z + j, x + i, 16, z + j, Blocks.AIR);
+                    else if (random.nextBoolean()) put(x + i, 14, z + j, Blocks.CHERRY_LEAVES);
+                    if (i * i + j * j <= 6) put(x + i, 10, z + j, Blocks.GRASS_BLOCK);
+                }
+            box(x, 10, z, x, 15, z, Blocks.CHERRY_LOG);
+            box(x - 1, 18, z - 1, x + 1, 18, z + 1, Blocks.CHERRY_LEAVES);
+        }
+        box(-6, 11, 10, 6, 11, 10, Blocks.SPRUCE_SLAB);
+        box(-1, 11, 10, 1, 11, 10, Blocks.AIR);
+        for (int x : new int[] {-5, 5}) {
+            box(x, 11, 10, x, 15, 10, Blocks.SPRUCE_LOG);
+            put(x, 14, 9, Blocks.LANTERN);
+        }
+        box(-1, 17, 11, 1, 18, 11, Blocks.GLASS_PANE);
+        for (int x : new int[] {-1, 1}) box(x, 11, 11, x, 14, 11, Blocks.DARK_OAK_LOG);
+        box(0, 11, 12, 0, 12, 12, Blocks.SPRUCE_PLANKS);
+        for (int x : new int[] {-3, 3}) box(x, 11, 11, x, 11, 11, Blocks.FLOWER_POT);
+        for (int x : new int[] {-1, 1}) box(x, 16, 11, x, 16, 11, Blocks.DARK_OAK_PLANKS);
+        box(-2, 16, 11, 2, 16, 11, Blocks.SPRUCE_SLAB);
+        box(0, 14, 10, 0, 14, 12, Blocks.SPRUCE_LOG);
+        level = null;
+    }
+
+    @Override
+    public void runTest(ClientGameTestContext c) {
+        c.getInput().resizeWindow(1920, 1080);
+        try (var game = GameTestSupport.createWorld(c)) {
+            var server = game.getServer();
+            server.runCommand("gamerule minecraft:advance_time false");
+            server.runCommand("gamerule minecraft:spawn_mobs false");
+            server.runCommand("time set 3000");
+            server.runCommand("tp @a 0.5 11 -3 0 -7");
+            server.runOnServer(s -> build(s.overworld()));
+            game.getConnection().waitForClientboundPackets();
+            game.getConnection().waitForChunksRender();
+            c.setScreen(() -> null);
+            c.runOnClient(
+                    mc -> {
+                        if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
+                    });
+            c.waitTicks(45);
+            c.takeScreenshot("lake");
+            c.runOnClient(
+                    mc ->
+                            PocketClient.waypoints()
+                                    .add(
+                                            Waypoint.create(
+                                                    "Cabin",
+                                                    "minecraft:overworld",
+                                                    0,
+                                                    13,
+                                                    11,
+                                                    0xFFFFB74D)));
+            c.runOnClient(
+                    mc -> {
+                        mc.gui.hud.toggle();
+                        PocketClient.settings().waypointBeams.edit("true");
+                    });
+            server.runCommand("tp @a 0.5 11 -3 0 -6");
+            c.waitTicks(220);
+            c.takeScreenshot("lake-pin");
+            c.runOnClient(
+                    mc -> {
+                        MapScreen.open(mc, null);
+                    });
+            c.waitTicks(15);
+            c.runOnClient(mc -> ((MapScreen) mc.gui.screen()).setViewImmediate(0, 6, 2.52));
+            c.waitTicks(40);
+            c.getInput().setCursorPos(0, 0);
+            c.waitTicks(4);
+            c.takeScreenshot("lake-flat");
+            c.runOnClient(
+                    mc ->
+                            PocketClient.map()
+                                    .selection()
+                                    .selectArea("minecraft:overworld", -1, 0, 1, 0));
+            c.waitTicks(6);
+            c.takeScreenshot("lake-selection");
+            c.runOnClient(mc -> PocketClient.map().selection().clearAll());
+            c.runOnClient(
+                    mc ->
+                            MapScreenAccess.openContextMenu(
+                                    (MapScreen) mc.gui.screen(),
+                                    mc.gui.screen().width * .45,
+                                    mc.gui.screen().height * .45));
+            c.waitTicks(3);
+            c.takeScreenshot("lake-menu");
+            c.getInput().pressKey(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE);
+            c.waitTicks(4);
+            c.runOnClient(mc -> ((MapScreen) mc.gui.screen()).setViewImmediate(0, 10, 2.7));
+            c.waitTicks(5);
+            c.runOnClient(mc -> MapScreenAccess.setMode3D((MapScreen) mc.gui.screen(), true));
+            c.waitTicks(50);
+            c.runOnClient(mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), 2.45F, -.15F));
+            for (int i = 0; i < 4; i++) {
+                c.waitFor(mc -> PocketClient.map().voxelStream().isSettled(), 600);
+                c.waitTicks(8);
+                c.takeScreenshot("lake-orbit-" + i);
+                c.runOnClient(
+                        mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), .45F, -.05F));
+            }
+            c.setScreen(() -> null);
+            c.runOnClient(mc -> PocketClient.settings().waypointsInGame.edit("false"));
+            server.runCommand("tp @a 0.5 11 0.5 -44 21");
+            c.runOnClient(
+                    mc -> {
+                        if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
+                        var settings = PocketClient.settings();
+                        settings.blockHitboxes.edit("true");
+                        settings.blockHitboxMode.edit("Targeted block");
+                        settings.blockHitboxColor.edit("#55FFFFFE");
+                        settings.blockHitboxLineThickness.edit("4");
+                    });
+            c.waitTicks(12);
+            c.takeScreenshot("lake-box");
+            server.runCommand("tp @a 1.45 11 1.2 -39 7");
+            c.waitTicks(10);
+            c.takeScreenshot("lake-lantern");
+            server.runCommand(
+                    "summon piglin 0.5 11 4.5 {NoAI:1b,IsImmuneToZombification:1b,Rotation:[180f,0f]}");
+            server.runCommand("tp @a 0.5 11 0.5 0 12");
+            c.runOnClient(
+                    mc -> {
+                        PocketClient.settings().blockHitboxes.edit("false");
+                        PocketClient.settings().rangeLineThickness.edit("4");
+                    });
+            GameTestSupport.setToggle(c, "ranges.entities.piglin.pickup", true);
+            c.waitTicks(80);
+            c.takeScreenshot("lake-range");
+            server.runCommand("tp @a 1.3 11 0.5 11 12");
+            c.waitTicks(10);
+            c.takeScreenshot("lake-range-side");
+            server.runCommand("kill @e[type=piglin]");
+            server.runCommand("tp @a 0.5 11 -3 0 -7");
+            c.runOnClient(
+                    mc ->
+                            PocketClient.scans()
+                                    .start(
+                                            mc,
+                                            java.util.Set.of(Blocks.LANTERN),
+                                            new io.github.oqydhygf.pocket.client.scan.BlockScanner
+                                                    .Bounds(-7, 10, -5, 7, 18, 15)));
+            c.waitTicks(80);
+            c.takeScreenshot("lake-scan");
+            c.runOnClient(mc -> MapScreen.open(mc, null));
+            c.waitTicks(5);
+            c.runOnClient(
+                    mc -> {
+                        var screen = (MapScreen) mc.gui.screen();
+                        MapScreenAccess.setMode3D(screen, false);
+                        screen.setViewImmediate(0, 6, 2.52);
+                    });
+            c.waitTicks(30);
+            c.runOnClient(mc -> MapScreenAccess.setHeatmap((MapScreen) mc.gui.screen(), true));
+            c.waitTicks(10);
+            c.takeScreenshot("lake-heat");
+            c.setScreen(() -> null);
+        }
+    }
+}
