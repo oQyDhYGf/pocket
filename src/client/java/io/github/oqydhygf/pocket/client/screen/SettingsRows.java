@@ -15,6 +15,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import org.jspecify.annotations.Nullable;
 
 /** Constructs settings controls and lays out their rows from metadata. */
 final class SettingsRows {
@@ -59,21 +60,24 @@ final class SettingsRows {
                         width,
                         showHex,
                         ignored -> minecraft.gui.setScreen(new ColorPickerScreen(screen, color)));
+        String detail = color.displayValue();
+        String faces = faceFill(color);
+        if (faces != null) detail += "\n" + faces;
+        button.setTooltip(Tooltip.create(Component.literal(color.label() + "\n" + detail)));
+        return button;
+    }
+
+    /** How a color's faces are filled, or {@code null} for a color without faces. */
+    private static @Nullable String faceFill(Setting<?> color) {
         @SuppressWarnings("unchecked")
         Setting<Double> opacity = ((Setting<Integer>) color).faceOpacity();
         @SuppressWarnings("unchecked")
         Setting<Boolean> fill = ((Setting<Integer>) color).faceFill();
-        String detail = color.displayValue();
-        if (fill != null)
-            detail +=
-                    "\n"
-                            + (fill.get()
-                                    ? UiText.format(
-                                            "Faces filled at %s/255",
-                                            opacity == null ? "255" : opacity.displayValue())
-                                    : UiText.text("Faces not filled"));
-        button.setTooltip(Tooltip.create(Component.literal(color.label() + "\n" + detail)));
-        return button;
+        if (fill == null) return null;
+        return fill.get()
+                ? UiText.format(
+                        "Faces filled at %s/255", opacity == null ? "255" : opacity.displayValue())
+                : UiText.text("Faces not filled");
     }
 
     /** A number field that edits its setting as typed, keeping invalid text as a red draft. */
@@ -145,7 +149,8 @@ final class SettingsRows {
         private final int rangeGap;
         private boolean valid = true;
         private boolean endValid = true;
-        private String tooltipState = "";
+        // The tooltip last given to the row's fields; null until the first frame sets it.
+        private @Nullable String tooltipState;
 
         Row(String heading, SectionKey key) {
             this(heading, key, 0, null);
@@ -533,6 +538,11 @@ final class SettingsRows {
                                         : setting.displayValue()
                                                 + " – "
                                                 + rangeEnd.displayValue()));
+            // The swatch shows the color, but not how its faces are filled.
+            if (setting.kind() == Setting.Kind.COLOR) {
+                String faces = faceFill(setting);
+                if (faces != null) details.add(faces);
+            }
             if (!prerequisite.isEmpty())
                 details.add(UiText.format("Turn on %s for this to apply.", prerequisite));
             String tooltip = String.join("\n", details);
