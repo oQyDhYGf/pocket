@@ -20,7 +20,7 @@ import org.lwjgl.glfw.GLFW;
  * and Page Down change the hue.
  */
 final class HueSaturationPicker extends AbstractWidget {
-    private static final int STRIP = 10, GAP = 4, CELLS = 32;
+    private static final int STRIP = 10, GAP = 4, HUE_STOPS = 6;
     private final IntSupplier color;
     private final IntConsumer setRgb;
     private float hue, saturation, value;
@@ -67,27 +67,30 @@ final class HueSaturationPicker extends AbstractWidget {
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         sync();
         int size = squareSize(), x = getX(), y = getY();
-        for (int column = 0; column < CELLS; column++) {
-            for (int row = 0; row < CELLS; row++) {
-                int x0 = x + column * size / CELLS, x1 = x + (column + 1) * size / CELLS;
-                int y0 = y + row * size / CELLS, y1 = y + (row + 1) * size / CELLS;
-                float s = (column + 0.5F) / CELLS, v = 1 - (row + 0.5F) / CELLS;
-                graphics.fill(x0, y0, x1, y1, 0xFF000000 | Mth.hsvToRgb(hue, s, v));
-            }
-        }
+        // At a fixed hue, HSV is white blended toward the hue by saturation, then darkened by
+        // value: a gradient from white to the hue across, under one from clear to black down.
+        graphics.pose().pushMatrix();
+        // A quarter turn makes the gradient (top to bottom) run left to right.
+        graphics.pose().translate(x, y + size).rotate(-Mth.HALF_PI);
+        graphics.fillGradient(0, 0, size, size, 0xFFFFFFFF, 0xFF000000 | Mth.hsvToRgb(hue, 1, 1));
+        graphics.pose().popMatrix();
+        graphics.fillGradient(x, y, x + size, y + size, 0x00000000, 0xFF000000);
         graphics.outline(x - 1, y - 1, size + 2, size + 2, PocketStyle.LINE);
         int markX = x + Math.round(saturation * (size - 1));
         int markY = y + Math.round((1 - value) * (size - 1));
         graphics.outline(markX - 2, markY - 2, 5, 5, 0xFF000000);
         graphics.outline(markX - 1, markY - 1, 3, 3, 0xFFFFFFFF);
         int stripX = x + size + GAP;
-        for (int row = 0; row < size; row++)
-            graphics.fill(
+        // Between the six primaries and secondaries, hues change linearly: a gradient each.
+        for (int k = 0; k < HUE_STOPS; k++)
+            graphics.fillGradient(
                     stripX,
-                    y + row,
+                    y + k * size / HUE_STOPS,
                     stripX + STRIP,
-                    y + row + 1,
-                    0xFF000000 | Mth.hsvToRgb(row / (float) size, 1, 1));
+                    y + (k + 1) * size / HUE_STOPS,
+                    0xFF000000 | Mth.hsvToRgb(k / (float) HUE_STOPS, 1, 1),
+                    // The last stop is red again as hue 0: hsvToRgb does not wrap hue 1 around.
+                    0xFF000000 | Mth.hsvToRgb((k + 1) % HUE_STOPS / (float) HUE_STOPS, 1, 1));
         graphics.outline(stripX - 1, y - 1, STRIP + 2, size + 2, PocketStyle.LINE);
         int hueY = y + Math.round(hue * (size - 1));
         graphics.fill(stripX - 2, hueY - 1, stripX + STRIP + 2, hueY + 2, 0xFF000000);
