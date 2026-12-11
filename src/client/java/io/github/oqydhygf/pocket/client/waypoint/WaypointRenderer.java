@@ -137,11 +137,56 @@ public final class WaypointRenderer {
                         : Math.min(1.0F, (now - lastHudNanos) / 1e9F / FOCUS_FADE_SECONDS);
         lastHudNanos = now;
         focusShown.keySet().retainAll(labels.stream().map(l -> l.waypoint.id()).toList());
+        // Each marker and tag over the farther ones, their text included: labels apart share a
+        // layer, and one over a farther label's spot starts the next.
+        List<int[]> layer = new ArrayList<>();
         for (Label label : labels) {
-            drawLabel(graphics, font, label, width, step);
-            // Each marker and tag over the farther ones, their text included.
-            graphics.nextStratum();
+            String distance = distanceText(label.distance);
+            int[] box = labelBounds(font, label, distance);
+            if (overlapsAny(layer, box)) {
+                graphics.nextStratum();
+                layer.clear();
+            }
+            drawLabel(graphics, font, label, distance, width, step);
+            layer.add(box);
         }
+        // What the HUD draws next goes over the labels.
+        if (!labels.isEmpty()) graphics.nextStratum();
+    }
+
+    /**
+     * A box around all a label may draw, in GUI pixels ({@code x0, y0, x1, y1}): its tile, and its
+     * tag on whichever side of it it goes.
+     */
+    private static int[] labelBounds(Font font, Label label, String distance) {
+        Waypoint waypoint = label.waypoint;
+        int[] origin = MarkerIcons.tileOrigin(font, waypoint.symbol(), true);
+        int tile = MarkerIcons.tileWidth(font, waypoint.symbol());
+        // As drawWaypoint places the tag, plus room for shadows and whole pixels.
+        int tag =
+                MarkerIcons.TEXT_GAP
+                        + font.width(waypoint.name())
+                        + 6
+                        + font.width(distance)
+                        + PLATE_PAD
+                        + 2;
+        int x = (int) Math.floor(label.x);
+        int y = (int) Math.floor(label.y);
+        return new int[] {
+            x + origin[0] - tag,
+            y + origin[1] - 3,
+            x + origin[0] + tile + tag + 1,
+            y + origin[1] + Math.max(MarkerIcons.TILE_HEIGHT, 14) + 3
+        };
+    }
+
+    private static boolean overlapsAny(List<int[]> boxes, int[] box) {
+        for (int[] other : boxes) {
+            if (box[0] < other[2] && other[0] < box[2] && box[1] < other[3] && other[1] < box[3]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Projection of the world as drawn this frame, camera shake included. */
@@ -172,7 +217,12 @@ public final class WaypointRenderer {
      * looked at solid, with its name and distance beside it.
      */
     private void drawLabel(
-            GuiGraphicsExtractor graphics, Font font, Label label, int screenWidth, float step) {
+            GuiGraphicsExtractor graphics,
+            Font font,
+            Label label,
+            String distance,
+            int screenWidth,
+            float step) {
         Waypoint waypoint = label.waypoint;
         // In focus or not, switched with a short fade so a glance past it does not flicker.
         float target = label.focus >= 0.5F ? 1.0F : 0.0F;
@@ -184,7 +234,7 @@ public final class WaypointRenderer {
                 graphics,
                 font,
                 waypoint,
-                new Tag(waypoint.name(), distanceText(label.distance), false, ease),
+                new Tag(waypoint.name(), distance, false, ease),
                 label.x,
                 label.y,
                 1.0F,
