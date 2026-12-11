@@ -3,6 +3,8 @@ package io.github.oqydhygf.pocket.client.scan;
 import io.github.oqydhygf.pocket.client.render.PreparedGizmo;
 import io.github.oqydhygf.pocket.client.render.Strokes;
 import io.github.oqydhygf.pocket.config.Setting;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
@@ -140,6 +142,11 @@ final class ScanMeshes {
     static final int FRAME_BUDGET = 262_144;
 
     private long[] ringCosts = new long[0];
+    // The sections in view this frame, in the order they were found, and what each would cost.
+    private final LongArrayList visibleSections = new LongArrayList();
+    private final List<List<Mesh>> visibleMeshes = new ArrayList<>();
+    private final IntArrayList visibleRings = new IntArrayList();
+    private final LongArrayList visibleCosts = new LongArrayList();
 
     private interface SectionVisitor {
         void visit(long section, List<Mesh> meshes, int ring);
@@ -192,34 +199,9 @@ final class ScanMeshes {
         boolean faces = faceAlpha >= 0;
         if (ringCosts.length != radius + 1) ringCosts = new long[radius + 1];
         Arrays.fill(ringCosts, 0);
-        long[] total = {0};
-        visit(
-                scanIds,
-                cx,
-                cz,
-                radius,
-                frustum,
-                (section, values, ring) -> {
-                    long cost = cost(values, faces);
-                    ringCosts[ring] += cost;
-                    total[0] += cost;
-                });
-        if (total[0] == 0) return;
-        // Draw whole rings while they fit, then the next ring until the budget runs out.
-        int lastRing = radius;
-        long remaining = FRAME_BUDGET;
-        if (total[0] > FRAME_BUDGET) {
-            for (int ring = 0; ring <= radius; ring++) {
-                if (ringCosts[ring] > remaining) {
-                    lastRing = ring;
-                    break;
-                }
-                remaining -= ringCosts[ring];
-            }
-        }
-        int limit = lastRing;
-        long[] partial = {total[0] > FRAME_BUDGET ? remaining : Long.MAX_VALUE};
-        try (var ignored = Gizmos.withCollector(collector)) {
+        // One walk over the sections in view: what is drawn is picked from what it found.
+        long total = 0;
+        try {
             visit(
                     scanIds,
                     cx,
@@ -227,27 +209,58 @@ final class ScanMeshes {
                     radius,
                     frustum,
                     (section, values, ring) -> {
-                        if (ring > limit) return;
-                        if (ring == limit && total[0] > FRAME_BUDGET) {
-                            long cost = cost(values, faces);
-                            if (cost > partial[0]) return;
-                            partial[0] -= cost;
-                        }
-                        int x = SectionPos.x(section) << 4,
-                                y = SectionPos.y(section) << 4,
-                                z = SectionPos.z(section) << 4;
-                        for (Mesh mesh : values) {
-                            int color = mesh.color == null ? defaultColor : mesh.color;
-                            int fill = Strokes.fill(faces, Setting.withAlpha(color, faceAlpha));
-                            if (mesh.prepared == null) preparedMeshes.add(mesh);
-                            mesh.drawnFrame = frame;
-                            var properties =
-                                    Gizmos.addGizmo(mesh.gizmo(x, y, z, color, width, fill));
-                            if (throughWalls) properties.setAlwaysOnTop();
-                        }
+                        long cost = cost(values, faces);
+                        ringCosts[ring] += cost;
+                        visibleSections.add(section);
+                        visibleMeshes.add(values);
+                        visibleRings.add(ring);
+                        visibleCosts.add(cost);
                     });
+            for (int ring = 0; ring <= radius; ring++) total += ringCosts[ring];
+            if (total == 0) return;
+            // Draw whole rings while they fit, then the next ring until the budget runs out.
+            int limit = radius;
+            long remaining = FRAME_BUDGET;
+            if (total > FRAME_BUDGET) {
+                for (int ring = 0; ring <= radius; ring++) {
+                    if (ringCosts[ring] > remaining) {
+                        limit = ring;
+                        break;
+                    }
+                    remaining -= ringCosts[ring];
+                }
+            }
+            long partial = total > FRAME_BUDGET ? remaining : Long.MAX_VALUE;
+            try (var ignored = Gizmos.withCollector(collector)) {
+                for (int i = 0; i < visibleSections.size(); i++) {
+                    int ring = visibleRings.getInt(i);
+                    if (ring > limit) continue;
+                    if (ring == limit && total > FRAME_BUDGET) {
+                        long cost = visibleCosts.getLong(i);
+                        if (cost > partial) continue;
+                        partial -= cost;
+                    }
+                    long section = visibleSections.getLong(i);
+                    int x = SectionPos.x(section) << 4,
+                            y = SectionPos.y(section) << 4,
+                            z = SectionPos.z(section) << 4;
+                    for (Mesh mesh : visibleMeshes.get(i)) {
+                        int color = mesh.color == null ? defaultColor : mesh.color;
+                        int fill = Strokes.fill(faces, Setting.withAlpha(color, faceAlpha));
+                        if (mesh.prepared == null) preparedMeshes.add(mesh);
+                        mesh.drawnFrame = frame;
+                        var properties = Gizmos.addGizmo(mesh.gizmo(x, y, z, color, width, fill));
+                        if (throughWalls) properties.setAlwaysOnTop();
+                    }
+                }
+            }
+            Minecraft.getInstance().levelRenderer.addMainThreadGizmos(collector.drainGizmos());
+        } finally {
+            visibleSections.clear();
+            visibleMeshes.clear();
+            visibleRings.clear();
+            visibleCosts.clear();
         }
-        Minecraft.getInstance().levelRenderer.addMainThreadGizmos(collector.drainGizmos());
     }
 
     private static long cost(List<Mesh> meshes, boolean faces) {
