@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.client.scan;
 
+import io.github.oqydhygf.pocket.client.render.PreparedGizmo;
 import io.github.oqydhygf.pocket.client.render.Strokes;
 import io.github.oqydhygf.pocket.config.Setting;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import net.minecraft.gizmos.Gizmos;
 import net.minecraft.gizmos.SimpleGizmoCollector;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
+import org.jspecify.annotations.Nullable;
 
 final class ScanMeshes {
     private final Map<String, Map<Long, List<Mesh>>> byScan = new HashMap<>();
@@ -38,7 +40,58 @@ final class ScanMeshes {
         return byScan.getOrDefault(scanId, Map.of()).get(key);
     }
 
-    record Mesh(Integer color, int[] edges, int[] faces) {}
+    /**
+     * One color's marks in a section: its merged edges and faces, and while it is drawn, its lines
+     * and quads as prepared for how they were last drawn, so a frame only hands them on.
+     */
+    static final class Mesh {
+        private final Integer color;
+        private final int[] edges;
+        private final int[] faces;
+        private @Nullable PreparedGizmo prepared;
+        private int preparedColor;
+        private float preparedWidth;
+        private int preparedFill;
+        private long drawnFrame;
+
+        Mesh(Integer color, int[] edges, int[] faces) {
+            this.color = color;
+            this.edges = edges;
+            this.faces = faces;
+        }
+
+        /** Its own color, or {@code null} for the scan's. */
+        Integer color() {
+            return color;
+        }
+
+        /** Its lines and faces at section origin {@code (x, y, z)}, prepared again on a change. */
+        private PreparedGizmo gizmo(int x, int y, int z, int color, float width, int fill) {
+            if (prepared == null
+                    || preparedColor != color
+                    || preparedWidth != width
+                    || preparedFill != fill) {
+                prepared =
+                        new PreparedGizmo(
+                                List.of(
+                                        new BlockScanGizmo(
+                                                x, y, z, edges, color, width, faces, fill)));
+                preparedColor = color;
+                preparedWidth = width;
+                preparedFill = fill;
+            }
+            return prepared;
+        }
+    }
+
+    /**
+     * Prepared meshes are let go once not drawn for this many frames: they take about 100 bytes a
+     * line, which is only worth keeping for what stays on screen.
+     */
+    private static final int KEEP_PREPARED_FRAMES = 120;
+
+    private final List<Mesh> preparedMeshes = new ArrayList<>();
+    private long frame;
 
     void rebuild(ScanWorld world, String scanId, long section) {
         BitSet marks = world.data.getOrDefault(scanId, Map.of()).get(section);
@@ -100,6 +153,36 @@ final class ScanMeshes {
             int faceAlpha,
             float width,
             boolean throughWalls) {
+        frame++;
+        try {
+            draw(context, scanIds, defaultColor, faceAlpha, width, throughWalls);
+        } finally {
+            releaseUndrawn(frame - KEEP_PREPARED_FRAMES);
+        }
+    }
+
+    /** Lets go of every prepared mesh, while scans are not drawn. */
+    void releasePrepared() {
+        releaseUndrawn(Long.MAX_VALUE);
+    }
+
+    private void releaseUndrawn(long before) {
+        for (int i = preparedMeshes.size() - 1; i >= 0; i--) {
+            Mesh mesh = preparedMeshes.get(i);
+            if (mesh.drawnFrame >= before) continue;
+            mesh.prepared = null;
+            Mesh last = preparedMeshes.removeLast();
+            if (i < preparedMeshes.size()) preparedMeshes.set(i, last);
+        }
+    }
+
+    private void draw(
+            LevelExtractionContext context,
+            List<String> scanIds,
+            int defaultColor,
+            int faceAlpha,
+            float width,
+            boolean throughWalls) {
         if (scanIds.isEmpty()) return;
         int radius = Minecraft.getInstance().options.getEffectiveRenderDistance() + 1;
         var camera = context.camera().position();
@@ -155,19 +238,11 @@ final class ScanMeshes {
                                 z = SectionPos.z(section) << 4;
                         for (Mesh mesh : values) {
                             int color = mesh.color == null ? defaultColor : mesh.color;
+                            int fill = Strokes.fill(faces, Setting.withAlpha(color, faceAlpha));
+                            if (mesh.prepared == null) preparedMeshes.add(mesh);
+                            mesh.drawnFrame = frame;
                             var properties =
-                                    Gizmos.addGizmo(
-                                            new BlockScanGizmo(
-                                                    x,
-                                                    y,
-                                                    z,
-                                                    mesh.edges,
-                                                    color,
-                                                    width,
-                                                    mesh.faces,
-                                                    Strokes.fill(
-                                                            faces,
-                                                            Setting.withAlpha(color, faceAlpha))));
+                                    Gizmos.addGizmo(mesh.gizmo(x, y, z, color, width, fill));
                             if (throughWalls) properties.setAlwaysOnTop();
                         }
                     });

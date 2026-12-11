@@ -1117,7 +1117,10 @@ public final class BlockScanner {
     }
 
     public void extract(LevelExtractionContext context) {
-        if (context.level() != level || active == null || !settings.overlays.get()) return;
+        if (context.level() != level || active == null) return;
+        // Hidden scans keep no prepared lines in memory.
+        if (!settings.overlays.get() || !settings.scans.get()) active.meshes.releasePrepared();
+        if (!settings.overlays.get()) return;
         if (settings.scans.get())
             active.meshes.extract(
                     context,
