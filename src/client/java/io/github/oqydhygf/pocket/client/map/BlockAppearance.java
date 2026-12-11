@@ -134,6 +134,8 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     private final AtomicReferenceArray<VoxelMeshBuilder.Quad[]> entityQuads;
     private final VoxelMeshBuilder.Fluid[] fluidLooks;
     private final byte[] flags;
+    // 3D: the sides (bit = direction) whose occlusion shape is the whole block face.
+    private final byte[] fullSides;
     private volatile boolean cutoutLeaves = true;
     private final float[] plainUv;
     private final int signature;
@@ -179,6 +181,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         this.entityQuads = new AtomicReferenceArray<>(stateCount);
         this.fluidLooks = new VoxelMeshBuilder.Fluid[stateCount];
         this.flags = new byte[stateCount];
+        this.fullSides = new byte[stateCount];
         build3D();
         Map<TextureAtlasSprite, Integer> averages = new IdentityHashMap<>();
         Map<TextureAtlasSprite, Integer> petalColors = new IdentityHashMap<>();
@@ -304,6 +307,18 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
                 blockFailed(state, "ambient occlusion", error);
             }
             flags[id] = (byte) f;
+            try {
+                int sides = 0;
+                for (Direction direction : DIRECTIONS) {
+                    if (state.getFaceOcclusionShape(direction) == Shapes.block()) {
+                        sides |= 1 << direction.ordinal();
+                    }
+                }
+                fullSides[id] = (byte) sides;
+            } catch (RuntimeException | LinkageError error) {
+                // Left to the game's own test, face by face.
+                blockFailed(state, "face culling", error);
+            }
             FluidState fluid = state.getFluidState();
             if (fluid.isEmpty()) continue;
             FluidModel model = fluids.get(fluid);
@@ -1286,6 +1301,9 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
                 && (flags[neighborId] & LEAVES) != 0) {
             return false;
         }
+        // The game's first test, from the table: a neighbor whose side toward the face is the
+        // whole block face hides it. Most faces of buried blocks end here.
+        if ((fullSides[neighborId] & (1 << (face ^ 1))) != 0) return false;
         BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
         BlockState neighbor = Block.BLOCK_STATE_REGISTRY.byId(neighborId);
         if (state == null || neighbor == null) return true;
