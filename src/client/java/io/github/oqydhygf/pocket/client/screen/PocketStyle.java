@@ -213,14 +213,16 @@ final class PocketStyle {
 
     static void colorSample(
             GuiGraphicsExtractor graphics, int x, int y, int width, int height, int color) {
-        for (int row = 0; row < height; row += 4)
-            for (int column = 0; column < width; column += 4)
-                graphics.fill(
-                        x + column,
-                        y + row,
-                        x + Math.min(column + 4, width),
-                        y + Math.min(row + 4, height),
-                        ((row + column) / 4 & 1) == 0 ? 0xFFB0B0B0 : 0xFF606060);
+        // The checkerboard only shows through a see-through color.
+        if (color >>> 24 != 0xFF)
+            for (int row = 0; row < height; row += 4)
+                for (int column = 0; column < width; column += 4)
+                    graphics.fill(
+                            x + column,
+                            y + row,
+                            x + Math.min(column + 4, width),
+                            y + Math.min(row + 4, height),
+                            ((row + column) / 4 & 1) == 0 ? 0xFFB0B0B0 : 0xFF606060);
         graphics.fill(x, y, x + width, y + height, color);
     }
 
