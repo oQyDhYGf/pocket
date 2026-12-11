@@ -253,7 +253,7 @@ public final class PocketSettings {
                         .withUnit("blocks")
                         .requires(wallHelper);
         wallMessage =
-                blockedMessage("mining.wall.message", "Wall helper message")
+                blockedMessage("mining.wall.message", UiText.mark("Wall helper message"))
                         .inSection("Wall helper", 0)
                         .requires(wallHelper);
         floorHelper =
@@ -265,7 +265,7 @@ public final class PocketSettings {
                                 false)
                         .inSection("Floor helper", 10);
         floorMessage =
-                blockedMessage("mining.floor.message", "Floor helper message")
+                blockedMessage("mining.floor.message", UiText.mark("Floor helper message"))
                         .inSection("Floor helper", 10)
                         .requires(floorHelper);
         miningBypassSneaking =
