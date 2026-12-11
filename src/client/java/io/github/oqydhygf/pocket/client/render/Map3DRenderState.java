@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.render;
 
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import io.github.oqydhygf.pocket.client.map.TranslucentIndexBuffer;
 import java.util.List;
 import java.util.Objects;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -34,7 +35,9 @@ public record Map3DRenderState(
         implements PictureInPictureRenderState {
     /**
      * One chunk's mesh. {@code batches} holds {@code (key, quadCount)} pairs in vertex order (see
-     * {@code VoxelMeshBuilder.batchKey}): quads grouped by texture and render layer.
+     * {@code VoxelMeshBuilder.batchKey}): quads grouped by texture and render layer. {@code
+     * translucent} draws its see-through quads back to front, or is {@code null} when their order
+     * does not matter.
      */
     public record ChunkDraw(
             int chunkX,
@@ -43,7 +46,8 @@ public record Map3DRenderState(
             int maxY,
             GpuBuffer vertexBuffer,
             int quadCount,
-            int[] batches) {}
+            int[] batches,
+            @Nullable TranslucentIndexBuffer translucent) {}
 
     public Map3DRenderState(
             List<ChunkDraw> draws,

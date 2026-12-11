@@ -444,6 +444,17 @@ public final class MapScreen extends Screen {
         return screenPos(x, 0, z);
     }
 
+    /** Where a world point is on screen, in GUI pixels, or null behind the 3D camera (tests). */
+    double[] screenPosForTest(double x, double y, double z) {
+        return screenPos(x, y, z);
+    }
+
+    /** Holds the 3D view's focus at height {@code y}, whatever the ground there (tests). */
+    void setFocusYForTest(double y) {
+        focusY = targetFocusY = y;
+        followTerrain = false;
+    }
+
     /** Where a waypoint's spot is on screen, in GUI pixels, or null when off view (tests). */
     double[] waypointScreenPosForTest(Waypoint waypoint) {
         return waypointScreenPos(waypoint);

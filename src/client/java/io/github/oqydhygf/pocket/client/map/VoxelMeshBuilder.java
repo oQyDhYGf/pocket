@@ -20,8 +20,8 @@ import org.jspecify.annotations.Nullable;
  * water.
  *
  * <p>Quads are grouped into batches by texture and render layer (solid, cutout, translucent), one
- * after another in the vertex bytes. Translucent quads are ordered bottom to top, so surfaces seen
- * from above blend back to front.
+ * after another in the vertex bytes. The see-through quads of the block atlas come with what it
+ * takes to draw them back to front from any side ({@link BuiltMesh#translucent}).
  */
 public final class VoxelMeshBuilder {
     public static final int VERTEX_BYTES = 24; // 3 floats + 2 floats + RGBA
@@ -210,13 +210,18 @@ public final class VoxelMeshBuilder {
 
     /**
      * Built chunk geometry. {@code batches} holds {@code (key, quadCount)} pairs in the order their
-     * quads appear in {@code vertexBytes}; see {@link #batchKey}.
+     * quads appear in {@code vertexBytes}; see {@link #batchKey}. {@code translucent} orders the
+     * quads of the {@link #SORTED_KEY} batch, or is {@code null} when their order does not matter.
      */
-    public record BuiltMesh(byte[] vertexBytes, int quadCount, int[] batches) {
-        public static final BuiltMesh EMPTY = new BuiltMesh(new byte[0], 0, new int[0]);
+    public record BuiltMesh(
+            byte[] vertexBytes,
+            int quadCount,
+            int[] batches,
+            @Nullable TranslucentQuads translucent) {
+        public static final BuiltMesh EMPTY = new BuiltMesh(new byte[0], 0, new int[0], null);
 
         /** Returned (by identity) for a chunk with more than {@link #MAX_QUADS} quads. */
-        public static final BuiltMesh TOO_LARGE = new BuiltMesh(new byte[0], 0, new int[0]);
+        public static final BuiltMesh TOO_LARGE = new BuiltMesh(new byte[0], 0, new int[0], null);
 
         /** Quads drawn in {@code layer}, over all textures. */
         public int layerQuads(int layer) {
@@ -241,6 +246,9 @@ public final class VoxelMeshBuilder {
         return key % LAYERS;
     }
 
+    /** The batch drawn back to front: see-through quads on the block atlas (texture slot 0). */
+    public static final int SORTED_KEY = batchKey(0, LAYER_TRANSLUCENT);
+
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
     /** Thrown (preallocated, no stack trace) to stop a build at {@link #MAX_QUADS}. */
@@ -255,7 +263,8 @@ public final class VoxelMeshBuilder {
     private static final class Batch {
         byte[] out = new byte[16 * 1024];
         int len;
-        float[] keys = new float[64];
+        // The block cell of each quad (see TranslucentQuads.cell).
+        int[] cells = new int[64];
         int quads;
     }
 
@@ -287,7 +296,7 @@ public final class VoxelMeshBuilder {
         void releaseIfOversized() {
             long retained = 0;
             for (Batch b : batches) {
-                if (b != null) retained += b.out.length + 4L * b.keys.length;
+                if (b != null) retained += b.out.length + 4L * b.cells.length;
             }
             if (retained > MAX_RETAINED_SCRATCH_BYTES) batches = new Batch[8];
         }
@@ -315,11 +324,11 @@ public final class VoxelMeshBuilder {
             b.len = p + VERTEX_BYTES;
         }
 
-        /** Ends a quad of four vertices; {@code sortY} orders translucent quads. */
-        void endQuad(Batch b, float sortY) {
+        /** Ends a quad of four vertices made by the block at chunk-local {@code (x, y, z)}. */
+        void endQuad(Batch b, int x, int y, int z) {
             if (++totalQuads > MAX_QUADS) throw TooLarge.INSTANCE;
-            if (b.quads == b.keys.length) b.keys = Arrays.copyOf(b.keys, b.keys.length * 2);
-            b.keys[b.quads++] = sortY;
+            if (b.quads == b.cells.length) b.cells = Arrays.copyOf(b.cells, b.cells.length * 2);
+            b.cells[b.quads++] = TranslucentQuads.cell(x, y, z);
         }
 
         private static void putFloat(byte[] dst, int pos, float v) {
@@ -349,33 +358,19 @@ public final class VoxelMeshBuilder {
             if (count == 0) return BuiltMesh.EMPTY;
             byte[] out = new byte[bytes];
             int[] keys = new int[count * 2];
+            TranslucentQuads translucent = null;
             int p = 0;
             int k = 0;
             for (int key = 0; key < batches.length; key++) {
                 Batch b = batches[key];
                 if (b == null || b.quads == 0) continue;
-                if (batchLayer(key) == LAYER_TRANSLUCENT && b.quads > 1) {
-                    // Bottom to top (stable): surfaces seen from above blend back to front.
-                    long[] order = new long[b.quads];
-                    for (int i = 0; i < b.quads; i++) {
-                        int bits = Float.floatToIntBits(b.keys[i]);
-                        bits ^= (bits >> 31) & 0x7FFFFFFF;
-                        order[i] = ((long) bits << 32) | i;
-                    }
-                    Arrays.sort(order);
-                    for (long entry : order) {
-                        int i = (int) entry;
-                        System.arraycopy(b.out, i * QUAD_BYTES, out, p, QUAD_BYTES);
-                        p += QUAD_BYTES;
-                    }
-                } else {
-                    System.arraycopy(b.out, 0, out, p, b.len);
-                    p += b.len;
-                }
+                if (key == SORTED_KEY) translucent = TranslucentQuads.of(b.out, b.cells, b.quads);
+                System.arraycopy(b.out, 0, out, p, b.len);
+                p += b.len;
                 keys[k++] = key;
                 keys[k++] = b.quads;
             }
-            return new BuiltMesh(out, bytes / QUAD_BYTES, keys);
+            return new BuiltMesh(out, bytes / QUAD_BYTES, keys, translucent);
         }
 
         /**
@@ -596,7 +591,7 @@ public final class VoxelMeshBuilder {
                                     uv[v * 2 + 1],
                                     occluded ? vertexColor(color, shade * ao[v]) : flat);
                         }
-                        s.endQuad(b, oy + (p[1] + p[4] + p[7] + p[10]) * 0.25f);
+                        s.endQuad(b, x, wy, z);
                     }
                 }
             }
@@ -874,7 +869,7 @@ public final class VoxelMeshBuilder {
             s.putVertex(batch, x, y + hSW, z + 1, u01, v01, rgba);
             s.putVertex(batch, x + 1, y + hSE, z + 1, u10, v10, rgba);
             s.putVertex(batch, x + 1, y + hNE, z, u11, v11, rgba);
-            s.endQuad(batch, y + (hNW + hSW + hSE + hNE) * 0.25f);
+            s.endQuad(batch, x, y, z);
         }
 
         if (renderDown) {
@@ -885,7 +880,7 @@ public final class VoxelMeshBuilder {
             s.putVertex(batch, x + 1, by, z, still[2], still[1], rgba);
             s.putVertex(batch, x + 1, by, z + 1, still[2], still[3], rgba);
             s.putVertex(batch, x, by, z + 1, still[0], still[3], rgba);
-            s.endQuad(batch, by);
+            s.endQuad(batch, x, y, z);
         }
 
         for (int face = NORTH; face <= EAST; face++) {
@@ -943,19 +938,18 @@ public final class VoxelMeshBuilder {
             float v02 = v(sprite, (1.0f - hh1) * 0.5f);
             float v1 = v(sprite, 0.5f);
             int rgba = vertexColor(argb, FACE_SHADE[face]);
-            float sortY = y + (hh0 + hh1 + 2 * bottom) * 0.25f;
             s.putVertex(batch, x0, y + hh0, z0, u0, v01, rgba);
             s.putVertex(batch, x1, y + hh1, z1, u1, v02, rgba);
             s.putVertex(batch, x1, y + bottom, z1, u1, v1, rgba);
             s.putVertex(batch, x0, y + bottom, z0, u0, v1, rgba);
-            s.endQuad(batch, sortY);
+            s.endQuad(batch, x, y, z);
             if (!overlay && translucent) {
                 // The far side of see-through fluid shows through its near side.
                 s.putVertex(batch, x0, y + hh0, z0, u0, v01, rgba);
                 s.putVertex(batch, x0, y + bottom, z0, u0, v1, rgba);
                 s.putVertex(batch, x1, y + bottom, z1, u1, v1, rgba);
                 s.putVertex(batch, x1, y + hh1, z1, u1, v02, rgba);
-                s.endQuad(batch, sortY);
+                s.endQuad(batch, x, y, z);
             }
         }
     }
@@ -1038,7 +1032,7 @@ public final class VoxelMeshBuilder {
                 s.putVertex(b, x1, y1, z0, u1, v0, rgba);
             }
         }
-        s.endQuad(b, (y0 + y1) * 0.5f);
+        s.endQuad(b, (int) x0, (int) Math.floor(y0), (int) z0);
     }
 
     /** Depth of the walls hanging below a preview column at chunk borders, hiding seams. */
@@ -1184,7 +1178,7 @@ public final class VoxelMeshBuilder {
             int v = (first + k) & 3;
             s.putVertex(b, xs[v], top, zs[v], us[v], vs[v], vertexColor(argb, ao[v]));
         }
-        s.endQuad(b, top);
+        s.endQuad(b, x, (int) Math.floor(top) - 1, z);
     }
 
     /** Bottom Y of the wall a preview column needs toward neighbor {@code (x, z)}. */

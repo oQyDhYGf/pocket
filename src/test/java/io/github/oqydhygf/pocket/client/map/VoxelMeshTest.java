@@ -240,7 +240,7 @@ final class VoxelMeshTest {
     }
 
     @Test
-    void translucentQuadsAreBatchedAfterOpaqueOnesBottomToTop() {
+    void translucentQuadsAreBatchedAfterOpaqueOnesAndOrdered() {
         int[] blocks = new int[VoxelChunkData.SECTION_BLOCKS];
         blocks[(6 << 8) | (2 << 4) | 2] = TestAppearance.GLASS;
         blocks[(1 << 8) | (2 << 4) | 2] = TestAppearance.GLASS;
@@ -257,15 +257,10 @@ final class VoxelMeshTest {
         assertEquals(6, batches[1]);
         // Glass hides nothing against stone either: 3 cubes of 6 faces.
         assertEquals(18, batches[3]);
-        float last = -Float.MAX_VALUE;
-        List<float[]> all = quads(built);
-        for (int q = batches[1]; q < all.size(); q++) {
-            float[] quad = all.get(q);
-            float center = 0.0f;
-            for (int v = 0; v < 4; v++) center += quad[v * 5 + 1] * 0.25f;
-            assertTrue(center >= last, "Translucent quads must be stored bottom to top");
-            last = center;
-        }
+        // The glass comes with what draws it back to front (see TranslucentQuadsTest).
+        assertEquals(VoxelMeshBuilder.SORTED_KEY, batches[2]);
+        assertNotNull(built.translucent());
+        assertEquals(18, built.translucent().count());
     }
 
     private static VoxelChunkData.Section packSection(int[] blocks) {

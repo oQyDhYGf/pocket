@@ -99,6 +99,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testSeeThroughGallery(context, game);
                 testLightByDayAndNight(context, game);
                 test3DFaithfulScene(context, game);
+                test3DSeeThroughFromEverySide(context, game);
                 testMaxZoom(context);
                 testGoToCoordinates(context);
                 testChunkSelection(context);
@@ -3032,6 +3033,109 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         server.runCommand("tp @a 8 10 8 0 0");
         game.getConnection().waitForClientboundPackets();
         context.waitTicks(4);
+    }
+
+    /**
+     * Water and stained glass blend back to front from every side, also from below and across
+     * chunks: up in the sky, a glass tube full of water beside sheets of water held in glass, and
+     * two red sheets of stained glass under two blue ones. From below the red ones are in front, so
+     * they must be drawn over the blue ones; from above, the blue ones.
+     */
+    private static void test3DSeeThroughFromEverySide(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("forceload add 96 16 111 47");
+        for (int y : new int[] {149, 151}) {
+            server.runCommand(
+                    "fill 98 %d 18 104 %d 24 minecraft:red_stained_glass".formatted(y, y));
+            server.runCommand(
+                    "fill 98 %d 18 104 %d 24 minecraft:blue_stained_glass".formatted(y + 4, y + 4));
+        }
+        server.runCommand("fill 106 146 22 108 162 24 minecraft:glass hollow");
+        server.runCommand("fill 107 147 23 107 161 23 minecraft:water");
+        for (int y : new int[] {148, 153, 158}) {
+            server.runCommand("fill 96 %d 26 110 %d 34 minecraft:glass hollow".formatted(y, y + 2));
+            server.runCommand("fill 97 %d 27 109 %d 33 minecraft:water".formatted(y + 1, y + 1));
+        }
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(10);
+
+        reopen3D(context, 101.5, 21.5, 3.6);
+        context.runOnClient(
+                client -> MapScreenAccess.setFocusY((MapScreen) client.gui.screen(), 152.5));
+        context.waitTicks(4);
+        waitFor3DSettled(context);
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 0.4F, -3.0F));
+        context.waitTicks(3);
+        int[] below = colorAt3D(context, "map-3d-see-through-below", 101.5, 152.5, 21.5);
+        check(
+                below[0] > below[2] + 10,
+                "From below, the red glass in front must be drawn over the blue glass behind it,"
+                        + " not "
+                        + Arrays.toString(below));
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 0.0F, 6.0F));
+        context.waitTicks(3);
+        int[] above = colorAt3D(context, "map-3d-see-through-above", 101.5, 152.5, 21.5);
+        check(
+                above[2] > above[0] + 10,
+                "From above, the blue glass in front must be drawn over the red glass behind it,"
+                        + " not "
+                        + Arrays.toString(above));
+
+        // The tube and the sheets of water, from the side, from below and around.
+        reopen3D(context, 103, 28, 3.4);
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.setFocusY(screen, 154);
+                    MapScreenAccess.orbit(screen, 0.7F, -0.75F);
+                });
+        context.waitTicks(4);
+        waitFor3DSettled(context);
+        context.takeScreenshot("map-3d-water-in-glass-side");
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 2.2F, -0.5F));
+        context.waitTicks(3);
+        context.takeScreenshot("map-3d-water-in-glass-below");
+        context.runOnClient(
+                client -> MapScreenAccess.orbit((MapScreen) client.gui.screen(), 2.0F, 1.6F));
+        context.waitTicks(3);
+        context.takeScreenshot("map-3d-water-in-glass-above");
+
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    MapScreenAccess.setMode3D(screen, false);
+                    screen.setViewImmediate(8, 8, 2.5);
+                });
+        server.runCommand("forceload remove 96 16 111 47");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(4);
+    }
+
+    /** Takes a screenshot and returns the RGB drawn where a world point shows in the 3D view. */
+    private static int[] colorAt3D(
+            ClientGameTestContext context, String name, double x, double y, double z) {
+        double[] at =
+                context.computeOnClient(
+                        client -> {
+                            double[] pos =
+                                    MapScreenAccess.screenPos(
+                                            (MapScreen) client.gui.screen(), x, y, z);
+                            check(pos != null, "The point must be in front of the 3D camera");
+                            double scale = client.getWindow().getGuiScale();
+                            return new double[] {pos[0] * scale, pos[1] * scale};
+                        });
+        Path shot = context.takeScreenshot(name);
+        try {
+            java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(shot.toFile());
+            int rgb = image.getRGB((int) at[0], (int) at[1]);
+            return new int[] {(rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF};
+        } catch (java.io.IOException exception) {
+            throw new AssertionError("Could not read the screenshot", exception);
+        }
     }
 
     /**

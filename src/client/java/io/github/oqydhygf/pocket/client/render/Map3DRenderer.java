@@ -21,8 +21,10 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.map.MapTextures;
+import io.github.oqydhygf.pocket.client.map.TranslucentIndexBuffer;
 import io.github.oqydhygf.pocket.client.map.VoxelMeshBuilder;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -46,6 +48,7 @@ import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
+import net.minecraft.util.Mth;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -319,24 +322,31 @@ public final class Map3DRenderer extends PictureInPictureRenderer<Map3DRenderSta
         if (drawPlayers) submitPlayers(state, view, collector);
 
         if (maxTranslucent > 0) {
-            // Whole chunks back to front; inside a chunk, quads are stored bottom to top.
-            int key =
-                    VoxelMeshBuilder.batchKey(
-                            MapTextures.BLOCKS, VoxelMeshBuilder.LAYER_TRANSLUCENT);
-            List<double[]> order = new ArrayList<>();
+            // Whole chunks back to front: along a line of sight, the chunk columns crossed only get
+            // farther from the camera's column along x and along z, so a chunk can only hide
+            // chunks farther in columns along the axes. Inside a chunk, its quads are sorted for
+            // the camera the same way, by block cells.
+            double eyeX = state.focusX() + camX;
+            double eyeY = state.focusY() + camY;
+            double eyeZ = state.focusZ() + camZ;
+            int eyeChunkX = Mth.floor(eyeX / 16.0);
+            int eyeChunkZ = Mth.floor(eyeZ / 16.0);
+            int key = VoxelMeshBuilder.SORTED_KEY;
+            LongArrayList order = new LongArrayList();
             for (int i = 0; i < visibleCount; i++) {
                 Map3DRenderState.ChunkDraw draw = visibleScratch.get(i);
                 if (batchQuads(draw.batches(), key) == 0) continue;
-                double dx = draw.chunkX() * 16.0 + 8.0 - state.focusX() - camX;
-                double dz = draw.chunkZ() * 16.0 + 8.0 - state.focusZ() - camZ;
-                double lowY = draw.minY() - state.focusY();
-                double highY = draw.maxY() - state.focusY();
-                double dy = camY < lowY ? lowY - camY : camY > highY ? camY - highY : 0.0;
-                order.add(new double[] {dx * dx + dy * dy + dz * dz, i});
+                TranslucentIndexBuffer sorted = draw.translucent();
+                if (sorted != null) {
+                    sorted.sortFor(eyeX - draw.chunkX() * 16.0, eyeY, eyeZ - draw.chunkZ() * 16.0);
+                }
+                long far =
+                        Math.abs(draw.chunkX() - eyeChunkX) + Math.abs(draw.chunkZ() - eyeChunkZ);
+                order.add((far << 32) | i);
             }
-            order.sort((a, b) -> Double.compare(b[0], a[0]));
-            for (double[] entry : order) {
-                int i = (int) entry[1];
+            order.sort(null);
+            for (int k = order.size() - 1; k >= 0; k--) {
+                int i = (int) order.getLong(k);
                 translucentDraws.add(visibleScratch.get(i));
                 translucentTransforms.add(dynamicSlices[i]);
             }
@@ -387,7 +397,7 @@ public final class Map3DRenderer extends PictureInPictureRenderer<Map3DRenderSta
         RenderSystem.AutoStorageIndexBuffer autoIndices =
                 RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
         GpuBuffer indexBuffer = autoIndices.getBuffer(translucentIndices);
-        int key = VoxelMeshBuilder.batchKey(MapTextures.BLOCKS, VoxelMeshBuilder.LAYER_TRANSLUCENT);
+        int key = VoxelMeshBuilder.SORTED_KEY;
         try (RenderPass pass =
                 RenderSystem.getDevice()
                         .createCommandEncoder()
@@ -400,9 +410,16 @@ public final class Map3DRenderer extends PictureInPictureRenderer<Map3DRenderSta
             pass.setPipeline(TRANSLUCENT_PIPELINE);
             RenderSystem.bindDefaultUniforms(pass);
             pass.bindTexture("Sampler0", atlas, atlasSampler());
-            pass.setIndexBuffer(indexBuffer, autoIndices.type());
             for (int i = 0; i < translucentDraws.size(); i++) {
-                drawBatch(pass, translucentDraws.get(i), key, translucentTransforms.get(i));
+                Map3DRenderState.ChunkDraw draw = translucentDraws.get(i);
+                TranslucentIndexBuffer sorted = draw.translucent();
+                if (sorted != null && sorted.sorted()) {
+                    pass.setIndexBuffer(sorted.buffer(), sorted.type());
+                } else {
+                    // Their order does not matter (or could not be had): draw them as stored.
+                    pass.setIndexBuffer(indexBuffer, autoIndices.type());
+                }
+                drawBatch(pass, draw, key, translucentTransforms.get(i));
             }
         }
     }

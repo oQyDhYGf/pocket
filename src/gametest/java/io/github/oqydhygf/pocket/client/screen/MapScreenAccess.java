@@ -77,6 +77,16 @@ public final class MapScreenAccess {
         return screen.screenPosForTest(x, z);
     }
 
+    /** Where a world point is on screen, in GUI pixels, or null behind the 3D camera. */
+    public static double[] screenPos(MapScreen screen, double x, double y, double z) {
+        return screen.screenPosForTest(x, y, z);
+    }
+
+    /** Holds the 3D view's focus at height {@code y}, whatever the ground there. */
+    public static void setFocusY(MapScreen screen, double y) {
+        screen.setFocusYForTest(y);
+    }
+
     /** Where a waypoint's spot is on screen, in GUI pixels, or null when off view. */
     public static double[] waypointPos(MapScreen screen, Waypoint waypoint) {
         return screen.waypointScreenPosForTest(waypoint);

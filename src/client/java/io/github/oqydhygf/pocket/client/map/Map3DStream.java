@@ -157,6 +157,8 @@ public final class Map3DStream {
         boolean previewOnGpu;
         long lastUsedFrame;
         GpuBuffer vertexBuffer;
+        // Back-to-front order of its see-through quads, when it has any whose order matters.
+        @Nullable TranslucentIndexBuffer translucent;
         int quadCount;
         int[] batches = new int[0];
         int gpuBytes;
@@ -175,6 +177,10 @@ public final class Map3DStream {
             if (vertexBuffer != null) {
                 if (!vertexBuffer.isClosed()) vertexBuffer.close();
                 vertexBuffer = null;
+            }
+            if (translucent != null) {
+                translucent.close();
+                translucent = null;
             }
             quadCount = 0;
             batches = new int[0];
@@ -784,7 +790,8 @@ public final class Map3DStream {
                                         entry.maxY,
                                         entry.vertexBuffer,
                                         entry.quadCount,
-                                        entry.batches));
+                                        entry.batches,
+                                        entry.translucent));
                     }
                     if (entry.voxels != null
                             && !entry.meshing
@@ -970,6 +977,8 @@ public final class Map3DStream {
                 if (!ready.preview) entry.meshRetryAfterNanos = now + FAILED_RETRY_NANOS;
                 continue;
             }
+            TranslucentIndexBuffer translucent =
+                    buffer == null ? null : createTranslucent(ready.mesh);
             if (!ready.preview) {
                 entry.builtVersion = ready.dataVersion;
                 entry.builtRoofTop = ready.roofTop;
@@ -979,9 +988,12 @@ public final class Map3DStream {
             entry.closeGpu();
             if (buffer != null) {
                 entry.vertexBuffer = buffer;
+                entry.translucent = translucent;
                 entry.quadCount = ready.mesh.quadCount();
                 entry.batches = ready.mesh.batches();
-                entry.gpuBytes = ready.mesh.vertexBytes().length;
+                entry.gpuBytes =
+                        ready.mesh.vertexBytes().length
+                                + (translucent == null ? 0 : translucent.bytes());
             }
             entry.previewOnGpu = ready.preview;
             usedBytes += entry.totalBytes();
@@ -1013,6 +1025,20 @@ public final class Map3DStream {
                             direct);
         } finally {
             MemoryUtil.memFree(direct);
+        }
+    }
+
+    /**
+     * Allocates the index buffer that orders a mesh's see-through quads, or returns {@code null}
+     * when it has none whose order matters or the buffer cannot be had (they then draw unsorted).
+     */
+    private static @Nullable TranslucentIndexBuffer createTranslucent(
+            VoxelMeshBuilder.BuiltMesh mesh) {
+        try {
+            return TranslucentIndexBuffer.create(mesh.translucent());
+        } catch (RuntimeException | OutOfMemoryError exception) {
+            Pocket.LOGGER.warn("Could not order 3D map chunk: {}", exception.toString());
+            return null;
         }
     }
 

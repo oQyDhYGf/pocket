@@ -6,14 +6,16 @@ import org.jspecify.annotations.Nullable;
  * A stand-in for the client's block models in unit tests: every non-air state is a full cube whose
  * faces hide against any non-air neighbor. {@link #WATER} is a water source, {@link #FLOWING} to
  * {@link #FLOWING} + 7 are flowing water of levels 1 to 7 (as {@code LiquidBlock} levels), {@link
- * #FALLING} is falling water, {@link #GLASS} a translucent cube and {@link #WATERLOGGED} a cube
- * holding water. With ambient occlusion on, every cube but glass shades the faces around it.
+ * #FALLING} is falling water, {@link #GLASS} a translucent cube, {@link #SLIME} a translucent cube
+ * around a smaller one (as slime and honey blocks) and {@link #WATERLOGGED} a cube holding water.
+ * With ambient occlusion on, every cube but glass and slime shades the faces around it.
  */
 final class TestAppearance implements VoxelMeshBuilder.Appearance {
     static final int WATER = 3;
     static final int GLASS = 6;
     static final int WATERLOGGED = 7;
     static final int FALLING = 8;
+    static final int SLIME = 9;
     static final int FLOWING = 10; // 10..16 = levels 1..7
     static final float[] STILL = {0, 0, 1, 1};
     static final float[] FLOW = {0, 0, 0.5f, 0.5f};
@@ -21,6 +23,7 @@ final class TestAppearance implements VoxelMeshBuilder.Appearance {
     private static final VoxelMeshBuilder.Quad[] CUBE = cube(VoxelMeshBuilder.LAYER_SOLID);
     private static final VoxelMeshBuilder.Quad[] GLASS_CUBE =
             cube(VoxelMeshBuilder.LAYER_TRANSLUCENT);
+    private static final VoxelMeshBuilder.Quad[] SLIME_CUBE = slime();
     private static final VoxelMeshBuilder.Fluid SOURCE = water(8);
     private static final VoxelMeshBuilder.Fluid FALLING_WATER = water(8);
 
@@ -54,6 +57,30 @@ final class TestAppearance implements VoxelMeshBuilder.Appearance {
         return new VoxelMeshBuilder.Quad(pos, UV, -1, true, face, face, layer, 0, -1);
     }
 
+    /** The outer cube, hidden against its own kind, and an inner one 1/16 in, never hidden. */
+    private static VoxelMeshBuilder.Quad[] slime() {
+        VoxelMeshBuilder.Quad[] outer = cube(VoxelMeshBuilder.LAYER_TRANSLUCENT);
+        VoxelMeshBuilder.Quad[] both = new VoxelMeshBuilder.Quad[12];
+        for (int i = 0; i < 6; i++) {
+            VoxelMeshBuilder.Quad face = outer[i];
+            both[i] = face;
+            float[] inner = new float[12];
+            for (int c = 0; c < 12; c++) inner[c] = 1.0f / 16 + face.pos()[c] * 14.0f / 16;
+            both[6 + i] =
+                    new VoxelMeshBuilder.Quad(
+                            inner,
+                            UV,
+                            -1,
+                            true,
+                            face.direction(),
+                            -1,
+                            VoxelMeshBuilder.LAYER_TRANSLUCENT,
+                            0,
+                            -1);
+        }
+        return both;
+    }
+
     static boolean isWater(int stateId) {
         return stateId == WATER
                 || stateId == FALLING
@@ -63,7 +90,7 @@ final class TestAppearance implements VoxelMeshBuilder.Appearance {
     @Override
     public VoxelMeshBuilder.Quad[] quads(int stateId) {
         if (stateId <= 0 || isWater(stateId)) return VoxelMeshBuilder.NO_QUADS;
-        return stateId == GLASS ? GLASS_CUBE : CUBE;
+        return stateId == GLASS ? GLASS_CUBE : stateId == SLIME ? SLIME_CUBE : CUBE;
     }
 
     @Override
@@ -77,19 +104,25 @@ final class TestAppearance implements VoxelMeshBuilder.Appearance {
     @Override
     public boolean faceVisible(int stateId, int neighborId, int face) {
         if (neighborId <= 0 || isWater(neighborId)) return true;
-        // Glass hides faces against glass, and shows through to anything else.
-        if (stateId == GLASS) return neighborId != GLASS;
-        return neighborId == GLASS;
+        // Glass and slime hide faces against their own kind, and show through to anything else.
+        if (stateId == GLASS || stateId == SLIME) return neighborId != stateId;
+        return neighborId == GLASS || neighborId == SLIME;
     }
 
     @Override
     public boolean ambientOccluder(int stateId) {
-        return ambientOcclusion && stateId > 0 && !isWater(stateId) && stateId != GLASS;
+        return ambientOcclusion
+                && stateId > 0
+                && !isWater(stateId)
+                && stateId != GLASS
+                && stateId != SLIME;
     }
 
     @Override
     public boolean fluidFaceOccluded(int stateId, int face, float height) {
-        if (stateId <= 0 || isWater(stateId) || stateId == GLASS) return false;
+        if (stateId <= 0 || isWater(stateId) || stateId == GLASS || stateId == SLIME) {
+            return false;
+        }
         return face != VoxelMeshBuilder.UP || height >= 1.0f;
     }
 
