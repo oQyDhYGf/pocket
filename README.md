@@ -40,10 +40,13 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 - **Nether Portals** — Scaled other-dimension chunk borders and portal linking range preview (`/pocket portal`).
 - **Projectile Reach Limit** — Optionally cap how far away your crosshair targets hittable projectiles (like fireballs or shulker bullets).
 
-### Block Scans & Encyclopedias
-- **Block Scans** — Highlight specific blocks or `#tags` across loaded chunks or a target area (`/pocket scan <blocks>`), save reusable presets, give each scan's area its own color, and use the built-in `#pocket:immovable` tag to find piston-immovable blocks.
-- **Block & Entity Encyclopedias** — Searchable, filterable catalogs with rotatable 3D previews, hitboxes, stats, and properties.
-- **Mob Drops** — Each mob's loot table in the entity encyclopedia: exact drop chances and average counts without Looting and with Looting III, including burning and slime/magma cube size variants (needs Pocket on the server; always available in singleplayer).
+### Block Scans
+Highlight specific blocks or `#tags` across loaded chunks or a target area (`/pocket scan <blocks>`), save reusable presets, give each scan's area its own color, and use the built-in `#pocket:immovable` tag to find piston-immovable blocks.
+
+### Encyclopedias
+- **Blocks** — Filter by state, compare properties and inspect collision shapes down to individual cells.
+- **Entities** — Compare hitbox and spawn space dimensions, default attributes, spawning rules and tracking ranges.
+- **Mob Drops** — Compare chances and average counts without Looting and with Looting III. Hover for conditions such as burning or slime size. Simulated odds are marked ≈. Requires singleplayer or Pocket on the server.
 
 ## Controls & Commands
 

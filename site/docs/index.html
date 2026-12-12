@@ -68,11 +68,14 @@
                 <li><a href="#projectiles">Projectile reach limit</a></li>
               </ol>
             </li>
-            <li><a href="#scans">Scans and encyclopedias</a>
+            <li><a href="#scans">Block scans</a>
               <ol>
-                <li><a href="#block-scans">Block scans</a></li>
+                <li><a href="#block-scans">Creating a scan</a></li>
                 <li><a href="#scan-results">Scan progress and results</a></li>
-                <li><a href="#encyclopedias">Encyclopedias</a></li>
+              </ol>
+            </li>
+            <li><a href="#encyclopedias">Encyclopedias</a>
+              <ol>
                 <li><a href="#block-properties">Block properties and filters</a></li>
                 <li><a href="#block-shape">Block states and collision</a></li>
                 <li><a href="#entity-encyclopedia">Entity sizes, attributes and spawning</a></li>
@@ -436,10 +439,11 @@
       </section>
 
       <section aria-labelledby="scans">
-        <h2 id="scans"><i class="sprite scans"></i><a class="anchor" href="#scans">Scans and encyclopedias</a></h2>
+        <h2 id="scans"><i class="sprite scans"></i><a class="anchor" href="#scans">Block scans</a></h2>
+        <p>A scan finds blocks in your world and outlines each match. To compare block properties across all types, open the <a href="#encyclopedias">encyclopedias</a>.</p>
 
-        <h3 id="block-scans"><a class="anchor" href="#block-scans">Block scans</a></h3>
-        <p>A scan finds blocks and outlines them in the world. Start one from the Scans tab with <strong>Create scan</strong>, from a <a href="#map-selection">map selection</a>, or with a command:</p>
+        <h3 id="block-scans"><a class="anchor" href="#block-scans">Creating a scan</a></h3>
+        <p>Start a scan from the Scans tab with <strong>Create scan</strong>, from a <a href="#map-selection">map selection</a>, or with a command:</p>
         <ul>
           <li><code>/pocket scan minecraft:diamond_ore</code> scans loaded chunks.</li>
           <li><code>/pocket scan #minecraft:logs 0 -64 0 100 320 100</code> scans only the box between two corners.</li>
@@ -477,8 +481,10 @@
           <li><strong>Delete scan</strong> removes its highlights and cancels pending work. Click again to confirm. Deletion is permanent.</li>
         </ul>
         <p>Each area can cover up to 65,536 chunks. If you hit the saved scan or storage limit, delete scans you no longer need to make room. Pending areas can then resume.</p>
+      </section>
 
-        <h3 id="encyclopedias"><a class="anchor" href="#encyclopedias">Encyclopedias</a></h3>
+      <section aria-labelledby="encyclopedias">
+        <h2 id="encyclopedias"><i class="sprite library"></i><a class="anchor" href="#encyclopedias">Encyclopedias</a></h2>
         <p>Open <strong>Blocks</strong> with <code>/pocket blocks</code> or <strong>Entities</strong> with <code>/pocket entities</code>. Search by name or ID, then select an entry. On a narrow screen, press <kbd>Esc</kbd> or choose <strong>List</strong> to return to the results.</p>
         <p>Drag a preview or use the arrow keys to turn it. Toggle <strong>Hitbox</strong> to compare the model with its outline. Double-click to reset the view.</p>
         <div class="shot-pair">
