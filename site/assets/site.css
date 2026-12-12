@@ -298,12 +298,16 @@ td {
 thead {
   background: var(--paper);
 }
-/* Keep identifiers intact when the guide shares space with the contents. */
+/* Reserve each column's unbroken content width before sizing the description. */
+.config tr > :nth-child(-n + 2) {
+  width: 1%;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.config tr > :nth-child(-n + 2) code {
+  overflow-wrap: normal;
+}
 @container (width > 640px) {
-  .config :is(th, td):nth-child(-n + 2) {
-    width: 1%;
-    white-space: nowrap;
-  }
   .ref :is(th, td):first-child {
     width: 40%;
   }
@@ -338,6 +342,9 @@ thead {
     font-weight: 700;
     display: block;
     color: var(--denim);
+  }
+  .config tr > :nth-child(-n + 2) {
+    width: auto;
   }
   .config td[data-label]:before {
     display: inline;
