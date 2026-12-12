@@ -15,6 +15,8 @@ Docs and screenshots: **[oqydhygf.github.io/pocket](https://oqydhygf.github.io/p
 
 ## Installation
 
+**Upgrading from 1.3.1 or earlier?** Close Minecraft and back up `config/pocket/maps/` and `config/pocket/scans/` first. Pocket 1.4.0 can convert maps in the background. Older versions cannot read converted maps or newly saved scans. [How to roll back](.github/release-notes/1.4.0.md)
+
 1. Download `pocket-<version>.jar` from the [latest release](https://github.com/oQyDhYGf/pocket/releases/latest) (or build it from source with `./gradlew assemble` → `build/libs/pocket-<version>.jar`).
 2. Put the JAR (not `-sources`) and **Fabric API** into your `mods` folder.
 3. Launch Minecraft and press **`U`** (or run `/pocket`) to open the menu.
