@@ -179,6 +179,7 @@ public final class SiteScenes implements FabricClientGameTest {
             ranges(c, game);
             tracking(c, game);
             explosions(c, game);
+            portals(c, game);
         }
     }
 
@@ -571,5 +572,66 @@ public final class SiteScenes implements FabricClientGameTest {
                                 .edit(PocketSettings.RADIUS_EXPLOSION_POWER));
         shot(c, "power");
         c.runOnClient(mc -> PocketClient.settings().explosions.edit("false"));
+    }
+
+    private static void portals(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("fill -1 63 0 2 67 0 obsidian");
+        server.runCommand("fill 0 64 0 1 66 0 nether_portal[axis=x]");
+        String nether = "execute in minecraft:the_nether run ";
+        server.runCommand(nether + "forceload add -32 -32 32 32");
+        server.runCommand(nether + "fill -18 63 -18 18 80 18 air");
+        server.runCommand(nether + "fill -17 62 -17 17 62 17 lava");
+        server.runCommand(nether + "fill -13 63 -9 13 63 7 polished_blackstone_bricks");
+        for (int x : new int[] {-8, 4}) {
+            server.runCommand(nether + "fill " + (x - 1) + " 63 0 " + (x + 2) + " 67 0 obsidian");
+            server.runCommand(
+                    nether + "fill " + x + " 64 0 " + (x + 1) + " 66 0 nether_portal[axis=x]");
+            for (int dx : new int[] {-2, 3})
+                server.runCommand(nether + "setblock " + (x + dx) + " 63 0 shroomlight");
+        }
+        c.runOnClient(
+                mc -> {
+                    PocketClient.settings().portalLinking.edit("true");
+                    PocketClient.settings().portalLineThickness.edit("5");
+                });
+        server.runCommand("tp @a 0.5 64 0.5 0 0");
+        c.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.NETHER, 600);
+        server.runCommand(nether + "tp @a -1.0 64 -8.5 0 0");
+        game.getConnection().waitForChunksRender();
+        c.waitTicks(40);
+        shot(c, "link");
+        server.runCommand(nether + "fill -4 63 -9 11 63 -1 air");
+        server.runCommand(nether + "fill -4 62 -9 11 62 -1 polished_blackstone_bricks");
+        // Hover over the center of the scaled chunk without a block beneath the camera.
+        server.runCommand("gamemode spectator @a");
+        server.runCommand(nether + "tp @a 3.0 67 -5.0 -15 85");
+        c.runOnClient(
+                mc -> {
+                    PocketClient.settings().portalLinking.edit("false");
+                    PocketClient.settings().netherChunks.edit("true");
+                    PocketClient.settings().netherChunkLineThickness.edit("6");
+                });
+        shot(c, "grid");
+        server.runCommand("gamemode creative @a");
+        server.runCommand(nether + "tp @a 3.0 63 -5.0 -18 0");
+        c.runOnClient(
+                mc -> {
+                    PocketClient.settings().netherChunks.edit("false");
+                    MapScreen.open(mc, null);
+                });
+        c.waitTicks(10);
+        c.runOnClient(
+                mc -> {
+                    var screen = (MapScreen) mc.gui.screen();
+                    MapScreenAccess.setHeatmap(screen, false);
+                    screen.setViewImmediate(0, 0, 2);
+                });
+        c.getInput().setCursorPos(0, 0);
+        c.waitTicks(120);
+        shot(c, "roof");
+        c.runOnClient(mc -> MapScreenAccess.setCaverns((MapScreen) mc.gui.screen(), true));
+        shot(c, "caverns");
+        c.setScreen(() -> null);
     }
 }
