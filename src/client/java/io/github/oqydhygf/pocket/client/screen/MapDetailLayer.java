@@ -67,7 +67,10 @@ final class MapDetailLayer {
     private final byte[] packed = new byte[SurfaceData.COLUMNS];
     private final short[] surface = new short[SurfaceData.WINDOW_CELLS];
     private final short[] floor = new short[SurfaceData.WINDOW_CELLS];
+    // What covers each column and those around it from above, and how high each column's own
+    // top block stands, a narrow one (a piston's arm) too.
     private final short[] tops = new short[SurfaceData.WINDOW_CELLS];
+    private final short[] heights = new short[SurfaceData.COLUMNS];
     private final int[] shade = new int[SurfaceData.COLUMNS];
     private final int[] floorShade = new int[SurfaceData.COLUMNS];
     private final int[] corners = new int[SurfaceData.COLUMNS * 4];
@@ -407,6 +410,7 @@ final class MapDetailLayer {
         System.arraycopy(tile.colorsArray(), off, packed, 0, SurfaceData.COLUMNS);
         tile.reliefWindows(localIdx, loadedTiles, surface, floor);
         tile.heightWindow(localIdx, loadedTiles, tops);
+        System.arraycopy(tile.heightsArray(), off, heights, 0, SurfaceData.COLUMNS);
         SurfaceData.relief(surface, shade);
         SurfaceData.relief(floor, floorShade);
         SurfaceData.reliefCorners(surface, corners);
@@ -697,11 +701,12 @@ final class MapDetailLayer {
      * The faces of column {@code i}'s top block, cut back from each column beside it whose top
      * block stands higher: what reaches over such a column lies inside or under its top block (a
      * piston's arm under the block on its base), while over a column as high (the base itself) or
-     * lower it shows.
+     * lower it shows. A narrow top block beside it (a torch on the base) covers little, so it
+     * counts as what it stands on ({@link MapTile#heightWindow}).
      */
     private BlockAppearance.TopFace[] overColumns(BlockAppearance.TopFace[] faces, int i) {
         int cell = ((i >>> 4) + 1) * SurfaceData.WINDOW + (i & 15) + 1;
-        int h = tops[cell];
+        int h = heights[i];
         float x0 = taller(tops[cell - 1], h) ? 0.0f : Float.NEGATIVE_INFINITY;
         float x1 = taller(tops[cell + 1], h) ? 1.0f : Float.POSITIVE_INFINITY;
         float z0 = taller(tops[cell - SurfaceData.WINDOW], h) ? 0.0f : Float.NEGATIVE_INFINITY;

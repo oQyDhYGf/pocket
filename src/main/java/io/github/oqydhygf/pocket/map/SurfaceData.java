@@ -1656,7 +1656,9 @@ public final class SurfaceData {
             GLASSY = 64,
             DRAWN = 128,
             ENDS = 256,
-            WATERY = 512;
+            WATERY = 512,
+            // Covering less than half its block seen from above.
+            NARROW = 1024;
 
     /** What each block state is like, and which run of blocks it belongs to. */
     private record StateTable(short[] flags, int[] runs) {}
@@ -1725,6 +1727,15 @@ public final class SurfaceData {
      */
     public static boolean hasNoHitbox(int stateId) {
         return (stateFlags(stateId) & NO_HITBOX) != 0;
+    }
+
+    /**
+     * Whether a block state covers less than half its block seen from above (torches, flowers,
+     * fences, walls, lanterns), so most of what lies under it shows past it. Carpets, pressure
+     * plates and rails cover it however low they are.
+     */
+    public static boolean isNarrow(int stateId) {
+        return (stateFlags(stateId) & NARROW) != 0;
     }
 
     /**
@@ -1827,6 +1838,7 @@ public final class SurfaceData {
                 }
                 VoxelShape shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
                 int footprint = footprint(shape);
+                if (!shape.isEmpty() && footprint < 32) f |= NARROW;
                 if (!shape.isEmpty() && (shape.max(Direction.Axis.Y) < 0.5 || footprint < 32)) {
                     f |= SLIGHT;
                 }

@@ -658,7 +658,8 @@ public final class MapTile {
      * Fills {@code out} ({@link SurfaceData#WINDOW_CELLS}, laid out like the {@link
      * #reliefWindows}) with the heights of chunk {@code localIdx}'s columns and of the columns
      * bordering it: the height of each column's top block, {@link SurfaceData#NO_HEIGHT} where
-     * nothing is known.
+     * nothing is known. A top block that covers little of the one under it (a torch, a fence, a
+     * lantern: {@link SurfaceData#isNarrow}) counts at the height of that one, which shows past it.
      */
     public void heightWindow(int localIdx, @Nullable Tiles around, short[] out) {
         Arrays.fill(out, SurfaceData.NO_HEIGHT);
@@ -684,7 +685,11 @@ public final class MapTile {
                 if (off < 0) continue;
                 int lx = (wx - 1) & (side - 1);
                 int lz = (wz - 1) & (side - 1);
-                out[wz * SurfaceData.WINDOW + wx] = tile.heights[off + (lz << 4 | lx)];
+                int column = off + (lz << 4 | lx);
+                short h = tile.heights[column];
+                if (h != SurfaceData.NO_HEIGHT
+                        && SurfaceData.isNarrow(SurfaceData.blockState(tile.blocks[column]))) h--;
+                out[wz * SurfaceData.WINDOW + wx] = h;
             }
         }
     }
