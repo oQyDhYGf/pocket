@@ -774,7 +774,6 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         openFlatMap(context, 8, 8, 1.0);
     }
 
-    /** Clicks the open right-click menu's row labeled {@code label}. */
     /**
      * Saved scan areas on the 2D map: each in its own area color, with the chunks its scan has yet
      * to check shaded, and only for scans whose area is shown.
@@ -855,6 +854,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         GameTestSupport.deleteScans(context);
     }
 
+    /** Clicks the open right-click menu's row labeled {@code label}. */
     private static void clickMenuRow(ClientGameTestContext context, String label) {
         double[] point =
                 context.computeOnClient(
