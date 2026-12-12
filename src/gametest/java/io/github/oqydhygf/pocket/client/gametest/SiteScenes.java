@@ -18,6 +18,7 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
@@ -176,6 +177,8 @@ public final class SiteScenes implements FabricClientGameTest {
             menus(c);
             GameTestSupport.deleteScans(c);
             ranges(c, game);
+            tracking(c, game);
+            explosions(c, game);
         }
     }
 
@@ -454,5 +457,119 @@ public final class SiteScenes implements FabricClientGameTest {
         c.setScreen(() -> null);
         c.runOnClient(mc -> PocketClient.settings().itemMerging.edit("false"));
         server.runCommand("kill @e[type=item]");
+    }
+
+    private static void tracking(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("time set midnight");
+        server.runCommand("summon pig 0.5 11 1.5 {NoAI:1b,Invulnerable:1b,Rotation:[0f,0f]}");
+        server.runCommand("tp @a 0.5 11 5.5 180 9");
+        c.runOnClient(
+                mc -> {
+                    var s = PocketClient.settings();
+                    s.entityTypes.edit("pig");
+                    s.entityData.edit("true");
+                    s.textScale.edit("0.5");
+                });
+        GameTestSupport.setToggle(c, "entities.fields.health", true);
+        GameTestSupport.setToggle(c, "entities.fields.motion", false);
+        c.waitTicks(35);
+        shot(c, "data");
+        server.runCommand("time set 3000");
+        // Look along the planks from the side to separate consecutive hitboxes.
+        server.runCommand("fill -2 10 2 -2 12 2 air");
+        server.runCommand("setblock -5 11 4 spruce_planks");
+        server.runCommand("tp @a -4.5 12 4.5 -90 23");
+        server.runCommand("tp @e[type=pig] 0.5 11 2.5 0 0");
+        c.runOnClient(
+                mc -> {
+                    var s = PocketClient.settings();
+                    s.entityData.edit("false");
+                    s.entityTracker.edit("true");
+                    s.trackerTypes.edit("pig");
+                    s.trackerCurrentTick.edit("true");
+                    s.trackerHistoryTicks.edit("80");
+                    s.trackerLineThickness.edit("4");
+                });
+        c.waitTicks(12);
+        for (int i = 1; i <= 5; i++) {
+            server.runCommand("tp @e[type=pig] 0.5 11 " + (2.5 + .8 * i));
+            game.getConnection().waitForClientboundPackets();
+            c.waitTicks(4);
+        }
+        shot(c, "trail");
+        server.runCommand("tp @a -0.5 11 3.5 -12 23");
+        server.runCommand("tp @e[type=pig] 0.0 11 6.0 160 0");
+        c.runOnClient(
+                mc -> {
+                    var s = PocketClient.settings();
+                    s.trackerHistoryTicks.edit("0");
+                    s.trackerBlockIntersections.edit("true");
+                    s.trackerIntersectionLineThickness.edit("4");
+                });
+        shot(c, "cells");
+        c.runOnClient(mc -> PocketClient.settings().entityTracker.edit("false"));
+    }
+
+    private static void explosions(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("setblock -4 10 2 spruce_planks");
+        server.runCommand("tp @a -3.5 11 2.5 -64 14");
+        server.runCommand("tp @e[type=pig] 0.5 11 2.5 60 0");
+        server.runCommand("setblock 0 11 4 stone_slab");
+        c.runOnClient(
+                mc -> {
+                    var s = PocketClient.settings();
+                    s.explosionExposure.edit("true");
+                    s.exposureTypes.edit("pig");
+                    s.exposureLabels.edit("true");
+                    s.exposureLineThickness.edit("2");
+                    s.exposurePointSize.edit("6");
+                    s.explosionHold.edit("60");
+                });
+        game.getConnection().waitForClientboundPackets();
+        shot(c, "points");
+        server.runOnServer(
+                s ->
+                        s.overworld()
+                                .explode(null, .5, 11.6, 6.5, 4, Level.ExplosionInteraction.NONE));
+        c.waitTicks(65);
+        shot(c, "rays");
+        c.runOnClient(
+                mc -> {
+                    var s = PocketClient.settings();
+                    s.explosionExposure.edit("false");
+                    s.explosionHold.edit("0");
+                    s.explosionFade.edit("0");
+                });
+        c.waitTicks(5);
+        c.runOnClient(
+                mc -> {
+                    var s = PocketClient.settings();
+                    s.explosionHold.edit("60");
+                    s.explosions.edit("true");
+                    s.explosionLineThickness.edit("4");
+                });
+        server.runCommand("kill @e[type=pig]");
+        server.runCommand("setblock 0 11 4 air");
+        server.runCommand("setblock -5 11 4 air");
+        server.runCommand("setblock -4 10 2 air");
+        server.runCommand("fill -2 10 2 -2 11 2 oak_log");
+        server.runCommand("setblock -2 12 2 lantern");
+        server.runCommand("setblock -11 12 4 spruce_planks");
+        server.runCommand("tp @a -10.5 13 4.5 -90 6");
+        server.runOnServer(
+                s ->
+                        s.overworld()
+                                .explode(null, .5, 13.6, 4.5, 2, Level.ExplosionInteraction.NONE));
+        c.waitTicks(65);
+        shot(c, "sphere");
+        c.runOnClient(
+                mc ->
+                        PocketClient.settings()
+                                .explosionRadius
+                                .edit(PocketSettings.RADIUS_EXPLOSION_POWER));
+        shot(c, "power");
+        c.runOnClient(mc -> PocketClient.settings().explosions.edit("false"));
     }
 }
