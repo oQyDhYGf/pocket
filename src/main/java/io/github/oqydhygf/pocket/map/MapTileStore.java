@@ -48,7 +48,7 @@ import org.jspecify.annotations.Nullable;
  * #LOD_REBUILD_DELAY_SECONDS} seconds, or immediately on {@link #flush} / {@link #rebuildLodsNow}.
  */
 public final class MapTileStore implements AutoCloseable {
-    public static final int MAX_LOD = 5;
+    public static final int MAX_LOD = 7;
     private static final int LOD_TILE_BYTES = MapTile.TILE_PIXELS * MapTile.TILE_PIXELS * 4;
     private static final int LOD_REBUILD_DELAY_SECONDS = 10;
     private static final long LOD_REBUILD_DELAY_NANOS = LOD_REBUILD_DELAY_SECONDS * 1_000_000_000L;
@@ -454,9 +454,16 @@ public final class MapTileStore implements AutoCloseable {
         for (String dimension : List.copyOf(dimensions)) startFullLodRebuild(dimension);
     }
 
-    /** What a dimension's marker holds once its LODs are drawn with this palette and version. */
+    /**
+     * What a dimension's marker holds once its LODs are drawn with this palette and version, up to
+     * {@link #MAX_LOD}: a pyramid drawn to fewer levels is redrawn to add the coarser ones.
+     */
     static String lodMarker(int signature) {
-        return Integer.toHexString(signature) + " v" + Integer.toHexString(MapTile.LOD_VERSION);
+        return Integer.toHexString(signature)
+                + " v"
+                + Integer.toHexString(MapTile.LOD_VERSION)
+                + " l"
+                + MAX_LOD;
     }
 
     private boolean lodPaletteMatches(String dimension) {

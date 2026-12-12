@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.github.oqydhygf.pocket.map.MapTileStore;
 import org.junit.jupiter.api.Test;
 
 final class MapLevelsTest {
@@ -16,7 +17,9 @@ final class MapLevelsTest {
         assertEquals(2, MapLevels.level(2.84));
         assertEquals(4, MapLevels.level(16 * 1.40), "each level centered on its own scale");
         assertEquals(5, MapLevels.level(16 * 1.42));
-        assertEquals(5, MapLevels.level(1000.0), "no level past the coarsest");
+        assertEquals(6, MapLevels.level(64 * 1.40));
+        assertEquals(7, MapLevels.level(64 * 1.42));
+        assertEquals(MapTileStore.MAX_LOD, MapLevels.level(1e6), "no level past the coarsest");
         assertEquals(0, MapLevels.level(0.0));
         assertEquals(0, MapLevels.level(Double.NaN));
     }
