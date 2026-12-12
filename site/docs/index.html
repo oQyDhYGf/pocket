@@ -47,6 +47,7 @@
             <li><a href="#map">World map</a>
               <ol>
                 <li><a href="#map-moving">Moving around</a></li>
+                <li><a href="#map-appearance">Map appearance</a></li>
                 <li><a href="#map-tools">Map tools</a></li>
                 <li><a href="#map-menu">Right-click menu</a></li>
                 <li><a href="#map-selection">Selecting chunks</a></li>
@@ -169,10 +170,16 @@
 
       <section aria-labelledby="map">
         <h2 id="map"><i class="sprite map"></i><a class="anchor" href="#map">World map</a></h2>
-        <p>Press <kbd>M</kbd> or type <code>/pocket map</code>. The map is drawn from the blocks' own textures, with height shading, biome tints and block light. Light follows the world's time of day, or you can fix it to day or night in the Map settings. In the Nether, <strong>Show Nether caverns</strong> draws the caves under the roof.</p>
+        <p>Press <kbd>M</kbd> or type <code>/pocket map</code>. The map shows terrain height, biome colors and light from blocks. In Settings → Map, <strong>2D map time</strong> follows the world by default. Choose Day or Night to keep the lighting fixed.</p>
         <figure class="shot">
-          <img src="../assets/shots/map-2d.webp" width="1600" height="900" loading="lazy" alt="An overhead map of a forest lake. The C marks the cabin beside the dock.">
-          <figcaption>The player arrow points down the dock toward the cabin waypoint.</figcaption>
+          <img src="../assets/shots/map-2d.webp" width="1920" height="1080" loading="lazy" alt="Overhead view of a forest lake in daylight. The white player arrow points along the dock toward the cabin marked C.">
+          <figcaption>
+            <span class="views" role="group" aria-label="2D map time" hidden>
+              <button data-shot="map-2d" aria-pressed="true">Day</button>
+              <button data-shot="map-night" aria-pressed="false" data-alt="The same lake at night. Pools of lantern light stand out along the dock between the arrow and the cabin.">Night</button>
+            </span>
+            Follow the dock from the player arrow to the cabin marked C. At night, the lanterns light the water on both sides.
+          </figcaption>
         </figure>
 
         <h3 id="map-moving"><a class="anchor" href="#map-moving">Moving around</a></h3>
@@ -182,7 +189,36 @@
           <li><kbd>C</kbd> or <kbd>Home</kbd> centers the map on you.</li>
           <li>The dimension picker in the top left switches between the Overworld, the Nether and the End.</li>
         </ul>
-        <p><strong>2D map zoom</strong> in the Map settings sets how far you can zoom out and in, in pixels per block: from 1/128 (128 blocks in a pixel) to 128.</p>
+        <p>In Settings → Map, drag the left handle of <strong>2D map zoom</strong> to set how far you can zoom out. The right handle sets how close you can get, up to 128 pixels per block.</p>
+        <figure class="shot">
+          <img src="../assets/shots/map-zoom.webp" width="1336" height="344" loading="lazy" alt="Under Appearance, the 2D map zoom slider has two handles. Its readout is 1/128 to 16 px.">
+          <figcaption>With these limits, one pixel covers 128 blocks at the widest view. Up close, each block spans 16 pixels.</figcaption>
+        </figure>
+
+        <h3 id="map-appearance"><a class="anchor" href="#map-appearance">Map appearance</a></h3>
+        <p>Zoom in to compare the three options under <strong>2D map style</strong>. Choose Detailed textures to see individual planks and leaves, Texture colors for one color per block from your resource packs, or Classic colors for Minecraft’s map palette.</p>
+        <figure class="shot">
+          <img src="../assets/shots/map-detail.webp" width="1920" height="1080" loading="lazy" alt="Close view of the cabin roof and cherry trees. Each plank on the dock has a visible wood grain.">
+          <figcaption>
+            <span class="views" role="group" aria-label="2D map style" hidden>
+              <button data-shot="map-detail" aria-pressed="true">Detailed textures</button>
+              <button data-shot="map-texture" aria-pressed="false" data-alt="The planks form a solid brown strip. Each block of cherry leaves is a flat shade of pink.">Texture colors</button>
+              <button data-shot="map-classic" aria-pressed="false" data-alt="The classic map palette gives the lake a purple tint and turns the cherry trees bright pink.">Classic colors</button>
+            </span>
+            Compare the grain of the dock planks and the color of the water at the same zoom.
+          </figcaption>
+        </figure>
+        <p>In the Nether, turn on <strong>Show Nether caverns</strong> to look beneath the bedrock roof in both 2D and 3D.</p>
+        <figure class="shot">
+          <img src="../assets/shots/map-caverns.webp" width="1920" height="1080" loading="lazy" alt="Nether caverns view with a dark platform in a lake of orange lava below the player.">
+          <figcaption>
+            <span class="views" role="group" aria-label="Nether map layer" hidden>
+              <button data-shot="map-caverns" aria-pressed="true">Caverns</button>
+              <button data-shot="map-roof" aria-pressed="false" data-alt="The same player arrow over a nearly uniform gray bedrock roof. The platform and lava are hidden.">Roof</button>
+            </span>
+            The gray roof hides a platform with two portals surrounded by lava.
+          </figcaption>
+        </figure>
 
         <h3 id="map-tools"><a class="anchor" href="#map-tools">Map tools</a></h3>
         <p>The buttons in the top right of the map:</p>
