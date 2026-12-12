@@ -30,7 +30,8 @@ import org.jspecify.annotations.Nullable;
  * between them over what lies under it; glass lies over them as a level pane, blurring their
  * relief. Each column is lit by its block light, from day to night, like the map image under it
  * ({@link MapLighting}). What a block's model hangs over the blocks beside it (a piston's arm over
- * its base) is drawn after every column, so it lies over them whichever side it hangs over.
+ * its base) is drawn after every column, so it lies over them whichever side it hangs over, except
+ * over those standing taller than it, under whose top block it lies.
  */
 final class MapDetailLayer {
     /** Real block textures fade in over the map image from this zoom (2^3 = 8 px/block)... */
@@ -66,6 +67,7 @@ final class MapDetailLayer {
     private final byte[] packed = new byte[SurfaceData.COLUMNS];
     private final short[] surface = new short[SurfaceData.WINDOW_CELLS];
     private final short[] floor = new short[SurfaceData.WINDOW_CELLS];
+    private final short[] tops = new short[SurfaceData.WINDOW_CELLS];
     private final int[] shade = new int[SurfaceData.COLUMNS];
     private final int[] floorShade = new int[SurfaceData.COLUMNS];
     private final int[] corners = new int[SurfaceData.COLUMNS * 4];
@@ -75,7 +77,8 @@ final class MapDetailLayer {
 
     /**
      * The top faces of a column's top block, some hanging over the blocks beside it, to be drawn
-     * after every column: where {@link Cell#at} put that column, and its corner brightnesses.
+     * after every column: where {@link Cell#at} put that column, and its corner brightnesses. The
+     * faces are already cut back from the columns beside it that stand taller than it.
      */
     private record Overhang(
             int bx,
@@ -403,6 +406,7 @@ final class MapDetailLayer {
         int[] layers = tile.layersOf(localIdx);
         System.arraycopy(tile.colorsArray(), off, packed, 0, SurfaceData.COLUMNS);
         tile.reliefWindows(localIdx, loadedTiles, surface, floor);
+        tile.heightWindow(localIdx, loadedTiles, tops);
         SurfaceData.relief(surface, shade);
         SurfaceData.relief(floor, floorShade);
         SurfaceData.reliefCorners(surface, corners);
@@ -517,7 +521,7 @@ final class MapDetailLayer {
                                         cell.ox,
                                         cell.oy,
                                         cell.light,
-                                        faces,
+                                        overColumns(faces, i),
                                         tint,
                                         Arrays.copyOfRange(stepCorners, stepOff, stepOff + 4)));
                     } else {
@@ -689,6 +693,26 @@ final class MapDetailLayer {
         }
     }
 
+    /**
+     * The faces of column {@code i}'s top block, cut back from each column beside it whose top
+     * block stands higher: what reaches over such a column lies inside or under its top block (a
+     * piston's arm under the block on its base), while over a column as high (the base itself) or
+     * lower it shows.
+     */
+    private BlockAppearance.TopFace[] overColumns(BlockAppearance.TopFace[] faces, int i) {
+        int cell = ((i >>> 4) + 1) * SurfaceData.WINDOW + (i & 15) + 1;
+        int h = tops[cell];
+        float x0 = taller(tops[cell - 1], h) ? 0.0f : Float.NEGATIVE_INFINITY;
+        float x1 = taller(tops[cell + 1], h) ? 1.0f : Float.POSITIVE_INFINITY;
+        float z0 = taller(tops[cell - SurfaceData.WINDOW], h) ? 0.0f : Float.NEGATIVE_INFINITY;
+        float z1 = taller(tops[cell + SurfaceData.WINDOW], h) ? 1.0f : Float.POSITIVE_INFINITY;
+        return clip(faces, x0, z0, x1, z1);
+    }
+
+    private static boolean taller(short neighbor, int h) {
+        return neighbor != SurfaceData.NO_HEIGHT && h != SurfaceData.NO_HEIGHT && neighbor > h;
+    }
+
     /** Whether any of a block's faces reaches past its block's edges. */
     private static boolean hangsOver(BlockAppearance.TopFace[] faces) {
         for (BlockAppearance.TopFace face : faces) {
@@ -707,12 +731,21 @@ final class MapDetailLayer {
      * texture is cropped at the block's edge rather than squeezed into it.
      */
     private static BlockAppearance.TopFace[] inside(BlockAppearance.TopFace[] faces) {
+        return clip(faces, 0.0f, 0.0f, 1.0f, 1.0f);
+    }
+
+    /**
+     * Faces with their corners pulled inside {@code [x0, x1] × [z0, z1]} (in block units, from the
+     * block's north-west corner), their UVs following the corners like {@link #inside}.
+     */
+    private static BlockAppearance.TopFace[] clip(
+            BlockAppearance.TopFace[] faces, float x0, float z0, float x1, float z1) {
         BlockAppearance.TopFace[] out = faces;
         for (int f = 0; f < faces.length; f++) {
             float[] c = faces[f].corners();
             boolean outside = false;
             for (int v = 0; v < 4 && !outside; v++) {
-                outside = c[v * 4] < 0 || c[v * 4] > 1 || c[v * 4 + 1] < 0 || c[v * 4 + 1] > 1;
+                outside = c[v * 4] < x0 || c[v * 4] > x1 || c[v * 4 + 1] < z0 || c[v * 4 + 1] > z1;
             }
             if (!outside) continue;
             if (out == faces) out = faces.clone();
@@ -723,8 +756,8 @@ final class MapDetailLayer {
             float det = e1x * e3z - e1z * e3x;
             float[] clamped = c.clone();
             for (int v = 0; v < 4; v++) {
-                float x = Math.clamp(c[v * 4], 0.0f, 1.0f);
-                float z = Math.clamp(c[v * 4 + 1], 0.0f, 1.0f);
+                float x = Math.clamp(c[v * 4], x0, x1);
+                float z = Math.clamp(c[v * 4 + 1], z0, z1);
                 clamped[v * 4] = x;
                 clamped[v * 4 + 1] = z;
                 // Seen edge-on, it shows no texture to keep in place.

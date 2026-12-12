@@ -654,6 +654,41 @@ public final class MapTile {
         }
     }
 
+    /**
+     * Fills {@code out} ({@link SurfaceData#WINDOW_CELLS}, laid out like the {@link
+     * #reliefWindows}) with the heights of chunk {@code localIdx}'s columns and of the columns
+     * bordering it: the height of each column's top block, {@link SurfaceData#NO_HEIGHT} where
+     * nothing is known.
+     */
+    public void heightWindow(int localIdx, @Nullable Tiles around, short[] out) {
+        Arrays.fill(out, SurfaceData.NO_HEIGHT);
+        int lcx = localIdx & TILE_MASK;
+        int lcz = localIdx >>> TILE_SHIFT;
+        int side = SurfaceData.CHUNK_SIDE;
+        for (int wz = 0; wz < SurfaceData.WINDOW; wz++) {
+            int dz = wz == 0 ? -1 : wz > side ? 1 : 0;
+            for (int wx = 0; wx < SurfaceData.WINDOW; wx++) {
+                int dx = wx == 0 ? -1 : wx > side ? 1 : 0;
+                int x = lcx + dx;
+                int z = lcz + dz;
+                MapTile tile = this;
+                if (x < 0 || x > TILE_MASK || z < 0 || z > TILE_MASK) {
+                    if (around == null) continue;
+                    tile =
+                            around.at(
+                                    tileX + Math.floorDiv(x, TILE_CHUNKS),
+                                    tileZ + Math.floorDiv(z, TILE_CHUNKS));
+                    if (tile == null) continue;
+                }
+                int off = tile.chunkDataOffset(((z & TILE_MASK) << TILE_SHIFT) | (x & TILE_MASK));
+                if (off < 0) continue;
+                int lx = (wx - 1) & (side - 1);
+                int lz = (wz - 1) & (side - 1);
+                out[wz * SurfaceData.WINDOW + wx] = tile.heights[off + (lz << 4 | lx)];
+            }
+        }
+    }
+
     // Per thread: the relief grids of the tile being drawn.
     private static final ThreadLocal<TileRelief> RELIEF = ThreadLocal.withInitial(TileRelief::new);
 

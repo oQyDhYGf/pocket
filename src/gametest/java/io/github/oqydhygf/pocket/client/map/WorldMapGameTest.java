@@ -2774,6 +2774,14 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         server.runCommand("setblock 78 41 -5 minecraft:piston_head[facing=south]");
         server.runCommand("setblock 79 41 -5 minecraft:piston[facing=north,extended=true]");
         server.runCommand("setblock 79 41 -6 minecraft:piston_head[facing=north]");
+        // The same pair with redstone on their bases instead: each arm lies under it.
+        server.runCommand("fill 81 40 -6 82 40 -5 minecraft:slime_block");
+        server.runCommand("setblock 81 41 -6 minecraft:piston[facing=south,extended=true]");
+        server.runCommand("setblock 81 41 -5 minecraft:piston_head[facing=south]");
+        server.runCommand("setblock 81 42 -6 minecraft:redstone_block");
+        server.runCommand("setblock 82 41 -5 minecraft:piston[facing=north,extended=true]");
+        server.runCommand("setblock 82 41 -6 minecraft:piston_head[facing=north]");
+        server.runCommand("setblock 82 42 -5 minecraft:redstone_block");
         // Block entities (skulls face the camera: their rotation points where they look).
         server.runCommand("setblock 48 41 -19 minecraft:chest[facing=south]");
         server.runCommand("setblock 50 41 -19 minecraft:chest[facing=south,type=right]");
@@ -2869,7 +2877,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.waitTicks(6);
         context.takeScreenshot("map-2d-relief-closeup");
         context.runOnClient(
-                client -> ((MapScreen) client.gui.screen()).setViewImmediate(79, -5.5, 4.0));
+                client -> ((MapScreen) client.gui.screen()).setViewImmediate(80.5, -5.5, 4.0));
         context.waitTicks(6);
         context.takeScreenshot("map-2d-pistons");
         context.runOnClient(
