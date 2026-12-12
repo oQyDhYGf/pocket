@@ -1,12 +1,15 @@
 package io.github.oqydhygf.pocket.client.gametest;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
+import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
 import java.util.Random;
+import java.util.Set;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
@@ -160,121 +163,136 @@ public final class SiteScenes implements FabricClientGameTest {
                     });
             c.waitTicks(45);
             c.takeScreenshot("lake");
-            c.runOnClient(
-                    mc ->
-                            PocketClient.waypoints()
-                                    .add(
-                                            Waypoint.create(
-                                                    "Cabin",
-                                                    "minecraft:overworld",
-                                                    0,
-                                                    13,
-                                                    11,
-                                                    0xFFFFB74D)));
-            c.runOnClient(
-                    mc -> {
-                        mc.gui.hud.toggle();
-                        PocketClient.settings().waypointBeams.edit("true");
-                    });
-            server.runCommand("tp @a 0.5 11 -3 0 -6");
-            c.waitTicks(220);
-            c.takeScreenshot("lake-pin");
-            c.runOnClient(
-                    mc -> {
-                        MapScreen.open(mc, null);
-                    });
-            c.waitTicks(15);
-            c.runOnClient(mc -> ((MapScreen) mc.gui.screen()).setViewImmediate(0, 6, 2.52));
-            c.waitTicks(40);
-            c.getInput().setCursorPos(0, 0);
-            c.waitTicks(4);
-            c.takeScreenshot("lake-flat");
-            c.runOnClient(
-                    mc ->
-                            PocketClient.map()
-                                    .selection()
-                                    .selectArea("minecraft:overworld", -1, 0, 1, 0));
-            c.waitTicks(6);
-            c.takeScreenshot("lake-selection");
-            c.runOnClient(mc -> PocketClient.map().selection().clearAll());
-            c.runOnClient(
-                    mc ->
-                            MapScreenAccess.openContextMenu(
-                                    (MapScreen) mc.gui.screen(),
-                                    mc.gui.screen().width * .45,
-                                    mc.gui.screen().height * .45));
-            c.waitTicks(3);
-            c.takeScreenshot("lake-menu");
-            c.getInput().pressKey(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE);
-            c.waitTicks(4);
-            c.runOnClient(mc -> ((MapScreen) mc.gui.screen()).setViewImmediate(0, 10, 2.7));
-            c.waitTicks(5);
-            c.runOnClient(mc -> MapScreenAccess.setMode3D((MapScreen) mc.gui.screen(), true));
-            c.waitTicks(50);
-            c.runOnClient(mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), 2.45F, -.15F));
-            for (int i = 0; i < 4; i++) {
-                c.waitFor(mc -> PocketClient.map().voxelStream().isSettled(), 600);
-                c.waitTicks(8);
-                c.takeScreenshot("lake-orbit-" + i);
-                c.runOnClient(
-                        mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), .45F, -.05F));
-            }
-            c.setScreen(() -> null);
-            c.runOnClient(mc -> PocketClient.settings().waypointsInGame.edit("false"));
-            server.runCommand("tp @a 0.5 11 0.5 -44 21");
-            c.runOnClient(
-                    mc -> {
-                        if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
-                        var settings = PocketClient.settings();
-                        settings.blockHitboxes.edit("true");
-                        settings.blockHitboxMode.edit("Targeted block");
-                        settings.blockHitboxColor.edit("#55FFFFFE");
-                        settings.blockHitboxLineThickness.edit("4");
-                    });
-            c.waitTicks(12);
-            c.takeScreenshot("lake-box");
-            server.runCommand("tp @a 1.45 11 1.2 -39 7");
-            c.waitTicks(10);
-            c.takeScreenshot("lake-lantern");
-            server.runCommand(
-                    "summon piglin 0.5 11 4.5 {NoAI:1b,IsImmuneToZombification:1b,Rotation:[180f,0f]}");
-            server.runCommand("tp @a 0.5 11 0.5 0 12");
-            c.runOnClient(
-                    mc -> {
-                        PocketClient.settings().blockHitboxes.edit("false");
-                        PocketClient.settings().rangeLineThickness.edit("4");
-                    });
-            GameTestSupport.setToggle(c, "ranges.entities.piglin.pickup", true);
-            c.waitTicks(80);
-            c.takeScreenshot("lake-range");
-            server.runCommand("tp @a 1.3 11 0.5 11 12");
-            c.waitTicks(10);
-            c.takeScreenshot("lake-range-side");
-            server.runCommand("kill @e[type=piglin]");
-            server.runCommand("tp @a 0.5 11 -3 0 -7");
-            c.runOnClient(
-                    mc ->
-                            PocketClient.scans()
-                                    .start(
-                                            mc,
-                                            java.util.Set.of(Blocks.LANTERN),
-                                            new io.github.oqydhygf.pocket.client.scan.BlockScanner
-                                                    .Bounds(-7, 10, -5, 7, 18, 15)));
-            c.waitTicks(80);
-            c.takeScreenshot("lake-scan");
-            c.runOnClient(mc -> MapScreen.open(mc, null));
-            c.waitTicks(5);
-            c.runOnClient(
-                    mc -> {
-                        var screen = (MapScreen) mc.gui.screen();
-                        MapScreenAccess.setMode3D(screen, false);
-                        screen.setViewImmediate(0, 6, 2.52);
-                    });
-            c.waitTicks(30);
-            c.runOnClient(mc -> MapScreenAccess.setHeatmap((MapScreen) mc.gui.screen(), true));
-            c.waitTicks(10);
-            c.takeScreenshot("lake-heat");
-            c.setScreen(() -> null);
+            mapTour(c, game);
+            dock(c, game);
+            scan(c, game);
         }
+    }
+
+    private static void mapTour(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        c.runOnClient(
+                mc ->
+                        PocketClient.waypoints()
+                                .add(
+                                        Waypoint.create(
+                                                "Cabin",
+                                                "minecraft:overworld",
+                                                0,
+                                                13,
+                                                11,
+                                                0xFFFFB74D)));
+        c.runOnClient(
+                mc -> {
+                    mc.gui.hud.toggle();
+                    PocketClient.settings().waypointBeams.edit("true");
+                });
+        server.runCommand("tp @a 0.5 11 -3 0 -6");
+        c.waitTicks(220);
+        c.takeScreenshot("lake-pin");
+        c.runOnClient(
+                mc -> {
+                    MapScreen.open(mc, null);
+                });
+        c.waitTicks(15);
+        c.runOnClient(mc -> ((MapScreen) mc.gui.screen()).setViewImmediate(0, 6, 2.52));
+        c.waitTicks(40);
+        c.getInput().setCursorPos(0, 0);
+        c.waitTicks(4);
+        c.takeScreenshot("lake-flat");
+        c.runOnClient(
+                mc ->
+                        PocketClient.map()
+                                .selection()
+                                .selectArea("minecraft:overworld", -1, 0, 1, 0));
+        c.waitTicks(6);
+        c.takeScreenshot("lake-selection");
+        c.runOnClient(mc -> PocketClient.map().selection().clearAll());
+        c.runOnClient(
+                mc ->
+                        MapScreenAccess.openContextMenu(
+                                (MapScreen) mc.gui.screen(),
+                                mc.gui.screen().width * .45,
+                                mc.gui.screen().height * .45));
+        c.waitTicks(3);
+        c.takeScreenshot("lake-menu");
+        c.getInput().pressKey(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE);
+        c.waitTicks(4);
+        c.runOnClient(mc -> ((MapScreen) mc.gui.screen()).setViewImmediate(0, 10, 2.7));
+        c.waitTicks(5);
+        c.runOnClient(mc -> MapScreenAccess.setMode3D((MapScreen) mc.gui.screen(), true));
+        c.waitTicks(50);
+        c.runOnClient(mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), 2.45F, -.15F));
+        for (int i = 0; i < 4; i++) {
+            c.waitFor(mc -> PocketClient.map().voxelStream().isSettled(), 600);
+            c.waitTicks(8);
+            c.takeScreenshot("lake-orbit-" + i);
+            c.runOnClient(
+                    mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), .45F, -.05F));
+        }
+        c.setScreen(() -> null);
+        c.runOnClient(mc -> PocketClient.settings().waypointsInGame.edit("false"));
+    }
+
+    private static void dock(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("tp @a 0.5 11 0.5 -44 21");
+        c.runOnClient(
+                mc -> {
+                    if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
+                    var settings = PocketClient.settings();
+                    settings.blockHitboxes.edit("true");
+                    settings.blockHitboxMode.edit("Targeted block");
+                    settings.blockHitboxColor.edit("#55FFFFFE");
+                    settings.blockHitboxLineThickness.edit("4");
+                });
+        c.waitTicks(12);
+        c.takeScreenshot("lake-box");
+        server.runCommand("tp @a 1.45 11 1.2 -39 7");
+        c.waitTicks(10);
+        c.takeScreenshot("lake-lantern");
+        server.runCommand(
+                "summon piglin 0.5 11 4.5 {NoAI:1b,IsImmuneToZombification:1b,Rotation:[180f,0f]}");
+        server.runCommand("tp @a 0.5 11 0.5 0 12");
+        c.runOnClient(
+                mc -> {
+                    PocketClient.settings().blockHitboxes.edit("false");
+                    PocketClient.settings().rangeLineThickness.edit("4");
+                });
+        GameTestSupport.setToggle(c, "ranges.entities.piglin.pickup", true);
+        c.waitTicks(80);
+        c.takeScreenshot("lake-range");
+        server.runCommand("tp @a 1.3 11 0.5 11 12");
+        c.waitTicks(10);
+        c.takeScreenshot("lake-range-side");
+        server.runCommand("kill @e[type=piglin]");
+        GameTestSupport.setToggle(c, "ranges.entities.piglin.pickup", false);
+    }
+
+    private static void scan(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("tp @a 0.5 11 -3 0 -7");
+        c.runOnClient(
+                mc ->
+                        PocketClient.scans()
+                                .start(
+                                        mc,
+                                        Set.of(Blocks.LANTERN),
+                                        new BlockScanner.Bounds(-7, 10, -5, 7, 18, 15)));
+        c.waitTicks(80);
+        c.takeScreenshot("lake-scan");
+        c.runOnClient(mc -> MapScreen.open(mc, null));
+        c.waitTicks(5);
+        c.runOnClient(
+                mc -> {
+                    var screen = (MapScreen) mc.gui.screen();
+                    MapScreenAccess.setMode3D(screen, false);
+                    screen.setViewImmediate(0, 6, 2.52);
+                });
+        c.waitTicks(30);
+        c.runOnClient(mc -> MapScreenAccess.setHeatmap((MapScreen) mc.gui.screen(), true));
+        c.waitTicks(10);
+        c.takeScreenshot("lake-heat");
+        c.setScreen(() -> null);
     }
 }
