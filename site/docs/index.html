@@ -508,8 +508,14 @@
         <h3 id="command-blocks"><a class="anchor" href="#command-blocks">Command blocks</a></h3>
         <p>In a command block, long commands wrap so you can read all of them. The <strong>Relative</strong> / <strong>Absolute</strong> button converts every coordinate between <code>~</code> offsets from the block and world coordinates.</p>
         <figure class="shot">
-          <img src="../assets/shots/command-block.webp" width="1260" height="719" loading="lazy" alt="The command block screen with the command fill 1 5 1 3 7 3 minecraft:glass and an Absolute button beside it.">
-          <figcaption>A command block's coordinates after converting to absolute.</figcaption>
+          <img src="../assets/shots/command-relative.webp" width="992" height="256" loading="lazy" alt="The Relative button above the command fill ~-1 ~ ~-1 ~1 ~2 ~1 minecraft:glass.">
+          <figcaption>
+            <span class="views" role="group" aria-label="Command block coordinates" hidden>
+              <button data-shot="command-relative" aria-pressed="true">Relative</button>
+              <button data-shot="command-block" aria-pressed="false" data-alt="The Absolute button above the converted command fill 1 5 1 3 7 3 minecraft:glass.">Absolute</button>
+            </span>
+            With the command block at <code>2 5 2</code>, both commands fill the same 3 × 3 × 3 cube with glass.
+          </figcaption>
         </figure>
       </section>
 
