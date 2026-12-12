@@ -260,9 +260,18 @@ public final class BlockScanner {
 
     /** The color of a scan's area: its own, or the scan area color setting. */
     public int areaColor(ScanId id) {
+        return areaColor(info(id));
+    }
+
+    /** The scan's own area color, or null while it follows the scan area color setting. */
+    public @Nullable Integer ownAreaColor(ScanId id) {
+        var info = info(id);
+        return info == null ? null : info.areaColor();
+    }
+
+    private ScanStore.@Nullable ScanInfo info(ScanId id) {
         ScanWorld world = worlds.get(id.world);
-        var info = world == null ? null : world.scans.get(id.scan);
-        return areaColor(info);
+        return world == null ? null : world.scans.get(id.scan);
     }
 
     private int areaColor(ScanStore.@Nullable ScanInfo info) {
@@ -271,7 +280,8 @@ public final class BlockScanner {
                 : info.areaColor();
     }
 
-    public void setAreaColor(Minecraft client, ScanId id, int color) {
+    /** Gives a scan's area its own color, or a null one to follow the scan area color setting. */
+    public void setAreaColor(Minecraft client, ScanId id, @Nullable Integer color) {
         synchronize(client);
         if (active == null || !active.key.equals(id.world)) return;
         var info = active.scans.get(id.scan);

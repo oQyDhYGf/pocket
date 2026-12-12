@@ -205,7 +205,25 @@ public final class SavedScansGameTest implements FabricClientGameTest {
             clickButton(context, "Area color");
             context.waitForScreen(ColorPickerScreen.class);
             context.runOnClient(
+                    client -> topField(client.gui.screen(), "Hex color").setValue("#123456"));
+            context.clickScreenButton("Cancel");
+            context.runOnClient(
+                    client ->
+                            check(
+                                    PocketClient.scans().ownAreaColor(ids[0]) == null,
+                                    "Cancel leaves the area following the setting"));
+            clickButton(context, "Area color");
+            context.waitForScreen(ColorPickerScreen.class);
+            context.runOnClient(
                     client -> topField(client.gui.screen(), "Hex color").setValue("#FF55AA"));
+            context.clickScreenButton("Reset");
+            context.runOnClient(
+                    client -> {
+                        check(
+                                PocketClient.scans().ownAreaColor(ids[0]) == null,
+                                "Reset makes the area follow the setting again");
+                        topField(client.gui.screen(), "Hex color").setValue("#FF55AA");
+                    });
             context.clickScreenButton("Done");
             context.runOnClient(
                     client -> {

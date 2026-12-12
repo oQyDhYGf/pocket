@@ -692,10 +692,23 @@ public final class SavedScansScreen extends Screen {
                         "Area color",
                         "",
                         settings.scanAreaColor.get());
-        value.edit(Setting.colorHex(scanner.areaColor(id)));
+        Integer initial = scanner.ownAreaColor(id);
+        int shown = scanner.areaColor(id);
+        value.edit(Setting.colorHex(shown));
+        // The picker reports Cancel and Reset as changes too: back at the color it opened with,
+        // the scan keeps what it had; at the setting's color, it follows the setting again.
         minecraft.gui.setScreen(
                 new ColorPickerScreen(
-                        this, value, () -> scanner.setAreaColor(minecraft, id, value.get())));
+                        this,
+                        value,
+                        () -> {
+                            int color = value.get();
+                            Integer own =
+                                    color == shown
+                                            ? initial
+                                            : color == settings.scanAreaColor.get() ? null : color;
+                            scanner.setAreaColor(minecraft, id, own);
+                        }));
     }
 
     /** Icon, name, progress and dimension, so the essentials read at a glance. */
