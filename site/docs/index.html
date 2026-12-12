@@ -60,7 +60,9 @@
               <ol>
                 <li><a href="#ranges">Ranges</a></li>
                 <li><a href="#explosions">Explosions</a></li>
-                <li><a href="#hitboxes">Hitboxes and entity data</a></li>
+                <li><a href="#hitboxes">Entity tracker</a></li>
+                <li><a href="#entity-data">Entity data</a></li>
+                <li><a href="#block-hitboxes">Block hitboxes</a></li>
                 <li><a href="#portals">Nether portals</a></li>
                 <li><a href="#projectiles">Projectile reach limit</a></li>
               </ol>
@@ -354,14 +356,31 @@
         </figure>
         <p>Turn on <strong>Source hitbox hint</strong> to outline the likely source. <strong>Delay before fading</strong> and <strong>Fade duration</strong> control how long the overlay stays visible.</p>
 
-        <h3 id="hitboxes"><a class="anchor" href="#hitboxes">Hitboxes and entity data</a></h3>
-        <ul>
-          <li><strong>Entity tracker</strong> draws entity hitboxes now and over the past ticks, and the block cells they overlap.</li>
-          <li><strong>Block hitboxes</strong> draws the occupied cells of a block's collision grid, so you can see shapes the outline hides.</li>
-          <li><strong>Entity data</strong> puts live labels on entities, filtered by type.</li>
-        </ul>
+        <h3 id="hitboxes"><a class="anchor" href="#hitboxes">Entity tracker</a></h3>
+        <p>Turn on <strong>Entity tracker</strong> and enter an ID such as <code>pig</code> in <strong>Tracked entity types</strong>. Leave it blank for all entities except players. Add <code>player</code> to include players, including yourself.</p>
+        <p><strong>Past ticks</strong> sets how much movement to keep. At normal speed, 20 ticks show one second of history. For just the current hitbox, set the value to 0 and turn on <strong>Include current tick</strong>.</p>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img src="../assets/shots/tracker.webp" width="1248" height="702" loading="lazy" alt="A trail of cyan boxes runs from left to right across the dock, ending at the pig.">
+            <figcaption>Each cyan box records where the pig’s hitbox was on a game tick.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="../assets/shots/intersections.webp" width="1472" height="828" loading="lazy" alt="One cyan hitbox around the pig overlaps four orange block cells where their corners meet.">
+            <figcaption><strong>Intersected block cells</strong> marks the four cells the pig overlaps now, even when they contain air.</figcaption>
+          </figure>
+        </div>
+
+        <h3 id="entity-data"><a class="anchor" href="#entity-data">Entity data</a></h3>
+        <p>Enable <strong>Entity data labels</strong>, then choose the fields to show above each entity. Use <strong>Entity type filter</strong> to narrow the list and <strong>Label text scale</strong> to make it easier to read.</p>
         <figure class="shot">
-          <img src="../assets/shots/hitboxes.webp" width="1600" height="900" loading="lazy" alt="Cyan lines trace the stem and body of a lantern mounted on a dock post.">
+          <img src="../assets/shots/entity-data.webp" width="1440" height="810" loading="lazy" alt="Three lines above a pig on a lantern-lit dock show minecraft:pig, its X Y Z position and 10.0 out of 10.0 health.">
+          <figcaption>With the filter set to <code>pig</code>, this label shows type, position and health.</figcaption>
+        </figure>
+
+        <h3 id="block-hitboxes"><a class="anchor" href="#block-hitboxes">Block hitboxes</a></h3>
+        <p>Enable <strong>Internal block hitboxes</strong> and set <strong>Hitbox targets</strong> to Targeted block to inspect the block under your crosshair. Choose Nearby blocks to see the collision shapes around you.</p>
+        <figure class="shot detail">
+          <img src="../assets/shots/hitboxes.webp" width="1120" height="630" loading="lazy" alt="Cyan lines trace the stem and wider body of a lantern mounted on a dock post.">
           <figcaption>The lantern’s narrow top and wider base have separate collision cells.</figcaption>
         </figure>
 
