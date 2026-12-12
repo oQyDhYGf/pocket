@@ -2,8 +2,11 @@ package io.github.oqydhygf.pocket.client.gametest;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.scan.BlockScanner;
+import io.github.oqydhygf.pocket.client.screen.EntityEncyclopediaScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
+import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
+import io.github.oqydhygf.pocket.client.screen.SavedScansScreen;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import java.util.Random;
@@ -169,6 +172,8 @@ public final class SiteScenes implements FabricClientGameTest {
             mapTour(c, game);
             dock(c, game);
             scan(c, game);
+            menus(c);
+            GameTestSupport.deleteScans(c);
         }
     }
 
@@ -288,6 +293,11 @@ public final class SiteScenes implements FabricClientGameTest {
 
     private static void scan(ClientGameTestContext c, TestSingleplayerContext game) {
         var server = game.getServer();
+        c.runOnClient(
+                mc -> {
+                    PocketClient.settings().scanLineThickness.edit("5");
+                    PocketClient.settings().scanColor.faceFill().edit("true");
+                });
         server.runCommand("tp @a 0.5 11 -3 0 -7");
         c.runOnClient(
                 mc ->
@@ -298,6 +308,8 @@ public final class SiteScenes implements FabricClientGameTest {
                                         new BlockScanner.Bounds(-7, 10, -5, 7, 18, 15)));
         c.waitTicks(80);
         c.takeScreenshot("lake-scan");
+        c.runOnClient(mc -> PocketClient.settings().scanColor.faceFill().edit("false"));
+        shot(c, "outlines");
         c.runOnClient(mc -> MapScreen.open(mc, null));
         c.waitTicks(5);
         c.runOnClient(
@@ -309,8 +321,27 @@ public final class SiteScenes implements FabricClientGameTest {
         c.waitTicks(30);
         c.runOnClient(mc -> MapScreenAccess.setHeatmap((MapScreen) mc.gui.screen(), true));
         c.waitTicks(10);
+        c.getInput().setCursorPos(0, 0);
+        c.waitTicks(4);
         c.takeScreenshot("lake-heat");
         c.setScreen(() -> null);
+        // Pull back until both corners of the search area fit in the frame.
+        server.runCommand("gamemode spectator @a");
+        server.runCommand("tp @a -15.5 26 -18.5 -34 26");
+        c.runOnClient(
+                mc -> {
+                    var scans = PocketClient.scans();
+                    scans.setAreaVisible(mc, scans.savedScans(mc).getFirst().id(), true);
+                    PocketClient.settings().scanAreaLineThickness.edit("5");
+                });
+        shot(c, "area");
+        c.runOnClient(
+                mc -> {
+                    var scans = PocketClient.scans();
+                    scans.setAreaVisible(mc, scans.savedScans(mc).getFirst().id(), false);
+                });
+        server.runCommand("tp @a 0.5 11 -3 0 -7");
+        server.runCommand("gamemode creative @a");
     }
 
     private static void shot(ClientGameTestContext c, String name) {
@@ -345,5 +376,27 @@ public final class SiteScenes implements FabricClientGameTest {
                     ((MapScreen) mc.gui.screen()).setViewImmediate(0, 6, 2.52);
                 });
         c.waitTicks(10);
+    }
+
+    private static void menus(ClientGameTestContext c) {
+        c.getInput().setCursorPos(0, 0);
+        c.setScreen(
+                () -> new SavedScansScreen(null, PocketClient.scans(), PocketClient.settings()));
+        c.waitTicks(4);
+        GameTestSupport.clickButton(c, "Lantern");
+        shot(c, "saved");
+        c.setScreen(() -> new EntityEncyclopediaScreen(PocketClient.settingsHub()));
+        c.runOnClient(mc -> GameTestSupport.search(mc.gui.screen()).setValue("zombie"));
+        shot(c, "zombie");
+        c.setScreen(() -> new PocketSettingsScreen(null, PocketClient.settings()));
+        GameTestSupport.clickButton(c, "Ranges");
+        shot(c, "settings");
+        c.runOnClient(mc -> GameTestSupport.search(mc.gui.screen()).setValue("Actual item pickup"));
+        GameTestSupport.clickButton(c, "Off");
+        shot(c, "pickup");
+        GameTestSupport.clickButton(c, "Map");
+        c.runOnClient(mc -> GameTestSupport.search(mc.gui.screen()).setValue("2D map zoom"));
+        shot(c, "zoom");
+        c.setScreen(() -> null);
     }
 }
