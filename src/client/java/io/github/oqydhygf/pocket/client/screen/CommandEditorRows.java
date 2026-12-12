@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.client.screen;
 
+import io.github.oqydhygf.pocket.Pocket;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntSupplier;
@@ -10,12 +11,15 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
 /** Form rows shared by the command editors: labeled controls, wrapped chips and text. */
 final class CommandEditorRows {
     static final int FIELD_HEIGHT = 26;
+    private static final Identifier CHECK = Pocket.id("check");
 
     private CommandEditorRows() {}
 
@@ -151,9 +155,6 @@ final class CommandEditorRows {
     }
 
     static void check(GuiGraphicsExtractor graphics, int x, int y, int color) {
-        graphics.fill(x + 2, y + 5, x + 5, y + 7, color);
-        graphics.fill(x + 4, y + 6, x + 6, y + 8, color);
-        graphics.fill(x + 6, y + 4, x + 8, y + 7, color);
-        graphics.fill(x + 8, y + 2, x + 10, y + 5, color);
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, CHECK, x, y, 12, 12, color);
     }
 }
