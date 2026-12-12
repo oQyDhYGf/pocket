@@ -495,8 +495,14 @@
         <p>Press <kbd>Ctrl</kbd>&#8202;<kbd>E</kbd> (<kbd>Cmd</kbd>&#8202;<kbd>E</kbd> on Mac) in chat to take what you've typed into the editor, or type <code>/pocket command [command]</code>. While you type a command in chat, a button beside it opens the editor too. The editor has room for long commands over several lines, colors the syntax, and completes with <kbd>Tab</kbd>.</p>
         <p>Below the text, each part of the command gets a field: selectors, coordinates, items, blocks and NBT each open a picker built for them.</p>
         <figure class="shot">
-          <img src="../assets/shots/command-editor.webp" width="1600" height="900" loading="lazy" alt="The Commands tab with a give command in the editor. Below it, Command parts lists command, targets, item and count, each with a field and an Edit button.">
-          <figcaption>A give command split into its parts.</figcaption>
+          <img src="../assets/shots/command-editor.webp" width="1920" height="1080" loading="lazy" alt="The give command is split into command, targets, item and count. The item field has an Edit button beside it.">
+          <figcaption>
+            <span class="views" role="group" aria-label="Editing a give command" hidden>
+              <button data-shot="command-editor" aria-pressed="true">Command parts</button>
+              <button data-shot="command-item" aria-pressed="false" data-alt="The item picker shows the selected diamond sword, its name Excalibur, enchantments and the Use item button.">Item picker</button>
+            </span>
+            Click Edit beside the item to change the sword’s name. Choose Use item to put it back in the command.
+          </figcaption>
         </figure>
 
         <h3 id="command-blocks"><a class="anchor" href="#command-blocks">Command blocks</a></h3>
