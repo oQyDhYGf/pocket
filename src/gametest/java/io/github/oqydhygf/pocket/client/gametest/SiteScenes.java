@@ -5,12 +5,15 @@ import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import io.github.oqydhygf.pocket.config.PocketSettings;
 import java.util.Random;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -192,21 +195,31 @@ public final class SiteScenes implements FabricClientGameTest {
         c.takeScreenshot("lake-pin");
         c.runOnClient(
                 mc -> {
-                    MapScreen.open(mc, null);
+                    var chat = mc.gui.hud.getChat();
+                    chat.clearMessages(false);
+                    chat.addClientSystemMessage(
+                            Component.literal("<Alex> Meet at [name:\"Cabin\", x:0, y:13, z:11]"));
                 });
+        c.setScreen(() -> new ChatScreen("", false));
+        shot(c, "chat");
+        c.setScreen(() -> null);
+        c.runOnClient(mc -> MapScreen.open(mc, null));
         c.waitTicks(15);
         c.runOnClient(mc -> ((MapScreen) mc.gui.screen()).setViewImmediate(0, 6, 2.52));
         c.waitTicks(40);
         c.getInput().setCursorPos(0, 0);
         c.waitTicks(4);
         c.takeScreenshot("lake-flat");
+        mapStyles(c);
         c.runOnClient(
                 mc ->
                         PocketClient.map()
                                 .selection()
                                 .selectArea("minecraft:overworld", -1, 0, 1, 0));
+        c.getInput().setCursorPos(820, 315);
         c.waitTicks(6);
         c.takeScreenshot("lake-selection");
+        c.getInput().setCursorPos(0, 0);
         c.runOnClient(mc -> PocketClient.map().selection().clearAll());
         c.runOnClient(
                 mc ->
@@ -224,13 +237,17 @@ public final class SiteScenes implements FabricClientGameTest {
         c.waitTicks(50);
         c.runOnClient(mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), 2.45F, -.15F));
         for (int i = 0; i < 4; i++) {
-            c.waitFor(mc -> PocketClient.map().voxelStream().isSettled(), 600);
-            c.waitTicks(8);
-            c.takeScreenshot("lake-orbit-" + i);
-            c.runOnClient(
-                    mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), .45F, -.05F));
+            for (boolean textured : new boolean[] {true, false}) {
+                c.runOnClient(
+                        mc -> PocketClient.settings().map3dTextures.edit(String.valueOf(textured)));
+                c.waitTicks(3);
+                c.waitFor(mc -> PocketClient.map().voxelStream().isSettled(), 600);
+                shot(c, (textured ? "orbit-" : "flat-orbit-") + i);
+            }
+            c.runOnClient(mc -> MapScreenAccess.orbit((MapScreen) mc.gui.screen(), .45F, -.05F));
         }
         c.setScreen(() -> null);
+        c.runOnClient(mc -> PocketClient.settings().map3dTextures.reset());
         c.runOnClient(mc -> PocketClient.settings().waypointsInGame.edit("false"));
     }
 
@@ -294,5 +311,39 @@ public final class SiteScenes implements FabricClientGameTest {
         c.waitTicks(10);
         c.takeScreenshot("lake-heat");
         c.setScreen(() -> null);
+    }
+
+    private static void shot(ClientGameTestContext c, String name) {
+        c.waitTicks(10);
+        c.takeScreenshot("lake-" + name);
+    }
+
+    private static void mapStyles(ClientGameTestContext c) {
+        c.runOnClient(
+                mc ->
+                        MapScreenAccess.setTime(
+                                (MapScreen) mc.gui.screen(), PocketSettings.MAP_TIME_NIGHT));
+        shot(c, "night");
+        c.runOnClient(
+                mc -> {
+                    var screen = (MapScreen) mc.gui.screen();
+                    MapScreenAccess.setTime(screen, PocketSettings.MAP_TIME_DAY);
+                    PocketClient.settings().mapMaxZoom.edit("64");
+                    screen.setViewImmediate(.5, 9.5, 4.15);
+                });
+        shot(c, "detail");
+        c.runOnClient(
+                mc -> PocketClient.settings().map2dStyle.edit(PocketSettings.MAP_TEXTURE_COLORS));
+        shot(c, "texture");
+        c.runOnClient(
+                mc -> PocketClient.settings().map2dStyle.edit(PocketSettings.MAP_CLASSIC_COLORS));
+        shot(c, "classic");
+        c.runOnClient(
+                mc -> {
+                    PocketClient.settings().map2dStyle.reset();
+                    PocketClient.settings().mapMaxZoom.reset();
+                    ((MapScreen) mc.gui.screen()).setViewImmediate(0, 6, 2.52);
+                });
+        c.waitTicks(10);
     }
 }
