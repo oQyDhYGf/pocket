@@ -19,6 +19,7 @@ import io.github.oqydhygf.pocket.client.mixin.GuiGraphicsExtractorAccessor;
 import io.github.oqydhygf.pocket.client.render.Map3DRenderState;
 import io.github.oqydhygf.pocket.client.render.Map3DRenderer;
 import io.github.oqydhygf.pocket.client.scan.BlockScanner;
+import io.github.oqydhygf.pocket.client.scan.PendingRuns;
 import io.github.oqydhygf.pocket.client.waypoint.MarkerIcons;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointRenderer;
@@ -30,6 +31,7 @@ import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
 import io.github.oqydhygf.pocket.text.UiText;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -2609,11 +2611,11 @@ public final class MapScreen extends Screen {
     }
 
     /**
-     * Stripes the chunks of a scan area that its scan has yet to check, a row of them at a time,
-     * within the area's box ({@code minX} to {@code maxX}, {@code minZ} to {@code maxZ}, in screen
-     * pixels): chunks reach past an area that does not start or end on their edges. Far out, where
-     * a chunk spans less than a screen pixel, one chunk stands for each pixel, so the work stays
-     * within what the screen can show.
+     * Stripes the chunks of a scan area that its scan has yet to check, within the area's box
+     * ({@code minX} to {@code maxX}, {@code minZ} to {@code maxZ}, in screen pixels): chunks reach
+     * past an area that does not start or end on their edges. Runs that meet on screen are drawn as
+     * one, and so are rows whose runs cover the same pixels, so a large area takes few draws. Far
+     * out, where a chunk row spans less than a screen pixel, one row stands for each pixel.
      */
     private void drawPendingChunks(
             GuiGraphicsExtractor graphics,
@@ -2623,60 +2625,101 @@ public final class MapScreen extends Screen {
             int minZ,
             int maxX,
             int maxZ) {
-        BlockScanner.Bounds b = area.bounds();
+        PendingRuns runs = area.pending();
         int minCx =
-                Math.max(
-                        b.minX() >> 4,
-                        Math.floorDiv(
-                                (int) Math.floor(screenToWorldX(0, viewLogZoom, viewCenterX)), 16));
+                Math.floorDiv((int) Math.floor(screenToWorldX(0, viewLogZoom, viewCenterX)), 16);
         int maxCx =
-                Math.min(
-                        b.maxX() >> 4,
-                        Math.floorDiv(
-                                (int) Math.floor(screenToWorldX(width, viewLogZoom, viewCenterX)),
-                                16));
+                Math.floorDiv(
+                        (int) Math.floor(screenToWorldX(width, viewLogZoom, viewCenterX)), 16);
         int minCz =
                 Math.max(
-                        b.minZ() >> 4,
+                        runs.minCz(),
                         Math.floorDiv(
                                 (int) Math.floor(screenToWorldZ(top, viewLogZoom, viewCenterZ)),
                                 16));
         int maxCz =
                 Math.min(
-                        b.maxZ() >> 4,
+                        runs.maxCz(),
                         Math.floorDiv(
                                 (int) Math.floor(screenToWorldZ(height, viewLogZoom, viewCenterZ)),
                                 16));
         if (minCx > maxCx || minCz > maxCz) return;
         double chunkPixels = Math.pow(2.0, viewLogZoom) * 16.0 * guiScale();
         int step = chunkPixels >= 1.0 ? 1 : (int) Math.ceil(1.0 / chunkPixels);
-        // The stripes, half as opaque as the outline, stay on the world as the map pans: each run
-        // starts its pattern where a tile from the world's origin would.
-        int stripes = fadeColor(area.color(), mapAlpha * 0.5F);
-        GpuTextureView pattern = hatch.view();
-        GpuSampler repeat = RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
-        float originX = Math.floorMod(screenPixelX(0.0), MapHatch.PERIOD);
-        float originZ = Math.floorMod(screenPixelZ(0.0), MapHatch.PERIOD);
+        Stripes stripes = new Stripes(graphics, fadeColor(area.color(), mapAlpha * 0.5F));
+        IntArrayList pixels = new IntArrayList();
+        IntArrayList above = new IntArrayList();
+        int aboveZ0 = 0, aboveZ1 = 0;
         for (int cz = minCz; cz <= maxCz; cz += step) {
             int z0 = Math.max(minZ, screenPixelZ(cz * 16.0));
             int z1 =
                     Math.min(
                             maxZ,
                             Math.max(z0 + 1, screenPixelZ(Math.min(cz + step, maxCz + 1) * 16.0)));
-            int runStart = Integer.MIN_VALUE;
-            for (int cx = minCx; cx <= maxCx + step; cx += step) {
-                boolean pending = cx <= maxCx && area.pending().test(ChunkPos.pack(cx, cz));
-                if (pending && runStart == Integer.MIN_VALUE) runStart = cx;
-                if (pending || runStart == Integer.MIN_VALUE) continue;
-                int x0 = Math.max(minX, screenPixelX(runStart * 16.0));
+            // The row's runs on screen, those that meet joined: pairs of first and end pixel.
+            pixels.clear();
+            int[] row = runs.row(cz);
+            for (int i = 0; i < row.length; i += 2) {
+                if (row[i + 1] < minCx || row[i] > maxCx) continue;
+                int x0 = Math.max(minX, screenPixelX(Math.max(row[i], minCx) * 16.0));
                 int x1 =
                         Math.min(
                                 maxX,
-                                Math.max(x0 + 1, screenPixelX(Math.min(cx, maxCx + 1) * 16.0)));
+                                Math.max(
+                                        x0 + 1,
+                                        screenPixelX((Math.min(row[i + 1], maxCx) + 1) * 16.0)));
+                if (x1 <= x0) continue;
+                int last = pixels.size() - 1;
+                if (last > 0 && x0 <= pixels.getInt(last)) {
+                    pixels.set(last, Math.max(pixels.getInt(last), x1));
+                } else {
+                    pixels.add(x0);
+                    pixels.add(x1);
+                }
+            }
+            if (z0 == aboveZ1 && pixels.equals(above)) {
+                aboveZ1 = z1;
+                continue;
+            }
+            stripes.draw(above, aboveZ0, aboveZ1);
+            IntArrayList swap = above;
+            above = pixels;
+            pixels = swap;
+            aboveZ0 = z0;
+            aboveZ1 = z1;
+        }
+        stripes.draw(above, aboveZ0, aboveZ1);
+    }
+
+    /**
+     * Draws stripes in one color over runs of screen pixels. They stay on the world as the map
+     * pans: each run starts its pattern where a tile from the world's origin would.
+     */
+    private final class Stripes {
+        private final GuiGraphicsExtractor graphics;
+        private final int color;
+        private final GpuTextureView pattern = hatch.view();
+        private final GpuSampler repeat =
+                RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
+        private final float originX = Math.floorMod(screenPixelX(0.0), MapHatch.PERIOD);
+        private final float originZ = Math.floorMod(screenPixelZ(0.0), MapHatch.PERIOD);
+
+        Stripes(GuiGraphicsExtractor graphics, int color) {
+            this.graphics = graphics;
+            this.color = color;
+        }
+
+        /**
+         * Each run in {@code runs} (pairs of first and end pixel), from {@code z0} to {@code z1}.
+         */
+        void draw(IntArrayList runs, int z0, int z1) {
+            if (z1 <= z0) return;
+            for (int i = 0; i < runs.size(); i += 2) {
+                int x0 = runs.getInt(i), x1 = runs.getInt(i + 1);
                 blitImage(
                         graphics,
                         RenderPipelines.GUI_TEXTURED,
-                        stripes,
+                        color,
                         pattern,
                         repeat,
                         x0,
@@ -2687,7 +2730,6 @@ public final class MapScreen extends Screen {
                         (x1 - originX) / MapHatch.PERIOD,
                         (z0 - originZ) / MapHatch.PERIOD,
                         (z1 - originZ) / MapHatch.PERIOD);
-                runStart = Integer.MIN_VALUE;
             }
         }
     }

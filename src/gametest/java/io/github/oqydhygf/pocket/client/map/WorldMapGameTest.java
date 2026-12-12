@@ -837,9 +837,13 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             "An area checked in full must have nothing pending");
                     check(
                             wide.pending() != null
-                                    && wide.pending().test(ChunkPos.pack(24, 10))
-                                    && !wide.pending().test(ChunkPos.pack(0, 0)),
+                                    && wide.pending().contains(24, 10)
+                                    && !wide.pending().contains(0, 0),
                             "Far chunks must be pending and the player's must not");
+                    check(
+                            PocketClient.scans().mapAreas(overworld).get(0).pending()
+                                    == wide.pending(),
+                            "Pending chunks must be reused until more of them are checked");
                 });
         openFlatMap(context, 136, 40, -1.0);
         context.takeScreenshot("map-scan-areas");

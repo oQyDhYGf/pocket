@@ -21,6 +21,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -1341,44 +1342,68 @@ public final class BlockScanner {
     }
 
     /**
-     * A saved scan's area as the map shows it: its bounds, its area color, and which of its chunks
-     * it has yet to check ({@code pending} accepts chunks packed as {@link ChunkPos#pack}; null
-     * when none are left).
+     * A saved scan's area as the map shows it: its bounds, its area color, and the chunks it has
+     * yet to check (null when none are left).
      */
-    public record MapArea(String id, Bounds bounds, int color, @Nullable LongPredicate pending) {}
+    public record MapArea(String id, Bounds bounds, int color, @Nullable PendingRuns pending) {}
+
+    /**
+     * The pending chunks last worked out for a scan on the map, with what they came from: its
+     * bounds, its unfinished areas and how many chunks each had checked. Checked chunks are only
+     * ever added, so while those stay the same, so do the runs.
+     */
+    private record MapPending(
+            Bounds bounds, List<Area> areas, int[] checked, @Nullable PendingRuns runs) {
+        boolean matches(Bounds bounds, List<Area> areas, int[] checked) {
+            if (!this.bounds.equals(bounds) || this.areas.size() != areas.size()) return false;
+            for (int i = 0; i < areas.size(); i++)
+                if (this.areas.get(i) != areas.get(i)) return false;
+            return Arrays.equals(this.checked, checked);
+        }
+    }
+
+    /** By scan ID, for the scans the map showed last. */
+    private Map<String, MapPending> mapPending = new HashMap<>();
 
     /**
      * The areas of a dimension's saved scans that are shown (see {@link #setAreaVisible}), oldest
      * first, so newer ones lie over them.
      */
     public List<MapArea> mapAreas(String dimension) {
-        if (active == null) return List.of();
+        Map<String, MapPending> kept = new HashMap<>();
         List<MapArea> out = new ArrayList<>();
-        for (String id : active.inDimension(dimension)) {
-            var info = active.scans.get(id);
-            if (info == null || !info.areaVisible()) continue;
-            out.add(new MapArea(id, bounds(info), areaColor(info), pendingIn(id)));
+        if (active != null) {
+            for (String id : active.inDimension(dimension)) {
+                var info = active.scans.get(id);
+                if (info == null || !info.areaVisible()) continue;
+                Bounds bounds = bounds(info);
+                out.add(new MapArea(id, bounds, areaColor(info), pendingIn(id, bounds, kept)));
+            }
+            out.sort(Comparator.comparingLong(area -> active.scans.get(area.id()).createdAt()));
         }
-        out.sort(Comparator.comparingLong(area -> active.scans.get(area.id()).createdAt()));
+        mapPending = kept;
         return out;
     }
 
     /**
-     * The chunks of a scan's area that it has yet to check, or null when none are left. Chunks a
-     * scan leaves out count as checked, so they never show as pending.
+     * The chunks of a scan's area that it has yet to check, or null when none are left, worked out
+     * again only once more of them are checked. Chunks a scan leaves out count as checked, so they
+     * never show as pending.
      */
-    private @Nullable LongPredicate pendingIn(String scan) {
-        List<Area> pending =
+    private @Nullable PendingRuns pendingIn(
+            String scan, Bounds bounds, Map<String, MapPending> kept) {
+        List<Area> areas =
                 active.areas.stream()
                         .filter(area -> area.scanId.equals(scan) && area.remaining() > 0)
                         .toList();
-        if (pending.isEmpty()) return null;
-        return chunk -> {
-            int x = ChunkPos.getX(chunk), z = ChunkPos.getZ(chunk);
-            for (Area area : pending)
-                if (area.bounds.containsChunk(x, z) && !area.checked.contains(chunk)) return true;
-            return false;
-        };
+        if (areas.isEmpty()) return null;
+        int[] checked = new int[areas.size()];
+        for (int i = 0; i < checked.length; i++) checked[i] = areas.get(i).checked.size();
+        MapPending pending = mapPending.get(scan);
+        if (pending == null || !pending.matches(bounds, areas, checked))
+            pending = new MapPending(bounds, areas, checked, PendingRuns.of(bounds, areas));
+        kept.put(scan, pending);
+        return pending.runs();
     }
 
     /**
