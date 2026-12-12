@@ -317,7 +317,8 @@
 
       <section aria-labelledby="overlays">
         <h2 id="overlays"><i class="sprite overlays"></i><a class="anchor" href="#overlays">Overlays</a></h2>
-        <p>Overlays draw game mechanics into the world. They all start off; turn them on in Settings. On a server without Pocket, explosion sources, exposure rays, tracked hitboxes and some entity data are estimated by your game. With Pocket on the server they're exact.</p>
+        <p>Open Settings with <kbd>U</kbd> and turn on the checks you want. <strong>Rendering → All overlays</strong> lets you hide the drawings together without losing your choices. Leave it on, along with <strong>Range overlays</strong> or <strong>Explosion overlays</strong> for those categories. All three switches start on.</p>
+        <p>On servers without Pocket, your game estimates explosion sources, exposure rays, tracked hitboxes and some entity data. With Pocket installed, the server supplies these values. Distance and count limits still apply. If a crowded scene hides a result, move closer or narrow the entity filter.</p>
 
         <h3 id="ranges"><a class="anchor" href="#ranges">Ranges</a></h3>
         <p>In Settings → Ranges, switch on the individual checks you want to see. <strong>Range labels</strong> shows measurements in blocks. Use <strong>Range line thickness</strong> to make outlines stand out against the terrain.</p>
@@ -341,7 +342,7 @@
           <img src="../assets/shots/color-picker.webp" width="1920" height="1080" loading="lazy" alt="The Item merging color picker with a yellow swatch, Alpha at 255 and Faces switched on at 48.">
           <figcaption>The item example uses a solid yellow outline and a light fill so you can still see the item.</figcaption>
         </figure>
-        <p>Other checks include sculk sensors, tripwires, detector rails, hopper minecarts and mob searches. For checks marked with an asterisk, <strong>Expanded search</strong> also shows the extra space Minecraft searches around the range.</p>
+        <p>Other checks include sculk sensors, tripwires, detector rails, hopper minecarts and mob searches. For checks marked with an asterisk, <strong>Expanded search</strong> adds 2 blocks of search padding on X and Z and 4 below. Faint outlines show the subchunks searched. The detection range stays the same.</p>
 
         <h3 id="explosions"><a class="anchor" href="#explosions">Explosions</a></h3>
         <p>Turn on <strong>Explosion spheres</strong> before an explosion and choose an <strong>Explosion radius</strong>. Entity effect shows how far the explosion can affect entities. Explosion power uses the power value itself as the radius.</p>
@@ -356,6 +357,7 @@
           </figcaption>
         </figure>
         <p>To check cover, enable <strong>Exposure sampling points</strong>, <strong>Exposure rays</strong> and <strong>Exposure labels</strong>. These work even with spheres off. Pocket tests the path from each sample point to the center of the explosion.</p>
+        <p><strong>Exposure labels</strong> shows the clear paths, total samples and percentage for each hitbox. In the example, 9 of 27 paths are clear, giving about 33% exposure. Damage also depends on distance and resistance. Use <strong>Exposure entity types</strong> to limit sampling to IDs such as <code>creeper,player</code>. A blank field includes you.</p>
         <figure class="shot">
           <img src="../assets/shots/exposure.webp" width="960" height="540" loading="lazy" alt="Green rays pass over a stone slab to the top of a pig. Red rays intersect the slab. The label reads Exposed: 9/27 (33.3%).">
           <figcaption>
@@ -366,11 +368,12 @@
             Nine green rays clear the slab. The slab blocks the other 18, shown in red.
           </figcaption>
         </figure>
-        <p>Turn on <strong>Source hitbox hint</strong> to outline the likely source. <strong>Delay before fading</strong> and <strong>Fade duration</strong> control how long the overlay stays visible.</p>
+        <p>With spheres enabled, turn on <strong>Source hitbox hint</strong> to outline the likely source. <strong>Delay before fading</strong> and <strong>Fade duration</strong> control how long the overlay stays visible.</p>
 
         <h3 id="hitboxes"><a class="anchor" href="#hitboxes">Entity tracker</a></h3>
         <p>Turn on <strong>Entity tracker</strong> and enter an ID such as <code>pig</code> in <strong>Tracked entity types</strong>. Leave it blank for all entities except players. Add <code>player</code> to include players, including yourself.</p>
         <p><strong>Past ticks</strong> sets how much movement to keep. At normal speed, 20 ticks show one second of history. For just the current hitbox, set the value to 0 and turn on <strong>Include current tick</strong>.</p>
+        <p>To compare dropped items, enter <code>item</code> and enable <strong>Color items by ID mod 4</strong>. Each color represents the remainder when the entity ID is divided by four. Tracking prioritizes the nearest entities. Leaving tracking range or falling outside the count limit clears an entity’s history.</p>
         <div class="shot-pair">
           <figure class="shot">
             <img src="../assets/shots/tracker.webp" width="1248" height="702" loading="lazy" alt="A trail of cyan boxes runs from left to right across the dock, ending at the pig.">
@@ -384,6 +387,13 @@
 
         <h3 id="entity-data"><a class="anchor" href="#entity-data">Entity data</a></h3>
         <p>Enable <strong>Entity data labels</strong>, then choose the fields to show above each entity. Use <strong>Entity type filter</strong> to narrow the list and <strong>Label text scale</strong> to make it easier to read.</p>
+        <p>Enter comma-separated IDs such as <code>item,pig</code> or leave the filter blank for all types. Under <strong>Displayed fields</strong>, choose the values you need.</p>
+        <ul>
+          <li><strong>Position</strong> and <strong>Motion</strong> use X, Y, Z order, in blocks and blocks per tick respectively. <strong>Rotation</strong> gives yaw and pitch in degrees. <strong>On ground</strong> shows whether the entity is grounded.</li>
+          <li><strong>Health</strong> shows current and maximum points (two per heart). <strong>Item stack</strong> shows a dropped item’s name and count.</li>
+          <li><strong>Entity ID</strong> can change on reload. <strong>UUID</strong> persists, and <strong>Short</strong> shows its first eight characters. <strong>Loaded ticks</strong> counts from the last load on the server when it runs Pocket, otherwise on your client.</li>
+        </ul>
+        <p><strong>Owner</strong> can identify who may pick up an item. Hidden ownership details, such as who lit TNT, require Pocket on the server and operator permission.</p>
         <figure class="shot">
           <img src="../assets/shots/entity-data.webp" width="1440" height="810" loading="lazy" alt="Three lines above a pig on a lantern-lit dock show minecraft:pig, its X Y Z position and 10.0 out of 10.0 health.">
           <figcaption>With the filter set to <code>pig</code>, this label shows type, position and health.</figcaption>
@@ -391,6 +401,7 @@
 
         <h3 id="block-hitboxes"><a class="anchor" href="#block-hitboxes">Block hitboxes</a></h3>
         <p>Enable <strong>Internal block hitboxes</strong> and set <strong>Hitbox targets</strong> to Targeted block to inspect the block under your crosshair. Choose Nearby blocks to see the collision shapes around you.</p>
+        <p>Under <strong>Collision context</strong>, compare <strong>Inspection</strong> with <strong>Player</strong> on scaffolding or powder snow. Inspection shows the full shape. Player shows what collides with you right now. In nearby mode, the radius is measured from the camera to the shapes, with the closest blocks drawn first.</p>
         <figure class="shot detail">
           <img src="../assets/shots/hitboxes.webp" width="1120" height="630" loading="lazy" alt="Cyan lines trace the stem and wider body of a lantern mounted on a dock post.">
           <figcaption>The lantern’s narrow top and wider base have separate collision cells.</figcaption>
@@ -398,7 +409,7 @@
 
         <h3 id="portals"><a class="anchor" href="#portals">Nether portals</a></h3>
         <p>Turn on <strong>Portal linking range</strong> and travel through a portal. You can also select one with <code>/pocket portal</code> or the <strong>Select Nether portal</strong> key while looking at it or standing in it.</p>
-        <p>On the other side, Pocket marks the scaled target in yellow. The search extends 16 blocks around the target in the Nether or 128 in the Overworld. The linked exit appears in green.</p>
+        <p>On the other side, Pocket marks the scaled target in yellow. The search extends 16 blocks around the target in the Nether or 128 in the Overworld. Pocket predicts the exit from loaded portals and marks it in green. An unloaded portal can change the result. Disable <strong>Select portals you travel through</strong> to keep a manual selection while traveling. Use <code>/pocket portal clear</code> to clear it.</p>
         <figure class="shot">
           <img src="../assets/shots/portal-link.webp" width="1600" height="600" loading="lazy" alt="Two Nether portals on opposite sides of a yellow target. The left portal has a green outline and a Links here label. The right portal has a faint purple outline.">
           <figcaption>Both portals are in range. The closer one on the left gets the link.</figcaption>
@@ -630,7 +641,7 @@
         <h2 id="help"><a class="anchor" href="#help">Troubleshooting</a></h2>
 
         <h3 id="help-overlays">Nothing shows in the world</h3>
-        <p>Overlays start off. Open Settings with <kbd>U</kbd> and turn on the ones you want, for example <strong>Range overlays</strong> under Ranges or <strong>Explosion overlays</strong> under Explosions.</p>
+        <p>Check <strong>Rendering → All overlays</strong>, then the switch for the feature itself. For example, an explosion sphere needs both <strong>Explosion overlays</strong> and <strong>Explosion spheres</strong> enabled before the explosion. For scans, check <a href="#scan-results">scan progress and visibility</a>.</p>
 
         <h3 id="help-3d">The 3D button is disabled</h3>
         <p>Its tooltip says why. The 3D view needs singleplayer or a server with Pocket, and the server may limit it to operators or turn it off. Zooming out past the area the server allows (<code>max3DAreaChunks</code>) also disables it until you zoom back in.</p>
@@ -639,7 +650,7 @@
         <p>On a server without Pocket, the map records only the chunks your game loads. With Pocket on the server, operators get unexplored chunks and map sync by default; admins can open them to everyone in <a href="#server-config"><code>server.json</code></a>.</p>
 
         <h3 id="help-drops">Mob drops are missing</h3>
-        <p>Drop chances come from the server's loot tables, so they need Pocket on the server. They always work in singleplayer.</p>
+        <p>Join a world and check that the server runs Pocket. If the entry says <strong>No loot table</strong> or the table is empty, the mob may only drop equipment or items controlled by game code. See <a href="#mob-drops">Mob drops</a>.</p>
 
         <h3 id="help-teleport">Teleport here is greyed out</h3>
         <p>Teleporting needs cheats or operator permission. To another dimension, use <code>/execute</code> instead.</p>
