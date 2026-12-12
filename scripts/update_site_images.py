@@ -29,6 +29,7 @@ SPRITES = ROOT / "src/main/resources/assets/pocket/textures/gui/sprites/map"
 COMMAND = (144, 24, 1136, 280)
 BUILDER_PANEL = (854, 86, 1910, 966)
 IMAGES = {
+    "command-selector.webp": ("command-editor-selector-1080p-gui3", (0, 0, 1920, 612)),
     "lamp-filter.webp": ("lamp-filter", (32, 24, 1248, 392)),
     "lamp-lit.webp": ("lamp-lit-1080p-gui3", None),
     "lamp-default.webp": ("lamp-default-1080p-gui3", None),
