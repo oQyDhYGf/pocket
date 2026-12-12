@@ -19,7 +19,8 @@ import org.lwjgl.glfw.GLFW;
  * handle; Enter or Space switches to the other.
  */
 final class RangeSlider extends AbstractWidget {
-    private static final int TRACK = 72, HANDLE_WIDTH = 5, HANDLE_HEIGHT = 12, PAD = 4;
+    private static final int STEP_SPACING = 5, HANDLE_WIDTH = 5, HANDLE_HEIGHT = 12, PAD = 4;
+    private final int trackWidth;
     private final Setting<Double> low;
     private final Setting<Double> high;
     private final String label;
@@ -41,6 +42,8 @@ final class RangeSlider extends AbstractWidget {
         lowMax = exponent(low.max());
         highMin = exponent(high.min());
         highMax = exponent(high.max());
+        // A whole number of GUI pixels per step keeps the ticks evenly spaced at every GUI scale.
+        trackWidth = (highMax - lowMin) * STEP_SPACING + HANDLE_WIDTH + 2;
         var font = Minecraft.getInstance().font;
         // Room for the widest range text, so the track stays put as the values change, and for
         // the values saved now, which may lie between two steps.
@@ -48,7 +51,7 @@ final class RangeSlider extends AbstractWidget {
         for (int from = lowMin; from <= lowMax; from++)
             for (int to = highMin; to <= highMax; to++)
                 widest = Math.max(widest, font.width(rangeText(from, to)));
-        setWidth(TRACK + PAD + widest);
+        setWidth(trackWidth + PAD + widest);
     }
 
     private static int exponent(double value) {
@@ -81,25 +84,14 @@ final class RangeSlider extends AbstractWidget {
         return high.unit().isEmpty() ? text : text + " " + high.unit();
     }
 
-    private int trackLeft() {
-        return getX() + HANDLE_WIDTH / 2 + 1;
-    }
-
-    private int trackRight() {
-        return getX() + TRACK - HANDLE_WIDTH / 2 - 1;
-    }
-
-    private int stepX(int step) {
-        return trackLeft()
-                + Math.round(
-                        (step - lowMin)
-                                * (trackRight() - trackLeft())
-                                / (float) (highMax - lowMin));
+    int stepX(int step) {
+        return getX() + 1 + HANDLE_WIDTH / 2 + (step - lowMin) * STEP_SPACING;
     }
 
     private int stepAt(double mouseX) {
-        double fraction = (mouseX - trackLeft()) / (double) (trackRight() - trackLeft());
-        return Math.clamp(Math.round(lowMin + fraction * (highMax - lowMin)), lowMin, highMax);
+        double firstCenter = stepX(lowMin) + 0.5;
+        return Math.clamp(
+                lowMin + Math.round((mouseX - firstCenter) / STEP_SPACING), lowMin, highMax);
     }
 
     /**
@@ -122,17 +114,17 @@ final class RangeSlider extends AbstractWidget {
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         var font = Minecraft.getInstance().font;
         // Lit only over the track, the part a click moves (see isMouseOver), not its text.
-        boolean hover = (isHovered() && mouseX < getX() + TRACK) || dragging;
+        boolean hover = (isHovered() && mouseX < getX() + trackWidth) || dragging;
         boolean keyboard = isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
         int mid = getY() + getHeight() / 2;
         int from = stepX(lowStep()), to = stepX(highStep());
         // Notches at every step, a longer one where both ends meet (1 block per pixel).
         for (int step = lowMin; step <= highMax; step++) {
             int x = stepX(step);
-            int reach = step == 0 ? 5 : 3;
-            graphics.fill(x, mid - reach, x + 1, mid + reach + 1, PocketStyle.LINE_STRONG);
+            int reach = step == 0 ? 3 : 2;
+            graphics.fill(x, mid - reach, x + 1, mid + reach, PocketStyle.LINE);
         }
-        graphics.fill(trackLeft(), mid - 1, trackRight() + 1, mid + 1, PocketStyle.LINE_STRONG);
+        graphics.fill(stepX(lowMin), mid - 1, stepX(highMax) + 1, mid + 1, PocketStyle.LINE_STRONG);
         graphics.fill(
                 from,
                 mid - 1,
@@ -173,7 +165,7 @@ final class RangeSlider extends AbstractWidget {
 
     @Override
     public boolean isMouseOver(double mouseX, double mouseY) {
-        return super.isMouseOver(mouseX, mouseY) && mouseX < getX() + TRACK;
+        return super.isMouseOver(mouseX, mouseY) && mouseX < getX() + trackWidth;
     }
 
     @Override

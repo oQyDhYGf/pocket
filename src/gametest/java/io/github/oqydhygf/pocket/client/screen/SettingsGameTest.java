@@ -889,6 +889,14 @@ public final class SettingsGameTest implements FabricClientGameTest {
                                         for (var widget : row.children())
                                             if (widget instanceof RangeSlider found) slider = found;
                             check(slider != null, "The zoom range must be edited with a slider");
+                            int first = Math.getExponent(settings.mapMinZoom.min());
+                            int last = Math.getExponent(settings.mapMaxZoom.max());
+                            int spacing = slider.stepX(first + 1) - slider.stepX(first);
+                            for (int step = first + 1; step <= last; step++) {
+                                check(
+                                        slider.stepX(step) - slider.stepX(step - 1) == spacing,
+                                        "Zoom ticks must be evenly spaced");
+                            }
                             var window = client.getWindow();
                             double sx =
                                     window.getScreenWidth() / (double) window.getGuiScaledWidth();
@@ -896,9 +904,9 @@ public final class SettingsGameTest implements FabricClientGameTest {
                                     window.getScreenHeight() / (double) window.getGuiScaledHeight();
                             double y = (slider.getY() + slider.getHeight() / 2.0) * sy;
                             return new double[][] {
-                                {(slider.getX() + 3) * sx, y},
-                                {(slider.getX() + 36) * sx, y},
-                                {(slider.getX() + 69) * sx, y}
+                                {(slider.stepX(first) + 0.5) * sx, y},
+                                {(slider.stepX(0) + 0.5) * sx, y},
+                                {(slider.stepX(last) + 0.5) * sx, y}
                             };
                         });
         var input = context.getInput();
