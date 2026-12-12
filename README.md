@@ -91,14 +91,22 @@ Admins (and the host of a singleplayer or LAN world) can also change them in gam
 ./gradlew build                             # Build + unit tests, formatting, and translation checks (needs python3)
 python3 scripts/update_translations.py      # Sync en_us.json after changing UI text
 ./gradlew runClientGameTest -PgameTests=map # Run client game tests (comma-separated categories, or omit for all)
-python3 scripts/update_site_images.py       # Refresh UI screenshots after the full client suite
-./gradlew runClientGameTest -PgameTests=site # Stage the lakeside cabin in a fresh test world
-python3 scripts/update_site_images.py --lake # Export its screenshots before running another suite
 ```
 
 ### Website
 
 The site in `site/` is static HTML, CSS and JavaScript. The Pages workflow publishes it to GitHub Pages when it changes on `main`.
+
+To refresh the screenshots, use a graphical session and Pillow with WebP support. Export each run before starting the next one, since the client tests replace the screenshot folder.
+
+```bash
+./gradlew runClientGameTest -PgameTests=encyclopedia,commands
+python3 scripts/update_site_images.py
+./gradlew runClientGameTest -PgameTests=site
+python3 scripts/update_site_images.py --lake
+```
+
+The `site` run stages the cabin, dock and Nether portals in a fresh world. For comparisons, keep the camera fixed between settings and use the same crop in `scripts/update_site_images.py` for both views.
 
 ### Releasing
 

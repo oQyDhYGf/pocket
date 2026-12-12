@@ -2,9 +2,7 @@
 """Refresh the website's screenshots and icons from the mod.
 
 Screenshots come from the client game tests (./gradlew runClientGameTest), which save them as
-build/run/clientGameTest/screenshots/NNNN_<name>.png. Each site image lists the test screenshots
-it can use, best first, so a sharper 1080p capture wins when the run made one. Crops are fractions
-of the frame, so they fit 1280x720 and 1920x1080 captures alike. Images are never upscaled.
+build/run/clientGameTest/screenshots/NNNN_<name>.png. The UI and staged scenes use separate runs.
 
     python3 scripts/update_site_images.py [screenshot folder]
 
@@ -25,85 +23,93 @@ ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site" / "assets"
 SPRITES = ROOT / "src/main/resources/assets/pocket/textures/gui/sprites/map"
 
-FULL = None
-
-# Output name: (test screenshots, best first; crop as left, top, right, bottom fractions; max width)
+# The client tests set the window size and GUI scale for each of these shots.
+# Use pixel boundaries so small controls keep their native, sharp pixel lettering.
+# Output name: (screenshot, optional crop in source pixels: left, top, right, bottom).
+COMMAND = (144, 24, 1136, 280)
+BUILDER_PANEL = (854, 86, 1910, 966)
 IMAGES = {
-    "waypoint-chat.webp": (["chat-shared-waypoint"], (0.0, 0.758, 0.791, 0.835), 1600),
-    "exposure.webp": (
-        ["site-pocket-exposure-rays", "pocket-exposure-rays"],
-        (0.344, 0.247, 0.672, 0.575),
-        1600,
-    ),
-    "settings.webp": (["pocket-settings-item"], FULL, 1600),
-    "scans.webp": (
-        ["pocket-saved-scans-overview-1080p-gui3", "pocket-saved-scans-overview"],
-        FULL,
-        1600,
-    ),
-    "blocks.webp": (
-        ["block-encyclopedia-wide-1080p-gui3", "block-encyclopedia-wide"],
-        FULL,
-        1600,
-    ),
-    "entities.webp": (["entity-encyclopedia-1080p-gui3", "entity-encyclopedia"], FULL, 1600),
-    "drops.webp": (["loot-drops"], FULL, 1600),
-    "give.webp": (
-        ["give-summon-item-options-1080p-gui3", "give-summon-item-options"],
-        FULL,
-        1600,
-    ),
-    "summon.webp": (["give-summon-entities-1080p-gui3", "give-summon-entities"], FULL, 1600),
-    "command-editor.webp": (
-        ["command-editor-give-1080p-gui3", "command-editor-give"],
-        FULL,
-        1600,
-    ),
-    "command-block.webp": (
-        ["command-block-absolute-1080p-gui3", "command-block-absolute"],
-        (0.219, 0.019, 0.875, 0.685),
-        1600,
-    ),
+    "blocks.webp": ("block-encyclopedia-wide-1080p-gui3", (666, 168, 1866, 924)),
+    "drops.webp": ("loot-drops", (554, 158, 1554, 724)),
+    "give.webp": ("give-summon-item-options-1080p-gui3", None),
+    "give-panel.webp": ("give-summon-item-options-1080p-gui3", BUILDER_PANEL),
+    "summon.webp": ("give-summon-entities-1080p-gui3", None),
+    "summon-panel.webp": ("give-summon-entities-1080p-gui3", BUILDER_PANEL),
+    "command-editor.webp": ("command-editor-give-1080p-gui4", None),
+    "command-item.webp": ("command-editor-item-1080p-gui4", None),
+    "command-block.webp": ("command-block-absolute", COMMAND),
+    "command-relative.webp": ("command-block-relative", COMMAND),
 }
 
-
-# Keep test notifications and unrelated fixtures out of the tour, even on a full refresh.
+# The lake tour is a separate, opt-in game test. Keep matching views registered
+# to the same part of the frame so switching settings doesn't move the subject.
+CHARGE = (610, 314, 1410, 764)
+BLAST = (240, 135, 1680, 945)
+SAMPLES = (365, 276, 1325, 816)
+LAKE_UI = {
+    "settings.webp": ("lake-settings", None),
+    "settings-pickup.webp": ("lake-pickup", None),
+    "map-zoom.webp": ("lake-zoom", (516, 330, 1852, 674)),
+    "map-2d.webp": ("lake-flat", None),
+    "map-night.webp": ("lake-night", None),
+    "map-menu.webp": ("lake-menu", (712, 446, 1576, 914)),
+    "map-selection.webp": ("lake-selection", None),
+    "map-heatmap.webp": ("lake-heat", None),
+    "waypoint-chat.webp": ("lake-chat", (0, 850, 824, 950)),
+    "entities.webp": ("lake-zombie", (666, 216, 1866, 972)),
+    "scans.webp": ("lake-saved", None),
+    "scans-panel.webp": ("lake-saved", (752, 116, 1904, 972)),
+    "color-picker.webp": ("lake-picker", None),
+    **{
+        f"map-{name}.webp": (f"lake-{name}", None)
+        for name in ("detail", "texture", "classic", "roof", "caverns")
+    },
+}
 LAKE = {
-    "map-2d.webp": (["lake-flat"], FULL, 1600),
-    "map-menu.webp": (["lake-menu"], FULL, 1600),
-    "map-selection.webp": (["lake-selection"], FULL, 1600),
-    "map-heatmap.webp": (["lake-heat"], FULL, 1600),
-    "waypoint-world.webp": (["lake-pin"], (0.15, 0, 0.85, 0.70), 1600),
-    "hitboxes.webp": (["lake-lantern"], FULL, 1600),
-    "ranges.webp": (["lake-range"], FULL, 1600),
-    "lake-scan.webp": (["lake-scan"], FULL, 1600),
-    "og.jpg": (["lake-range"], FULL, 1200),
-    **{f"orbit-{i}.webp": ([f"lake-orbit-{i}"], FULL, 1600) for i in range(4)},
+    **LAKE_UI,
+    "waypoint-world.webp": ("lake-pin", (288, 0, 1632, 756)),
+    "hitboxes.webp": ("lake-lantern", (400, 245, 1520, 875)),
+    "ranges.webp": ("lake-range", None),
+    "plate.webp": ("lake-plate", (280, 0, 1640, 765)),
+    "merge.webp": ("lake-merge", (400, 190, 1520, 820)),
+    "lake-scan.webp": ("lake-scan", None),
+    "scan-outlines.webp": ("lake-outlines", None),
+    "scan-area.webp": ("lake-area", (350, 240, 1502, 888)),
+    "projectile.webp": ("lake-projectile", CHARGE),
+    "projectile-pass.webp": ("lake-pass", CHARGE),
+    "entity-data.webp": ("lake-data", (240, 160, 1680, 970)),
+    "tracker.webp": ("lake-trail", (336, 200, 1584, 902)),
+    "intersections.webp": ("lake-cells", (224, 206, 1696, 1034)),
+    "exposure.webp": ("lake-rays", SAMPLES),
+    "exposure-points.webp": ("lake-points", SAMPLES),
+    "sphere.webp": ("lake-sphere", BLAST),
+    "power.webp": ("lake-power", BLAST),
+    "portal-link.webp": ("lake-link", (40, 200, 1880, 890)),
+    "portal-grid.webp": ("lake-grid", (304, 232, 1616, 970)),
+    "og.jpg": ("lake-range", None),
+    **{
+        f"{prefix}-{i}.webp": (f"lake-{prefix}-{i}", None)
+        for prefix in ("orbit", "flat-orbit")
+        for i in range(4)
+    },
 }
 
 
-def find(folder, names):
-    """The newest screenshot for the first name that has one."""
-    for name in names:
-        matches = sorted(folder.glob(f"[0-9][0-9][0-9][0-9]_{name}.png"))
-        if matches:
-            return matches[-1]
-    return None
-
-
-def render(source, crop, max_width, target):
+def render(source, crop, target):
     with Image.open(source) as image:
         image = image.convert("RGB")
         if crop:
-            w, h = image.size
-            image = image.crop(tuple(round(f * s) for f, s in zip(crop, (w, h, w, h))))
-        if image.width > max_width:
-            height = round(image.height * max_width / image.width)
-            image = image.resize((max_width, height), Image.Resampling.LANCZOS)
-        if target.suffix == ".jpg":
+            if crop[2] > image.width or crop[3] > image.height:
+                raise ValueError(f"{source.name} is too small for {target.name}: {image.size}")
+            image = image.crop(crop)
+        if target.name in IMAGES or target.name in LAKE_UI:
+            image.save(target, "WEBP", lossless=True, method=6)
+        elif target.suffix == ".jpg":
+            image.thumbnail((1200, 675), Image.Resampling.LANCZOS)
             image.save(target, "JPEG", quality=86, optimize=True, progressive=True)
         else:
-            image.save(target, "WEBP", quality=90 if target.name in LAKE else 84, method=6)
+            image.thumbnail((1600, 900), Image.Resampling.LANCZOS)
+            image.save(target, "WEBP", quality=90, method=6)
         return image.size
 
 
@@ -116,12 +122,12 @@ def main():
     shots = SITE / "shots"
     shots.mkdir(parents=True, exist_ok=True)
     missing = []
-    for out, (names, crop, width) in (LAKE if args.lake else IMAGES).items():
-        source = find(folder, names)
+    for out, (name, crop) in (LAKE if args.lake else IMAGES).items():
+        source = max(folder.glob(f"[0-9][0-9][0-9][0-9]_{name}.png"), default=None)
         if source is None:
             missing.append(out)
             continue
-        size = render(source, crop, width, shots / out)
+        size = render(source, crop, shots / out)
         print(f"{out:22} {size[0]}x{size[1]}  from {source.name}")
 
     icons = SITE / "icons"
