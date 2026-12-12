@@ -178,7 +178,7 @@
   const dialog = modal("Search docs", "finder");
   const input = document.createElement("input");
   input.type = "search";
-  input.placeholder = "Try “waypoints” or “diamond ore”";
+  input.placeholder = "Try “diamond ore”";
   input.setAttribute("aria-label", "Search docs");
   const results = document.createElement("div");
   results.className = "results";
@@ -233,7 +233,12 @@
           node && !node.matches("h3");
           node = node.nextElementSibling
         ) {
-          body += " " + node.textContent;
+          // textContent joins adjacent cells and commands separated by a line break.
+          if (node.matches(".table-scroll")) {
+            const copy = node.cloneNode(true);
+            copy.querySelectorAll("th, td, br").forEach((part) => part.after(" "));
+            body += " " + copy.textContent;
+          } else body += " " + node.textContent;
         }
         return { heading, body: body.trim().replace(/\s+/g, " ") };
       });

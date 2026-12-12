@@ -614,7 +614,8 @@ dialog input {
   margin-bottom: 10px;
 }
 .results {
-  max-height: 50dvh;
+  overflow-wrap: anywhere;
+  max-height: min(50dvh, max(6rem, 100dvh - 200px));
   overflow: auto;
 }
 .results a {
