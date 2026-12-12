@@ -18,7 +18,10 @@ class SettingRangeTest {
         assertEquals("1/128", settings.mapMinZoom.displayValue());
         assertEquals(true, settings.mapMinZoom.edit("0.5"));
         assertEquals("1/2", settings.mapMinZoom.displayValue());
-        assertEquals(false, settings.mapMinZoom.edit("2"), "The low end stops at the high end's");
+        assertEquals(
+                false,
+                settings.mapMinZoom.edit("2"),
+                "The low end stops at 1, where the high end starts");
         assertEquals(true, settings.mapMaxZoom.edit("1"), "Both ends may meet at 1");
     }
 
