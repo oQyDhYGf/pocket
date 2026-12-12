@@ -797,6 +797,7 @@ body:has(.viewer[open]) {
   .toc,
   .zoom:after,
   .prose .views,
+  .prose .orbit,
   .site-footer {
     display: none;
   }
@@ -808,18 +809,36 @@ body:has(.viewer[open]) {
   }
 }
 
-.tilt {
+.orbit,
+.orbit label {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   color: var(--ink);
   font-weight: 650;
-  margin-bottom: 8px;
+}
+.orbit {
+  margin-bottom: 10px;
+  gap: 6px 26px;
+  flex-wrap: wrap;
+}
+.tilt {
+  flex: 1 1 260px;
+}
+.orbit input {
+  accent-color: var(--denim);
+}
+.orbit input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+.orbit label:has(:disabled) {
+  color: var(--ink-soft);
 }
 .tilt input {
   flex: 1;
   min-width: 0;
-  accent-color: var(--denim);
   cursor: ew-resize;
   height: 32px;
 }

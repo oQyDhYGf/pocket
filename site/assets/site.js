@@ -256,19 +256,24 @@
   });
 
   if (!guide) return;
-  const tilt = guide.querySelector(".tilt");
-  const slider = tilt.querySelector("input");
-  const terrain = tilt.closest("figure").querySelector("img");
-  const views = ["map-2d", "orbit-0", "orbit-1", "orbit-2", "orbit-3"];
+  const orbit = guide.querySelector(".orbit");
+  const slider = orbit.querySelector('[type="range"]');
+  const textures = orbit.querySelector('[type="checkbox"]');
+  const terrain = orbit.closest("figure").querySelector("img");
   const angles = ["Top down", "Left side", "Front left", "Front right", "Right side"];
-  tilt.hidden = false;
+  orbit.hidden = false;
   function previewTilt() {
     const index = slider.valueAsNumber;
-    terrain.src = "../assets/shots/" + views[index] + ".webp";
-    terrain.alt = angles[index] + " view of the lakeside cabin and dock";
+    textures.disabled = index === 0;
+    const style = textures.checked ? "orbit" : "flat-orbit";
+    const view = index ? style + "-" + (index - 1) : "map-2d";
+    terrain.src = "../assets/shots/" + view + ".webp";
+    terrain.alt = angles[index] + " view of the lakeside cabin and dock" +
+      (index && !textures.checked ? " in flat map colors" : "");
     slider.setAttribute("aria-valuetext", angles[index]);
   }
-  slider.setAttribute("aria-valuetext", angles[4]);
+  previewTilt();
+  textures.onchange = previewTilt;
   slider.oninput = previewTilt;
   if (location.hash === "#search") openSearch();
   const toc = document.querySelector(".toc");
