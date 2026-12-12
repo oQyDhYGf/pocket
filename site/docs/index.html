@@ -625,7 +625,7 @@
         <p>Press <kbd>Ctrl</kbd>&#8202;<kbd>E</kbd> (<kbd>Cmd</kbd>&#8202;<kbd>E</kbd> on Mac) in chat to take what you've typed into the editor, or type <code>/pocket command [command]</code>. While you type a command in chat, a button beside it opens the editor too. The editor has room for long commands over several lines, colors the syntax, and completes with <kbd>Tab</kbd>.</p>
         <p>Below the text, <strong>Command parts</strong> breaks the command into editable fields. Select a command or subcommand to see what it needs next. Removing a part also removes everything after it.</p>
         <ul>
-          <li>For a selector, choose who to target, then narrow the results. To select the nearest zombie within 10 blocks, choose <strong>All</strong> on the <strong>Entities</strong> row, set <strong>Entity type</strong> to <code>zombie</code>, <strong>Distance</strong> to <code>..10</code>, <strong>Sort</strong> to <code>nearest</code> and <strong>Limit</strong> to <code>1</code>. The result is <code>@e[type=minecraft:zombie,distance=..10,sort=nearest,limit=1]</code>.</li>
+          <li>For a selector, choose who to target, then narrow the results. To select the nearest zombie within 10 blocks, choose <strong>All</strong> on the <strong>Entities</strong> row, set <strong>Entity type</strong> to <code>zombie</code>, <strong>Distance</strong> to <code>..10</code>, <strong>Sort</strong> to <code>nearest</code> and <strong>Limit</strong> to <code>1</code>. The result is <code>@e[type=minecraft:zombie,<wbr>distance=..10,<wbr>sort=nearest,<wbr>limit=1]</code>.</li>
           <li>For coordinates, use <strong>Fill</strong> to start from your position or the block you’re looking at, or switch between relative and absolute values.</li>
           <li>Open the item, block or NBT picker to edit an argument. <strong>Use item</strong> or <strong>Use block</strong> puts the selection back into the command without running it.</li>
         </ul>
@@ -680,13 +680,17 @@
               <tr><th scope="col">Key</th><th scope="col">Default</th><th scope="col">What it does</th></tr>
             </thead>
             <tbody>
-              <tr><td><code>allowMapFill</code><br><code>mapFillOperatorsOnly</code></td><td data-label="Default"><code>true</code><br><code>true</code></td><td data-label="Does">Send map chunks a player hasn't explored, and updates to ones they have. Reveals unexplored terrain.</td></tr>
-              <tr><td><code>allowMapSync</code><br><code>mapSyncOperatorsOnly</code></td><td data-label="Default"><code>true</code><br><code>true</code></td><td data-label="Does">Let players who may fill the map sync a whole dimension at once. Reveals how far the world was explored and, from save times, roughly where players were recently.</td></tr>
-              <tr><td><code>allowFastMapSync</code><br><code>fastMapSyncOperatorsOnly</code></td><td data-label="Default"><code>true</code><br><code>true</code></td><td data-label="Does">Let players who may sync do it as fast as the server can read the chunks, past <code>mapFillChunksPerSecond</code>. Keeps the server's disk busy while it runs.</td></tr>
-              <tr><td><code>allow3DView</code><br><code>view3DOperatorsOnly</code></td><td data-label="Default"><code>true</code><br><code>true</code></td><td data-label="Does">Stream blocks for the 3D view, underground included. Works like X-ray.</td></tr>
-              <tr><td><code>max3DAreaChunks</code></td><td data-label="Default"><code>256</code></td><td data-label="Does">The largest area, in chunks, the 3D view may show at once (1–1024).</td></tr>
-              <tr><td><code>mapFillChunksPerSecond</code></td><td data-label="Default"><code>64</code></td><td data-label="Does">Map chunks per second for each player, shared with map sync, which gets what the map view leaves (1–2048). Checking an unchanged chunk costs ⅛; reading a region's header for a sync costs 1. A fast sync skips this rate.</td></tr>
-              <tr><td><code>view3DChunksPerSecond</code></td><td data-label="Default"><code>16</code></td><td data-label="Does">3D chunks per second for each player (1–512).</td></tr>
+              <tr><th scope="row"><code>allowMapFill</code></th><td data-label="Default"><code>true</code></td><td>Send map chunks a player hasn't explored, and updates to ones they have. Reveals unexplored terrain.</td></tr>
+              <tr><th scope="row"><code>mapFillOperatorsOnly</code></th><td data-label="Default"><code>true</code></td><td>Limit map fill and refresh to operators.</td></tr>
+              <tr><th scope="row"><code>allowMapSync</code></th><td data-label="Default"><code>true</code></td><td>Let players who may fill the map sync a whole dimension at once. Reveals how far the world was explored and, from save times, roughly where players were recently.</td></tr>
+              <tr><th scope="row"><code>mapSyncOperatorsOnly</code></th><td data-label="Default"><code>true</code></td><td>Limit whole-dimension sync to operators.</td></tr>
+              <tr><th scope="row"><code>allowFastMapSync</code></th><td data-label="Default"><code>true</code></td><td>Let players who may sync do it as fast as the server can read the chunks, past <code>mapFillChunksPerSecond</code>. Keeps the server's disk busy while it runs.</td></tr>
+              <tr><th scope="row"><code>fastMapSyncOperatorsOnly</code></th><td data-label="Default"><code>true</code></td><td>Limit fast sync to operators.</td></tr>
+              <tr><th scope="row"><code>allow3DView</code></th><td data-label="Default"><code>true</code></td><td>Stream blocks for the 3D view, underground included. Works like X-ray.</td></tr>
+              <tr><th scope="row"><code>view3DOperatorsOnly</code></th><td data-label="Default"><code>true</code></td><td>Limit the 3D view to operators.</td></tr>
+              <tr><th scope="row"><code>max3DAreaChunks</code></th><td data-label="Default"><code>256</code></td><td>The largest area, in chunks, the 3D view may show at once (1–1024).</td></tr>
+              <tr><th scope="row"><code>mapFillChunksPerSecond</code></th><td data-label="Default"><code>64</code></td><td>Map chunks per second for each player, shared with map sync, which gets what the map view leaves (1–2048). Checking an unchanged chunk costs ⅛; reading a region's header for a sync costs 1. A fast sync skips this rate.</td></tr>
+              <tr><th scope="row"><code>view3DChunksPerSecond</code></th><td data-label="Default"><code>16</code></td><td>3D chunks per second for each player (1–512).</td></tr>
             </tbody>
           </table>
         </div>

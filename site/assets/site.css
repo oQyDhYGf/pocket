@@ -273,7 +273,8 @@ kbd {
   font-size: 0.94rem;
 }
 .table-scroll {
-  overflow: auto;
+  container-type: inline-size;
+  overflow-x: auto;
   margin: 22px 0;
 }
 table {
@@ -296,6 +297,51 @@ td {
 }
 thead {
   background: var(--paper);
+}
+/* Keep identifiers intact when the guide shares space with the contents. */
+@container (width > 640px) {
+  .config :is(th, td):nth-child(-n + 2) {
+    width: 1%;
+    white-space: nowrap;
+  }
+  .ref :is(th, td):first-child {
+    width: 40%;
+  }
+}
+@container (max-width: 640px) {
+  .stack thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .stack,
+  .stack tbody,
+  .stack caption,
+  .stack tr,
+  .stack th,
+  .stack td {
+    display: block;
+  }
+  .stack tr {
+    border-bottom: 1px solid var(--rule);
+    padding: 10px 0;
+  }
+  .stack th,
+  .stack td {
+    border: none;
+    padding: 5px;
+  }
+  .stack td[data-label]:before {
+    content: attr(data-label) "  ";
+    font-weight: 700;
+    display: block;
+    color: var(--denim);
+  }
+  .config td[data-label]:before {
+    display: inline;
+  }
 }
 .site-footer {
   border-top: 2px dashed #bbcee1;
@@ -722,33 +768,6 @@ body:has(.viewer[open]) {
   }
   .section {
     padding-block: 40px;
-  }
-  .stack thead {
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-  .stack tr,
-  .stack th,
-  .stack td {
-    display: block;
-  }
-  .stack tr {
-    border-bottom: 1px solid var(--rule);
-    padding: 10px 0;
-  }
-  .stack th,
-  .stack td {
-    border: none;
-    padding: 5px;
-  }
-  .stack td[data-label]:before {
-    content: attr(data-label) "  ";
-    font-weight: 700;
-    display: block;
-    color: var(--denim);
   }
   .prose h2 {
     font-size: 1.75rem;
