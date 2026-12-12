@@ -250,7 +250,7 @@ kbd {
   position: relative;
   cursor: zoom-in;
 }
-.zoom:after {
+.tool .zoom:after {
   content: "⤢";
   position: absolute;
   bottom: 10px;
@@ -261,6 +261,10 @@ kbd {
   border-radius: 8px;
   width: 36px;
   font-size: 21px;
+  opacity: 0;
+}
+.tool .zoom:is(:hover, :focus-visible):after {
+  opacity: 1;
 }
 .section-head p {
   margin-top: 12px;
@@ -408,6 +412,30 @@ thead {
 .prose figcaption {
   display: block;
 }
+.prose .zoom {
+  border-radius: 12px;
+}
+.prose .zoom + figcaption {
+  padding-right: 36px;
+}
+/* Keep the expand icon in the caption margin, clear of in-game controls. */
+.prose .zoom:after {
+  content: "";
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: center / 17px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23305c99' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 3h6v6m0-6-6 6M9 17H3v-6m0 6 6-6'/%3E%3C/svg%3E");
+}
+.prose .zoom:is(:hover, :focus-visible):after {
+  background-color: var(--paper);
+}
+.prose .zoom:is(:hover, :focus-visible) {
+  outline: 3px solid var(--denim);
+  outline-offset: 3px;
+}
 .note {
   padding: 16px;
   border-left: 4px solid var(--denim);
@@ -531,14 +559,45 @@ dialog input {
   padding: 0;
   width: fit-content;
   max-width: 96vw;
+  max-height: 96dvh;
   color: white;
 }
+.viewer::backdrop {
+  background: #071629e8;
+}
+.viewer .viewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: calc(96dvh - 56px);
+}
 .viewer img {
-  max-height: 82dvh;
-  object-fit: contain;
+  max-height: calc(96dvh - 56px);
+  margin: auto;
+}
+.viewer .actual img {
+  max-width: none;
+  max-height: none;
 }
 .viewer header {
   margin-bottom: 5px;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+.viewer .scale {
+  margin-left: auto;
+  background: var(--ink);
+  font-weight: 650;
+  font-size: 0.88rem;
+  border-radius: 6px;
+  padding: 10px 12px;
+  white-space: nowrap;
+}
+.viewer :focus-visible {
+  outline-offset: -3px;
+  outline-color: white;
+}
+body:has(.viewer[open]) {
+  overflow: hidden;
 }
 @media (max-width: 1100px) {
   .wrap {
@@ -726,14 +785,6 @@ dialog input {
     grid-template-columns: 1fr 1fr;
     gap: 15px;
   }
-}
-
-/* Keep the enlargement affordance off the game controls and short chat strips. */
-.shot .zoom:after {
-  opacity: 0;
-}
-.shot .zoom:is(:hover, :focus-visible):after {
-  opacity: 1;
 }
 
 /* One tool index and one preview share the width of the page. */

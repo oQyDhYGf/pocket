@@ -115,19 +115,44 @@
   }
 
   const viewer = modal("In-game screenshot", "viewer");
+  const viewport = document.createElement("div");
+  viewport.className = "viewport";
+  viewport.tabIndex = 0;
+  viewport.setAttribute("role", "region");
+  viewport.setAttribute("aria-label", "Screenshot");
   const full = new Image();
-  viewer.append(full);
+  viewport.append(full);
+  viewer.append(viewport);
+  const scale = document.createElement("button");
+  scale.className = "scale";
+  viewer.querySelector("header button").before(scale);
+  function setScale(actual) {
+    viewport.classList.toggle("actual", actual);
+    scale.textContent = actual ? "Fit to screen" : "Actual size";
+    viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+    viewport.scrollTop = (viewport.scrollHeight - viewport.clientHeight) / 2;
+  }
+  scale.onclick = () => setScale(!viewport.classList.contains("actual"));
+  function updateScale() {
+    scale.hidden = full.naturalWidth <= full.clientWidth && !viewport.classList.contains("actual");
+  }
+  new ResizeObserver(updateScale).observe(full);
   document.querySelectorAll(".shot").forEach((figure) => {
     const image = figure.querySelector("img");
     const zoom = document.createElement("button");
     zoom.className = "zoom";
     zoom.title = "Enlarge screenshot";
+    zoom.setAttribute("aria-haspopup", "dialog");
     image.replaceWith(zoom);
     zoom.append(image);
     zoom.onclick = () => {
+      const selected = figure.querySelector('[aria-pressed="true"]');
+      viewer.querySelector("strong").textContent = selected?.textContent || "In-game screenshot";
       full.src = image.src;
       full.alt = image.alt;
       viewer.showModal();
+      setScale(false);
+      updateScale();
     };
     const options = figure.querySelectorAll("[data-shot]");
     options.forEach((button) => {
