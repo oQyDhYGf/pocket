@@ -106,6 +106,11 @@ final class SettingsRows {
         return edit;
     }
 
+    @SuppressWarnings("unchecked")
+    private static Setting<Double> castNumber(Setting<?> setting) {
+        return (Setting<Double>) setting;
+    }
+
     private static Component optionLabel(Setting.Option option) {
         boolean enabled = (Boolean) option.setting().get();
         return UiText.component("%s: %s", option.label(), UiText.text(enabled ? "On" : "Off"))
@@ -242,11 +247,14 @@ final class SettingsRows {
             headingKey = null;
             indent = setting.subsection().isEmpty() ? 0 : SUBSECTION_INDENT;
             int rowWidth = screen.rowWidth() - 4 - indent;
-            Setting<Double> rangeEnd = setting.rangeEnd();
+            Setting<Double> rangeEnd = setting.slider() ? null : setting.rangeEnd();
+            RangeSlider slider =
+                    setting.slider() ? new RangeSlider(castNumber(setting), setting.label()) : null;
             int controlWidth =
                     switch (setting.kind()) {
                         case BOOLEAN -> PocketStyle.SWITCH_WIDTH + 8;
-                        case NUMBER -> rangeEnd == null ? 74 : 60;
+                        case NUMBER ->
+                                slider != null ? slider.getWidth() : rangeEnd == null ? 74 : 60;
                         case CHOICE -> Math.min(120, rowWidth / 2);
                         case TEXT -> rowWidth - 12;
                         case COLOR -> 86;
@@ -276,7 +284,9 @@ final class SettingsRows {
                 }
             }
             unitWidth =
-                    setting.kind() == Setting.Kind.NUMBER && !setting.unit().isEmpty()
+                    setting.kind() == Setting.Kind.NUMBER
+                                    && slider == null
+                                    && !setting.unit().isEmpty()
                             ? font.width(setting.unit()) + 4
                             : 0;
             rangeGap = rangeEnd == null ? 0 : font.width("–") + 4;
@@ -331,6 +341,8 @@ final class SettingsRows {
                                 controlWidth);
             } else if (setting.kind() == Setting.Kind.COLOR) {
                 control = colorControl(setting, controlWidth, true);
+            } else if (slider != null) {
+                control = slider;
             } else if (setting.kind() == Setting.Kind.NUMBER) {
                 control = numberField(setting, controlWidth, accepted -> valid = accepted);
             } else {
@@ -516,7 +528,9 @@ final class SettingsRows {
             if (!explanation.isBlank() && !explanation.equals(setting.summary()))
                 details.add(explanation);
             Setting<Double> rangeEnd = setting.rangeEnd();
-            if (rangeEnd != null)
+            if (setting.slider()) {
+                // The slider shows its whole range and the chosen one.
+            } else if (rangeEnd != null)
                 details.add(
                         UiText.format(
                                 "Allowed: %s on the left, %s on the right",

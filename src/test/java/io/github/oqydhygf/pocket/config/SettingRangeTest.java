@@ -40,6 +40,17 @@ class SettingRangeTest {
     }
 
     @Test
+    void slidersNeedARangeWithPowerOfTwoLimits() {
+        var settings = new PocketSettings(new ConfigStore(Path.of("unused.json"), ignored -> {}));
+        assertEquals(true, settings.mapMinZoom.slider());
+        var alone = Setting.number("alone", "Map", "Alone", "", 1, 0.5, 1, false);
+        assertThrows(IllegalArgumentException.class, alone::withPowerOfTwoSlider);
+        var low = Setting.number("low", "Map", "Low", "", 1, 0.5, 1, false);
+        low.withRangeEnd(Setting.number("high", "Map", "High", "", 3, 1, 3, false));
+        assertThrows(IllegalArgumentException.class, low::withPowerOfTwoSlider);
+    }
+
+    @Test
     void rangesRejectOverlappingOrMismatchedEnds() {
         var low = Setting.number("low", "Map", "Low", "", 1, 0, 10, false);
         assertThrows(

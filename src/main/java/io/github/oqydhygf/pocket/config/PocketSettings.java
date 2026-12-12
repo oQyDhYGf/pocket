@@ -1177,7 +1177,7 @@ public final class PocketSettings {
                                 "map.minZoom",
                                 "Map",
                                 "2D map zoom",
-                                "How far the 2D map zooms out (left) and in (right), in pixels per block: 1 shows every block as one pixel, 1/128 fits 128 blocks in a pixel and 128 draws a block 128 pixels wide.",
+                                "How far the 2D map zooms out (left handle) and in (right handle), in pixels per block: at 1 every block is one pixel, at 1/128 one pixel covers 128 blocks, and at 128 a block is 128 pixels wide.",
                                 1.0 / 128,
                                 1.0 / 128,
                                 1,
@@ -1185,6 +1185,7 @@ public final class PocketSettings {
                         .withUnit("px")
                         .withFractions()
                         .withRangeEnd(mapMaxZoom)
+                        .withPowerOfTwoSlider()
                         .inSection("Appearance", -5);
         mapSelectionColor =
                 color(

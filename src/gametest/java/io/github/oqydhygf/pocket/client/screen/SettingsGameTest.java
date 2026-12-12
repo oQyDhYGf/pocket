@@ -390,6 +390,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
         clickButton(context, "Map");
         context.runOnClient(client -> search(client.gui.screen()).setValue("2D map zoom"));
         context.takeScreenshot("pocket-settings-map-zoom");
+        testZoomSlider(context);
         clickButton(context, "Ranges");
         context.runOnClient(
                 client -> search(client.gui.screen()).setValue("Pressure plate search ranges"));
@@ -872,5 +873,74 @@ public final class SettingsGameTest implements FabricClientGameTest {
         context.takeScreenshot("pocket-range-thickness-minimum");
         context.getInput().resizeWindow(1280, 720);
         context.runOnClient(client -> search(client.gui.screen()).setValue(""));
+    }
+
+    /** The zoom range slider: a click moves the nearer handle, and each end stays on its side. */
+    private static void testZoomSlider(ClientGameTestContext context) {
+        var settings = PocketClient.settings();
+        // Track ends and its middle (1 px per block), in window pixels.
+        double[][] points =
+                context.computeOnClient(
+                        client -> {
+                            RangeSlider slider = null;
+                            for (var child : client.gui.screen().children())
+                                if (child instanceof ContainerObjectSelectionList<?> list)
+                                    for (var row : list.children())
+                                        for (var widget : row.children())
+                                            if (widget instanceof RangeSlider found) slider = found;
+                            check(slider != null, "The zoom range must be edited with a slider");
+                            var window = client.getWindow();
+                            double sx =
+                                    window.getScreenWidth() / (double) window.getGuiScaledWidth();
+                            double sy =
+                                    window.getScreenHeight() / (double) window.getGuiScaledHeight();
+                            double y = (slider.getY() + slider.getHeight() / 2.0) * sy;
+                            return new double[][] {
+                                {(slider.getX() + 3) * sx, y},
+                                {(slider.getX() + 36) * sx, y},
+                                {(slider.getX() + 69) * sx, y}
+                            };
+                        });
+        var input = context.getInput();
+        input.setCursorPos(points[2][0], points[2][1]);
+        input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        context.runOnClient(
+                client ->
+                        check(
+                                settings.mapMaxZoom.get() == 128,
+                                "A click near the right end must move the closest zoom there"));
+        input.setCursorPos(points[2][0], points[2][1]);
+        input.holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        input.setCursorPos(points[0][0], points[0][1]);
+        context.waitTick();
+        input.releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        context.runOnClient(
+                client ->
+                        check(
+                                settings.mapMaxZoom.get() == 1
+                                        && settings.mapMinZoom.get() == 1.0 / 128,
+                                "The closest zoom must stop at 1 px per block"));
+        // Both handles on 1: dragging left takes the farthest zoom along.
+        context.runOnClient(client -> settings.mapMinZoom.edit("1"));
+        input.setCursorPos(points[1][0], points[1][1]);
+        input.holdMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        input.setCursorPos(points[0][0], points[0][1]);
+        context.waitTick();
+        input.releaseMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        context.runOnClient(
+                client -> {
+                    check(
+                            settings.mapMinZoom.get() == 1.0 / 128
+                                    && settings.mapMaxZoom.get() == 1,
+                            "Dragging stacked handles left must move the farthest zoom");
+                    settings.mapMinZoom.edit("1/128");
+                    settings.mapMaxZoom.edit("16");
+                });
+        input.setCursorPos(0, 0);
     }
 }

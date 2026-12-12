@@ -53,6 +53,7 @@ public final class Setting<T> {
     private Setting<Boolean> faceFill;
     private Setting<Double> rangeEnd;
     private boolean fractions;
+    private boolean slider;
 
     private Setting(
             String key,
@@ -402,6 +403,29 @@ public final class Setting<T> {
 
     public Setting<Double> rangeEnd() {
         return rangeEnd;
+    }
+
+    /**
+     * Edits this range with one slider that stops at each power of two, instead of two number
+     * fields. Both ends' limits must be powers of two.
+     */
+    public Setting<T> withPowerOfTwoSlider() {
+        if (rangeEnd == null
+                || !powerOfTwo(min)
+                || !powerOfTwo(max)
+                || !powerOfTwo(rangeEnd.min)
+                || !powerOfTwo(rangeEnd.max))
+            throw new IllegalArgumentException("Invalid power-of-two slider: " + key);
+        slider = true;
+        return this;
+    }
+
+    private static boolean powerOfTwo(double value) {
+        return value > 0 && value == Math.scalb(1.0, Math.getExponent(value));
+    }
+
+    public boolean slider() {
+        return slider;
     }
 
     /**
