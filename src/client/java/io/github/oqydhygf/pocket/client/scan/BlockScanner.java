@@ -1392,7 +1392,11 @@ public final class BlockScanner {
                 Bounds bounds = bounds(info);
                 out.add(new MapArea(id, bounds, areaColor(info), pendingIn(id, bounds, kept)));
             }
-            out.sort(Comparator.comparingLong(area -> active.scans.get(area.id()).createdAt()));
+            // Scans started in the same millisecond keep one order, as the Scans tab lists them.
+            out.sort(
+                    Comparator.<MapArea>comparingLong(
+                                    area -> active.scans.get(area.id()).createdAt())
+                            .thenComparing(MapArea::id));
         }
         mapPending = kept;
         return out;
