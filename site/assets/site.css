@@ -724,7 +724,8 @@ body:has(.viewer[open]) {
     background: white;
     top: var(--bar);
     z-index: 5;
-    max-height: 65dvh;
+    max-height: none;
+    padding-right: 0;
     margin-bottom: 26px;
     border: 0;
     border-bottom: 1px solid var(--rule);
@@ -734,6 +735,11 @@ body:has(.viewer[open]) {
     padding: 12px 0;
     cursor: pointer;
     font-weight: 700;
+  }
+  .toc nav {
+    max-height: min(60dvh, 100dvh - var(--bar) - 64px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .toc-title {
     display: none;

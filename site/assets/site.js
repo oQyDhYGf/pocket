@@ -282,9 +282,11 @@
   const sync = () => (details.open = !mobile.matches);
   sync();
   mobile.addEventListener("change", sync);
-  toc.onclick = (event) => {
-    if (event.target.closest("a") && mobile.matches) details.open = false;
-  };
+  function collapseContents(event) {
+    if (mobile.matches && event.target.closest("a")) details.open = false;
+  }
+  toc.addEventListener("click", collapseContents);
+  results.addEventListener("click", collapseContents);
   const links = [...toc.querySelectorAll("a")];
   const headings = links.map((link) => document.getElementById(link.hash.slice(1)));
   let current;
