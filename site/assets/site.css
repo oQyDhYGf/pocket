@@ -476,15 +476,19 @@ thead {
 }
 /* The mod's own pixel icons, on the dark panel they sit on in game */
 
-.icon {
-  display: inline-grid;
+.prose .icon-list {
+  --icon-size: 2rem;
+  margin: 1.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.icon-list .icon {
+  display: grid;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  height: var(--icon-size);
   border-radius: 4px;
   background: var(--chip);
-  vertical-align: middle;
-  flex: none;
 }
 
 .icon img {
@@ -510,15 +514,9 @@ img.inline-icon {
   vertical-align: -0.55em;
 }
 
-.prose .icon-list {
-  margin: 1.25rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
 .icon-list li {
   display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
+  grid-template-columns: var(--icon-size) minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
   padding-block: 0.8rem;
@@ -529,12 +527,13 @@ img.inline-icon {
   margin-top: 0;
 }
 
-.icon-list strong {
+.icon-list div > strong {
   display: block;
+  line-height: var(--icon-size);
   font-weight: 700;
 }
 
-.icon-list span {
+.icon-list div > span {
   display: block;
   font-size: 1rem;
   color: var(--ink-soft);
