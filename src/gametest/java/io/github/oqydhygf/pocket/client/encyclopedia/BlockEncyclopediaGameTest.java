@@ -248,6 +248,7 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                         }
                     }
                 });
+        testLampFilter(context);
         context.setScreen(() -> new PocketSettingsScreen(null, PocketClient.settings()));
         context.clickScreenButton("Blocks");
         context.waitForScreen(BlockEncyclopediaScreen.class);
@@ -773,6 +774,36 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
         context.takeScreenshot("block-encyclopedia-internal-hitboxes");
         context.takeScreenshot("block-encyclopedia-in-world");
         context.clickScreenButton("Done");
+    }
+
+    /** Follow the guide's lamp search through both state modes. */
+    private static void testLampFilter(ClientGameTestContext context) {
+        context.setScreen(() -> new BlockEncyclopediaScreen(null));
+        context.runOnClient(client -> query(client.gui.screen()).setValue("redstone_lamp"));
+        context.clickScreenButton("Filters (0)");
+        context.waitForScreen(BlockFilterScreen.class);
+        context.runOnClient(client -> query(client.gui.screen()).setValue("Light level"));
+        context.waitTick();
+        context.runOnClient(
+                client ->
+                        GameTestSupport.field(client.gui.screen(), "Light level minimum")
+                                .setValue("15"));
+        context.takeScreenshot("lamp-filter");
+        context.clickScreenButton("Done");
+        context.waitForScreen(BlockEncyclopediaScreen.class);
+        for (int expected : new int[] {0, 1}) {
+            if (expected == 1) context.clickScreenButton("Defaults");
+            context.waitFor(
+                    client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
+            context.runOnClient(
+                    client ->
+                            check(
+                                    ((BlockEncyclopediaScreen) client.gui.screen()).matchingCount()
+                                            == expected,
+                                    "Only Any state should find the lit lamp"));
+            if (expected == 1) context.clickScreenButton("Shape");
+            fullscreenShots(context, expected == 0 ? "lamp-default" : "lamp-lit");
+        }
     }
 
     private static EditBox query(Screen screen) {

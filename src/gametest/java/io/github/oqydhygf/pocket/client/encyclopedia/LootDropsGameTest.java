@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.components.AbstractScrollArea;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
@@ -83,13 +84,7 @@ public final class LootDropsGameTest implements FabricClientGameTest {
             context.runOnClient(
                     client -> {
                         checkLayout(client.gui.screen());
-                        // Scroll past the model preview to the drops for the screenshots.
-                        var lists =
-                                client.gui.screen().children().stream()
-                                        .filter(child -> child instanceof AbstractScrollArea)
-                                        .map(child -> (AbstractScrollArea) child)
-                                        .toList();
-                        lists.getLast().setScrollAmount(330);
+                        details(client.gui.screen()).setScrollAmount(330);
                     });
             context.getInput().setCursorPos(4, 716);
             context.waitTick();
@@ -97,8 +92,24 @@ public final class LootDropsGameTest implements FabricClientGameTest {
             context.getInput().setCursorPos(700, 385);
             context.waitTick();
             context.takeScreenshot("loot-tooltip");
+            context.getInput().setCursorPos(4, 716);
+            context.runOnClient(client -> details(client.gui.screen()).setScrollAmount(440));
+            context.waitTick();
+            context.takeScreenshot("zombie-attributes");
+            context.runOnClient(
+                    client -> details(client.gui.screen()).setScrollAmount(Integer.MAX_VALUE));
+            context.waitTick();
+            context.takeScreenshot("zombie-spawning");
             context.runOnClient(client -> client.gui.setScreen(null));
         }
+    }
+
+    private static AbstractScrollArea details(Screen screen) {
+        return screen.children().stream()
+                .filter(AbstractScrollArea.class::isInstance)
+                .map(AbstractScrollArea.class::cast)
+                .toList()
+                .getLast();
     }
 
     private static void checkOdds(ServerLevel level) {

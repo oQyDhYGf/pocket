@@ -29,6 +29,13 @@ SPRITES = ROOT / "src/main/resources/assets/pocket/textures/gui/sprites/map"
 COMMAND = (144, 24, 1136, 280)
 BUILDER_PANEL = (854, 86, 1910, 966)
 IMAGES = {
+    "lamp-filter.webp": ("lamp-filter", (32, 24, 1248, 392)),
+    "lamp-lit.webp": ("lamp-lit-1080p-gui3", None),
+    "lamp-default.webp": ("lamp-default-1080p-gui3", None),
+    "stair-gaps.webp": ("block-encyclopedia-internal-hitboxes", (576, 350, 1528, 810)),
+    "zombie-attributes.webp": ("zombie-attributes", (576, 388, 1528, 790)),
+    "zombie-spawning.webp": ("zombie-spawning", (576, 362, 1528, 810)),
+    "drop-condition.webp": ("loot-tooltip", (554, 158, 1554, 724)),
     "map-sync.webp": ("pocket-settings-map-sync-1080p-gui4", (508, 322, 1860, 876)),
     "create-scan.webp": ("map-selection-scan", (0, 0, 1280, 584)),
     "scan-pending.webp": ("map-scan-areas", None),
