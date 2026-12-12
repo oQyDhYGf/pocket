@@ -269,6 +269,8 @@ public final class MapTileStore implements AutoCloseable {
     // Bumped whenever the palette changes so LOD reads started before it are dropped.
     private volatile int lodEpoch;
     private final ExecutorService writer;
+    // Writer only. Incremental saves can fail between slices of a full rebuild.
+    private final Set<String> incompleteLods = new HashSet<>();
 
     /**
      * Tiles waiting to be read, taken by the reader threads best first: those whose stashed chunks
@@ -466,6 +468,17 @@ public final class MapTileStore implements AutoCloseable {
                 + MAX_LOD;
     }
 
+    /** Leave the marker absent so the next open retries the entire dimension. */
+    private void invalidateLodsOnWriter(String dimension) {
+        incompleteLods.add(dimension);
+        try {
+            Files.deleteIfExists(
+                    worldDir.resolve(dimensionFolderName(dimension)).resolve(LOD_SIGNATURE_FILE));
+        } catch (IOException | RuntimeException exception) {
+            warning.accept("Could not clear map LOD marker: " + exception.getMessage());
+        }
+    }
+
     private boolean lodPaletteMatches(String dimension) {
         Path marker = worldDir.resolve(dimensionFolderName(dimension)).resolve(LOD_SIGNATURE_FILE);
         try {
@@ -492,6 +505,7 @@ public final class MapTileStore implements AutoCloseable {
      * older layout, read for it anyway, are saved again in the current one.
      */
     private void rebuildAllLodsOnWriter(String dimension, CompletableFuture<Void> done) {
+        incompleteLods.remove(dimension);
         int signature = lodSignature;
         Path folder = worldDir.resolve(dimensionFolderName(dimension));
         List<int[]> coords = new ArrayList<>();
@@ -579,7 +593,7 @@ public final class MapTileStore implements AutoCloseable {
                 continued = true;
                 return;
             }
-            if (lodSignature != signature) return;
+            if (lodSignature != signature || incompleteLods.contains(dimension)) return;
             Path folder = worldDir.resolve(dimensionFolderName(dimension));
             Files.createDirectories(folder);
             Files.writeString(
@@ -1598,6 +1612,7 @@ public final class MapTileStore implements AutoCloseable {
             try {
                 MapTile.rasterizeSnapshotArgb(entry.getValue(), argb);
             } catch (RuntimeException exception) {
+                invalidateLodsOnWriter(entry.getKey().dimension);
                 warning.accept("Could not draw map LOD source: " + exception.getMessage());
                 continue;
             }
@@ -1647,7 +1662,8 @@ public final class MapTileStore implements AutoCloseable {
                                     new LodTile(key.level, key.tx, key.tz, argb),
                                     false,
                                     epoch));
-                } catch (IOException exception) {
+                } catch (IOException | RuntimeException exception) {
+                    invalidateLodsOnWriter(key.dimension);
                     warning.accept(
                             "Could not save LOD"
                                     + key.level

@@ -528,6 +528,56 @@ final class MapTileStoreRecoveryTest {
     }
 
     @Test
+    void failedFullLodWriteIsRetriedOnOpen() throws Exception {
+        checkLodWriteRecovery(true);
+    }
+
+    @Test
+    void failedIncrementalLodWriteInvalidatesAnExistingMarker() throws Exception {
+        checkLodWriteRecovery(false);
+    }
+
+    private void checkLodWriteRecovery(boolean full) throws Exception {
+        Path lod;
+        Path marker;
+        try (MapTileStore store = open("retry")) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            store.flush();
+            lod = store.lodPath(DIM, 1, 0, 0);
+            marker =
+                    store.worldDirectory()
+                            .resolve(MapTileStore.dimensionFolderName(DIM))
+                            .resolve("lod-palette.txt");
+        }
+        try (MapTileStore store = open("retry")) {
+            store.flush();
+            assertTrue(Files.isRegularFile(marker));
+        }
+        // A nonempty directory cannot be replaced by the writer, even as root.
+        Files.delete(lod);
+        Files.createDirectory(lod);
+        Path obstacle = Files.createFile(lod.resolve("block"));
+        if (full) Files.delete(marker);
+        try (MapTileStore store = open("retry")) {
+            if (!full) {
+                assertNotNull(awaitTile(store, 0, 0));
+                store.putChunk(DIM, 0, 0, STONE, 0, H64, 0, 2L);
+            }
+            store.flush();
+            assertTrue(warnings.stream().anyMatch(w -> w.contains("Could not save LOD")));
+        }
+        Files.delete(obstacle);
+        Files.delete(lod);
+        try (MapTileStore store = open("retry")) {
+            store.flush();
+            int[] pixels = MapTile.readLodFile(lod, 1, 0, 0);
+            LodImagesTest.assertSameLook(
+                    unlit(full ? MapColor.GRASS : MapColor.STONE), pixels[0], "recovered child");
+            assertTrue(Files.isRegularFile(marker));
+        }
+    }
+
+    @Test
     void fullLodRebuildRedrawsEveryTileWithTheNewPalette() throws Exception {
         try (MapTileStore store = open("palette")) {
             for (int tx = 0; tx < 40; tx++) store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, 1L);
