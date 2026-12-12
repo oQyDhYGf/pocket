@@ -177,6 +177,18 @@ public final class SavedScansGameTest implements FabricClientGameTest {
                                                             scan.id().equals(ids[0])
                                                                     && scan.areaVisible()),
                                     "Show area must enable the world box"));
+            clickButton(context, "Hide on map");
+            context.runOnClient(
+                    client ->
+                            check(
+                                    PocketClient.scans().savedScans(client).stream()
+                                            .anyMatch(
+                                                    scan ->
+                                                            scan.id().equals(ids[0])
+                                                                    && scan.areaVisible()
+                                                                    && !scan.mapVisible()),
+                                    "Hide on map must leave the world box shown"));
+            clickButton(context, "Show on map");
             clickButton(context, "Color: Diamond Ore");
             context.waitForScreen(ColorPickerScreen.class);
             context.runOnClient(
@@ -498,13 +510,15 @@ public final class SavedScansGameTest implements FabricClientGameTest {
                                         Set.of(
                                                         "Show area",
                                                         "Hide area",
+                                                        "Show on map",
+                                                        "Hide on map",
                                                         "Copy command",
                                                         "Copied",
                                                         "Delete scan",
                                                         "Confirm delete")
                                                 .contains(b.getMessage().getString()))
                         .toList();
-        check(actions.size() == 3, "Scan details must show all three action buttons");
+        check(actions.size() == 4, "Scan details must show all four action buttons");
         for (int i = 0; i < actions.size(); i++) {
             Button first = actions.get(i);
             check(

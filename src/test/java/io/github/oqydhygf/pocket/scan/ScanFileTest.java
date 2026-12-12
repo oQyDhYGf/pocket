@@ -112,22 +112,25 @@ class ScanFileTest {
     }
 
     @Test
-    void areaColorsRoundTrip() throws Exception {
+    void areaColorsAndMapVisibilityRoundTrip() throws Exception {
         var files = new ScanFile(directory, message -> fail(message));
         var state = ScanStore.State.empty();
         var own =
                 new ScanStore.ScanInfo(
                         "minecraft:overworld", "minecraft:stone", 1, 0, 0, 0, 15, 15, 15, true);
-        state.scans().put("own", own.withAreaColor(0x80123456));
+        state.scans().put("own", own.withAreaColor(0x80123456).withMapVisible(false));
         state.scans().put("setting", own);
         files.write("world", state);
         var read = files.read("world").scans();
+        assertEquals(state.scans(), read);
         assertEquals(0x80123456, read.get("own").areaColor());
+        assertFalse(read.get("own").mapVisible());
         assertNull(read.get("setting").areaColor());
+        assertTrue(read.get("setting").mapVisible());
     }
 
     @Test
-    void readsLayoutOneWithAreasFollowingTheSetting() throws Exception {
+    void readsLayoutOneWithAreasFollowingTheSettingOnTheMap() throws Exception {
         var files = new ScanFile(directory, message -> fail(message));
         files.write("world", ScanStore.State.empty());
         Path file;
@@ -147,6 +150,7 @@ class ScanFileTest {
         var info = files.read("world").scans().get("scan");
         assertTrue(info.areaVisible());
         assertNull(info.areaColor());
+        assertTrue(info.mapVisible());
     }
 
     @Test

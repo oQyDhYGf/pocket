@@ -375,10 +375,38 @@ public final class SavedScansScreen extends Screen {
                                     Tooltip.create(
                                             UiText.component(
                                                     scan.areaVisible()
-                                                            ? "Hide this scan's area outline."
-                                                            : "Outline this scan's area.")))
+                                                            ? "Hide this scan's area outline in the world."
+                                                            : "Outline this scan's area in the world.")))
                             .build();
             PocketStyle.selected(area, scan::areaVisible);
+            Component showMapText = UiText.component("Show on map");
+            Component hideMapText = UiText.component("Hide on map");
+            int mapWidth =
+                    Math.min(
+                            rowWidth,
+                            Math.max(
+                                    76,
+                                    Math.max(font.width(showMapText), font.width(hideMapText))
+                                            + 14));
+            Button map =
+                    PocketStyle.button(
+                                    scan.mapVisible() ? hideMapText : showMapText,
+                                    button -> {
+                                        confirming = null;
+                                        scanner.setMapVisible(
+                                                minecraft, scan.id(), !scan.mapVisible());
+                                        refresh();
+                                    })
+                            .bounds(0, 0, mapWidth, PocketStyle.CONTROL_HEIGHT)
+                            .toggle()
+                            .tooltip(
+                                    Tooltip.create(
+                                            UiText.component(
+                                                    scan.mapVisible()
+                                                            ? "Hide this scan's area on the 2D map."
+                                                            : "Outline this scan's area on the 2D map.")))
+                            .build();
+            PocketStyle.selected(map, scan::mapVisible);
             String command =
                     ScanCommand.forScan(
                             scan,
@@ -465,7 +493,7 @@ public final class SavedScansScreen extends Screen {
                                                             ? "Click again to delete this scan. Deleted scans cannot be restored."
                                                             : "Remove this scan's highlights and cancel its pending chunks.")))
                             .build();
-            addActionRows(rows, rowWidth, area, copy, delete, deleteMaxWidth);
+            addActionRows(rows, rowWidth, List.of(area, map, copy), delete, deleteMaxWidth);
             rows.add(PocketList.section(font, UiText.component("Blocks")));
             scan.blocks().entrySet().stream()
                     .sorted(
@@ -477,50 +505,55 @@ public final class SavedScansScreen extends Screen {
         details.setScrollAmount(scroll);
     }
 
+    /**
+     * The scan's actions, as many to a row as fit, with Delete at the right end of the last row
+     * when it fits there at the wider of its labels, so arming it never moves the others.
+     */
     private static void addActionRows(
             List<PocketList.Row> rows,
             int rowWidth,
-            Button area,
-            Button copy,
+            List<Button> buttons,
             Button delete,
             int deleteMaxWidth) {
-        if (area.getWidth() + 6 + copy.getWidth() + 6 + deleteMaxWidth <= rowWidth) {
+        List<List<Button>> lines = new ArrayList<>();
+        List<Button> line = new ArrayList<>();
+        int used = 0;
+        for (Button button : buttons) {
+            if (!line.isEmpty() && used + 6 + button.getWidth() > rowWidth) {
+                lines.add(line);
+                line = new ArrayList<>();
+            }
+            used = line.isEmpty() ? button.getWidth() : used + 6 + button.getWidth();
+            line.add(button);
+        }
+        boolean deleteFits = used + 6 + deleteMaxWidth <= rowWidth;
+        if (deleteFits) line.add(delete);
+        lines.add(line);
+        for (int i = 0; i < lines.size(); i++) {
+            List<Button> placed = List.copyOf(lines.get(i));
             rows.add(
                     new PocketList.Row(
-                                    27,
-                                    List.of(area, copy, delete),
+                                    lines.size() == 1 ? 27 : 25,
+                                    placed,
                                     row -> {
-                                        area.setX(row.getX());
-                                        area.setY(row.getY() + 3);
-                                        copy.setX(row.getX() + area.getWidth() + 6);
-                                        copy.setY(row.getY() + 3);
-                                        delete.setX(
-                                                row.getX() + row.getWidth() - delete.getWidth());
-                                        delete.setY(row.getY() + 3);
+                                        int x = row.getX();
+                                        for (Button button : placed) {
+                                            if (button == delete) {
+                                                button.setX(
+                                                        row.getX()
+                                                                + row.getWidth()
+                                                                - button.getWidth());
+                                            } else {
+                                                button.setX(x);
+                                                x += button.getWidth() + 6;
+                                            }
+                                            button.setY(row.getY() + 3);
+                                        }
                                     },
                                     (row, graphics, mouseX, mouseY, hovered, delta) -> {})
-                            .withFocusKey("scan-actions"));
-            return;
+                            .withFocusKey(i == 0 ? "scan-actions" : "scan-actions-" + i));
         }
-        if (area.getWidth() + 6 + copy.getWidth() <= rowWidth) {
-            rows.add(
-                    new PocketList.Row(
-                                    25,
-                                    List.of(area, copy),
-                                    row -> {
-                                        area.setX(row.getX());
-                                        area.setY(row.getY() + 3);
-                                        copy.setX(row.getX() + area.getWidth() + 6);
-                                        copy.setY(row.getY() + 3);
-                                    },
-                                    (row, graphics, mouseX, mouseY, hovered, delta) -> {})
-                            .withFocusKey("scan-actions"));
-            rows.add(actionRow(delete, "scan-actions-delete"));
-            return;
-        }
-        rows.add(actionRow(area, "scan-actions"));
-        rows.add(actionRow(copy, "scan-actions-copy"));
-        rows.add(actionRow(delete, "scan-actions-delete"));
+        if (!deleteFits) rows.add(actionRow(delete, "scan-actions-delete"));
     }
 
     private static PocketList.Row actionRow(Button button, String focusKey) {

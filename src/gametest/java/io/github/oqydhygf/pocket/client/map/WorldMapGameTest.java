@@ -776,7 +776,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
 
     /**
      * Saved scan areas on the 2D map: each in its own area color, with the chunks its scan has yet
-     * to check shaded, and only for scans whose area is shown.
+     * to check shaded, and only for scans shown on the map, whether or not their area is outlined
+     * in the world.
      */
     private static void testScanAreas(ClientGameTestContext context, TestSingleplayerContext game) {
         GameTestSupport.deleteScans(context);
@@ -815,15 +816,18 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     ids[0] = wide.id();
                     ids[1] = near.id();
                     ids[2] = hidden.id();
-                    scans.setAreaVisible(client, ids[0], true);
+                    // The map follows Show on map, not Show area: the wide area is outlined only
+                    // on the map, and the hidden one only in the world.
                     scans.setAreaVisible(client, ids[1], true);
+                    scans.setAreaVisible(client, ids[2], true);
+                    scans.setMapVisible(client, ids[2], false);
                     scans.setAreaColor(client, ids[0], 0xFFFF55AA);
                 });
         context.waitFor(client -> !PocketClient.scans().busy(), 600);
         context.runOnClient(
                 client -> {
                     var areas = PocketClient.scans().mapAreas(overworld);
-                    check(areas.size() == 2, "Only areas shown must be on the map: " + areas);
+                    check(areas.size() == 2, "Only areas shown on the map must be on it: " + areas);
                     var wide = areas.get(0);
                     var near = areas.get(1);
                     check(

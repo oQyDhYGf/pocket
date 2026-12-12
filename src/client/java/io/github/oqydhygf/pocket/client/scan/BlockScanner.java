@@ -165,7 +165,8 @@ public final class BlockScanner {
             Map<String, Long> blocks,
             long pendingChunks,
             boolean scanning,
-            boolean areaVisible) {}
+            boolean areaVisible,
+            boolean mapVisible) {}
 
     /** Detached UI values; opening the screen never waits for disk loading. */
     public List<SavedScan> savedScans(Minecraft client) {
@@ -196,7 +197,8 @@ public final class BlockScanner {
                                                     scan ->
                                                             scan.world == active
                                                                     && scan.scanId.equals(key)),
-                                    info.areaVisible());
+                                    info.areaVisible(),
+                                    info.mapVisible());
                         })
                 .toList();
     }
@@ -298,6 +300,17 @@ public final class BlockScanner {
         var info = active.scans.get(id.scan);
         if (info == null || info.areaVisible() == visible) return;
         active.scans.put(id.scan, info.withAreaVisible(visible));
+        active.persistence.changed();
+        active.persistence.requestSave();
+    }
+
+    /** Whether the scan's area is outlined on the 2D map, apart from its outline in game. */
+    public void setMapVisible(Minecraft client, ScanId id, boolean visible) {
+        synchronize(client);
+        if (active == null || !active.key.equals(id.world)) return;
+        var info = active.scans.get(id.scan);
+        if (info == null || info.mapVisible() == visible) return;
+        active.scans.put(id.scan, info.withMapVisible(visible));
         active.persistence.changed();
         active.persistence.requestSave();
     }
@@ -1366,8 +1379,8 @@ public final class BlockScanner {
     private Map<String, MapPending> mapPending = new HashMap<>();
 
     /**
-     * The areas of a dimension's saved scans that are shown (see {@link #setAreaVisible}), oldest
-     * first, so newer ones lie over them.
+     * The areas of a dimension's saved scans that are shown on the map (see {@link
+     * #setMapVisible}), oldest first, so newer ones lie over them.
      */
     public List<MapArea> mapAreas(String dimension) {
         Map<String, MapPending> kept = new HashMap<>();
@@ -1375,7 +1388,7 @@ public final class BlockScanner {
         if (active != null) {
             for (String id : active.inDimension(dimension)) {
                 var info = active.scans.get(id);
-                if (info == null || !info.areaVisible()) continue;
+                if (info == null || !info.mapVisible()) continue;
                 Bounds bounds = bounds(info);
                 out.add(new MapArea(id, bounds, areaColor(info), pendingIn(id, bounds, kept)));
             }

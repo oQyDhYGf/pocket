@@ -1209,7 +1209,7 @@ public final class PocketSettings {
                                 "map.scanAreas",
                                 "Map",
                                 "Scan areas",
-                                "Outline the areas of saved scans on the 2D map in each scan's area color, and stripe the chunks a scan has yet to check. Choose which scans with Show area on the Scans tab.",
+                                "Outline the areas of saved scans on the 2D map in each scan's area color, and stripe the chunks a scan has yet to check. Hide a scan from the map with Hide on map on the Scans tab.",
                                 true)
                         .inSection("Appearance", -5);
         mapLive3DUpdates =

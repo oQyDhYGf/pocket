@@ -105,7 +105,8 @@ final class ScanFile {
 
     /**
      * The layout written, bumped only when its bytes change. Older layouts, still read: 1 (Pocket
-     * 1.3.1 and before), without an area color after each scan's area visibility.
+     * 1.3.1 and before), without an area color and map visibility after each scan's area
+     * visibility, whose areas are all shown on the map.
      */
     private static final int VERSION = 2;
 
@@ -294,7 +295,8 @@ final class ScanFile {
                                 input.readInt(),
                                 input.readInt(),
                                 input.readBoolean(),
-                                version == VERSION_1 ? null : readColor(input));
+                                version == VERSION_1 ? null : readColor(input),
+                                version == VERSION_1 || input.readBoolean());
                 if (scans.put(id, info) != null) throw new IOException("Duplicate saved scan");
             }
             if (input.read() != -1) throw new IOException("Unexpected trailing scan data");
@@ -447,6 +449,7 @@ final class ScanFile {
                             output.writeBoolean(info.areaVisible());
                             output.writeBoolean(info.areaColor() != null);
                             if (info.areaColor() != null) output.writeInt(info.areaColor());
+                            output.writeBoolean(info.mapVisible());
                         }
                     }
                 });
