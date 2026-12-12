@@ -139,15 +139,18 @@
   new ResizeObserver(updateScale).observe(full);
   document.querySelectorAll(".shot").forEach((figure) => {
     const image = figure.querySelector("img");
+    const preview = image.closest("picture") || image;
+    const panel = preview.querySelector("source");
     const zoom = document.createElement("button");
     zoom.className = "zoom";
     zoom.title = "Enlarge screenshot";
     zoom.setAttribute("aria-haspopup", "dialog");
-    image.replaceWith(zoom);
-    zoom.append(image);
+    preview.replaceWith(zoom);
+    zoom.append(preview);
     zoom.onclick = () => {
       const selected = figure.querySelector('[aria-pressed="true"]');
       viewer.querySelector("strong").textContent = selected?.textContent || "In-game screenshot";
+      // On small screens the preview can show a single panel. Always open the full UI.
       full.src = image.src;
       full.alt = image.alt;
       viewer.showModal();
@@ -155,11 +158,16 @@
       updateScale();
     };
     const options = figure.querySelectorAll("[data-shot]");
+    const views = figure.querySelector(".views");
+    if (views) views.hidden = false;
+    const originalAlt = image.alt;
     options.forEach((button) => {
       button.onclick = () => {
         options.forEach((option) => option.setAttribute("aria-pressed", String(button === option)));
-        image.src = "assets/shots/" + button.dataset.shot + ".webp";
-        image.alt = button.dataset.alt || button.textContent + " in Pocket";
+        const name = button.dataset.shot;
+        if (panel) panel.srcset = new URL(name + "-panel.webp", image.src);
+        image.src = new URL(name + ".webp", image.src);
+        image.alt = button.dataset.alt || originalAlt;
       };
     });
   });
