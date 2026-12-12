@@ -121,7 +121,8 @@ final class RangeSlider extends AbstractWidget {
     protected void extractWidgetRenderState(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         var font = Minecraft.getInstance().font;
-        boolean hover = isHovered() || dragging;
+        // Lit only over the track, the part a click moves (see isMouseOver), not its text.
+        boolean hover = (isHovered() && mouseX < getX() + TRACK) || dragging;
         boolean keyboard = isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
         int mid = getY() + getHeight() / 2;
         int from = stepX(lowStep()), to = stepX(highStep());
