@@ -477,16 +477,19 @@
           <li>For entities, set entity-specific data, equipment, effects and riders, and whether to spawn at your feet or where you aim.</li>
         </ul>
         <p>The command builds at the bottom as you go. <strong>Give</strong> or <strong>Summon</strong> runs it, <strong>Copy</strong> copies it, and <strong>Edit as text</strong> opens it in the command editor.</p>
-        <div class="shot-pair">
-          <figure class="shot">
-            <img src="../assets/shots/give.webp" width="1600" height="900" loading="lazy" alt="Give and summon with a diamond sword: count, name and rarity fields, then enchantment rows with level fields. The give command is at the bottom.">
-            <figcaption>An enchanted diamond sword.</figcaption>
-          </figure>
-          <figure class="shot">
-            <img src="../assets/shots/summon.webp" width="1600" height="900" loading="lazy" alt="Give and summon on the Entities side with a creeper selected: spawn position, name and behavior switches, with the summon command at the bottom.">
-            <figcaption>A creeper, with behavior switches.</figcaption>
-          </figure>
-        </div>
+        <figure class="shot">
+          <picture>
+            <source media="(max-width: 580px)" srcset="../assets/shots/give-panel.webp" width="1056" height="880">
+            <img src="../assets/shots/give.webp" width="1920" height="1080" loading="lazy" alt="The diamond sword has a count of two. Enchantment controls below include Fire Aspect, Knockback and Looting.">
+          </picture>
+          <figcaption>
+            <span class="views" role="group" aria-label="Give and summon examples" hidden>
+              <button data-shot="give" aria-pressed="true">Give an item</button>
+              <button data-shot="summon" aria-pressed="false" data-alt="The creeper’s spawn location is set to At my feet and the No AI switch is on.">Summon an entity</button>
+            </span>
+            Open the full image to see how the sword’s enchantments or the creeper’s behavior appear in the command.
+          </figcaption>
+        </figure>
 
         <h3 id="command-editor"><a class="anchor" href="#command-editor">Command editor</a></h3>
         <p>Press <kbd>Ctrl</kbd>&#8202;<kbd>E</kbd> (<kbd>Cmd</kbd>&#8202;<kbd>E</kbd> on Mac) in chat to take what you've typed into the editor, or type <code>/pocket command [command]</code>. While you type a command in chat, a button beside it opens the editor too. The editor has room for long commands over several lines, colors the syntax, and completes with <kbd>Tab</kbd>.</p>
