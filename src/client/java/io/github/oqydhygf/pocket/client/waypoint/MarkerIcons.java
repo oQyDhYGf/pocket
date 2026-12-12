@@ -1,22 +1,21 @@
 package io.github.oqydhygf.pocket.client.waypoint;
 
-import java.util.ArrayList;
-import java.util.List;
+import io.github.oqydhygf.pocket.Pocket;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 
 /**
- * Waypoint markers and the player arrow, drawn in the same pixel style as the rest of the mod.
+ * Waypoint markers and the player arrow.
  *
  * <p>A waypoint marker is a small flat tile in the waypoint's color, its corners cut by a pixel
  * like the mod's other plates, with the waypoint's letter in bold, exactly centered: the tile is
  * three pixels wider than the letter on each side and three pixels taller above and below. The
- * player arrow is a broad, notched chevron in white with a dark outline, so it stands out on any
- * terrain and never reads as the mouse pointer. Both are drawn pixel by pixel on the interface's
- * grid.
+ * player arrow rotates independently of the pixel grid to follow the exact heading.
  */
 public final class MarkerIcons {
     private MarkerIcons() {}
@@ -37,13 +36,8 @@ public final class MarkerIcons {
     private static final int OUTLINE_DARK_RGB = 0x141518;
     private static final int DARK_TEXT_RGB = 0x1A1B1E;
 
-    private static final int ARROW_FACE = 0xFFF6F6F7;
-    private static final int ARROW_OUTLINE = 0xFF141518;
-
-    private static final int DIRECTIONS = 32;
-
-    /** Each direction's arrow, as horizontal runs {@code {x0, x1, y, color}}. */
-    private static final int[][][] ARROWS = new int[DIRECTIONS][][];
+    private static final Identifier PLAYER_ARROW = Pocket.id("textures/gui/player.png");
+    private static final int ARROW_SIZE = 20;
 
     private static Component bold(String symbol) {
         return Component.literal(symbol).withStyle(ChatFormatting.BOLD);
@@ -161,83 +155,23 @@ public final class MarkerIcons {
      */
     public static void drawPlayerArrow(
             GuiGraphicsExtractor graphics, float x, float y, float yawDegrees, float alpha) {
-        int direction = Math.floorMod(Math.round(yawDegrees / (360.0F / DIRECTIONS)), DIRECTIONS);
-        int[][] runs = ARROWS[direction];
-        if (runs == null) {
-            runs = rasterizeArrow(Math.toRadians(direction * (360.0 / DIRECTIONS)));
-            ARROWS[direction] = runs;
-        }
         int a = Math.round(255 * Math.clamp(alpha, 0.0F, 1.0F));
         var pose = graphics.pose();
         pose.pushMatrix();
-        pose.translate(x, y);
-        for (int[] run : runs) {
-            int color = run[3];
-            int runAlpha = a * (color >>> 24) / 255;
-            graphics.fill(run[0], run[2], run[1], run[2] + 1, ARGB.color(runAlpha, color));
-        }
+        // The texture points north. Minecraft yaw starts at south and increases clockwise.
+        pose.translate(x, y).rotate((float) Math.toRadians(yawDegrees + 180.0));
+        graphics.blit(
+                RenderPipelines.GUI_TEXTURED,
+                PLAYER_ARROW,
+                -ARROW_SIZE / 2,
+                -ARROW_SIZE / 2,
+                0,
+                0,
+                ARROW_SIZE,
+                ARROW_SIZE,
+                ARROW_SIZE,
+                ARROW_SIZE,
+                ARGB.color(a, 0xFFFFFF));
         pose.popMatrix();
-    }
-
-    /**
-     * A broad chevron with a notched back around the origin, in a one-pixel dark outline: every
-     * pixel whose center is inside (or just past the edge) is filled, and those a pixel further out
-     * are the outline.
-     */
-    static int[][] rasterizeArrow(double yaw) {
-        // Yaw 0 looks south (+Z, down the map), 90 west, 180 north, 270 east.
-        float fx = (float) -Math.sin(yaw);
-        float fy = (float) Math.cos(yaw);
-        float[] dart = {0.0F, -7.2F, 5.4F, 5.6F, 0.0F, 2.4F, -5.4F, 5.6F};
-        List<int[]> runs = new ArrayList<>();
-        int reach = 10;
-        for (int py = -reach; py < reach; py++) {
-            int runStart = 0;
-            int runColor = 0;
-            for (int px = -reach; px <= reach; px++) {
-                int color = 0;
-                if (px < reach) {
-                    float x = px + 0.5F;
-                    float y = py + 0.5F;
-                    // Into the arrow's own frame, pointing up.
-                    float lx = x * -fy + y * fx;
-                    float ly = -(x * fx + y * fy);
-                    float d = polygon(dart, lx, ly);
-                    // Slightly past the edge still counts as inside, so the tip stays filled.
-                    if (d <= 0.2F) {
-                        color = ARROW_FACE;
-                    } else if (d <= 1.2F) {
-                        color = ARROW_OUTLINE;
-                    }
-                }
-                if (color != runColor) {
-                    if (runColor != 0) runs.add(new int[] {runStart, px, py, runColor});
-                    runStart = px;
-                    runColor = color;
-                }
-            }
-        }
-        return runs.toArray(new int[0][]);
-    }
-
-    /**
-     * Signed distance from a point to a polygon given as {@code x0, y0, x1, y1, ...}: negative
-     * inside.
-     */
-    static float polygon(float[] v, float px, float py) {
-        int n = v.length / 2;
-        float best = (px - v[0]) * (px - v[0]) + (py - v[1]) * (py - v[1]);
-        float sign = 1;
-        for (int i = 0, j = n - 1; i < n; j = i, i++) {
-            float ix = v[i * 2], iy = v[i * 2 + 1];
-            float ex = v[j * 2] - ix, ey = v[j * 2 + 1] - iy;
-            float wx = px - ix, wy = py - iy;
-            float t = Math.clamp((wx * ex + wy * ey) / (ex * ex + ey * ey), 0.0F, 1.0F);
-            float bx = wx - ex * t, by = wy - ey * t;
-            best = Math.min(best, bx * bx + by * by);
-            boolean a = py >= iy, b = py < v[j * 2 + 1], c = ex * wy > ey * wx;
-            if ((a && b && c) || (!a && !b && !c)) sign = -sign;
-        }
-        return sign * (float) Math.sqrt(best);
     }
 }
