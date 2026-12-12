@@ -112,12 +112,18 @@
 
         <h3 id="first-steps"><a class="anchor" href="#first-steps">Open Pocket</a></h3>
         <p>Press <kbd>U</kbd> or type <code>/pocket</code> in chat. Pocket's tools share one tab bar: Settings, Scans, Blocks, Entities, Commands, Give &amp; summon and Map.</p>
-        <p>Every overlay starts off. Open Settings and turn on the ones you want. Settings are grouped into categories (Projectiles, Explosions, Ranges, Entity data, Entity tracker, Block hitboxes, Portals, Scan rendering, Map and Rendering), and the search field finds a setting by name. <strong>Reset tab</strong> puts a category back to its defaults; <strong>Undo reset</strong> brings your values back.</p>
-        <p>The bottom corner of the screen shows <strong>Server mod: yes</strong> when the server you're on has Pocket installed.</p>
+        <p>Choose a category on the left, then search for a setting by name. To see the <a href="#ranges">piglin pickup range</a>, open <strong>Ranges</strong>, search for <strong>Actual item pickup</strong> and turn it on under Piglin. Leave <strong>Range overlays</strong> on so Pocket can draw the box.</p>
         <figure class="shot">
-          <img src="../assets/shots/settings.webp" width="1280" height="720" loading="lazy" alt="Pocket's Settings tab. Categories are listed on the left with Ranges selected; on the right are a Range overlays switch, a range line thickness of 3 pixels and a block marker color. The bottom left reads Server mod: no world.">
-          <figcaption>The Settings tab, on the Ranges category.</figcaption>
+          <img src="../assets/shots/settings.webp" width="1920" height="1080" loading="lazy" alt="Settings with Ranges selected, the search field above the Range overlays switch and line thickness set to 4 pixels.">
+          <figcaption>
+            <span class="views" role="group" aria-label="Finding a setting" hidden>
+              <button data-shot="settings" aria-pressed="true">Ranges</button>
+              <button data-shot="settings-pickup" aria-pressed="false" data-alt="Searching for Actual item pickup reveals the Piglin group. Both switches are green, and the range swatch is pink.">Search result</button>
+            </span>
+            The green indicator at bottom left means the server has Pocket installed.
+          </figcaption>
         </figure>
+        <p><strong>Reset tab</strong> restores the defaults for one category. <strong>Undo reset</strong> brings your values back.</p>
         <p>Pocket keeps its settings, waypoints and scans in <code>config/pocket/</code> in your Minecraft directory.</p>
 
         <h3 id="controls"><a class="anchor" href="#controls">Keys and commands</a></h3>
