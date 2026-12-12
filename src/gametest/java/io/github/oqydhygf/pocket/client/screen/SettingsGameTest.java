@@ -941,6 +941,19 @@ public final class SettingsGameTest implements FabricClientGameTest {
                     settings.mapMinZoom.edit("1/128");
                     settings.mapMaxZoom.edit("16");
                 });
+        // A value between two steps, which the number field took: its handle stands on the
+        // nearest step, and a click there puts the value on it.
+        context.runOnClient(client -> settings.mapMaxZoom.edit("100"));
+        input.setCursorPos(points[2][0], points[2][1]);
+        input.pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        context.runOnClient(
+                client -> {
+                    check(
+                            settings.mapMaxZoom.get() == 128,
+                            "A click on the step a value stands on must put it on that step");
+                    settings.mapMaxZoom.edit("16");
+                });
         input.setCursorPos(0, 0);
     }
 }

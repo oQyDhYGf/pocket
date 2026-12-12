@@ -42,8 +42,9 @@ final class RangeSlider extends AbstractWidget {
         highMin = exponent(high.min());
         highMax = exponent(high.max());
         var font = Minecraft.getInstance().font;
-        // Room for the widest range text, so the track stays put as the values change.
-        int widest = 0;
+        // Room for the widest range text, so the track stays put as the values change, and for
+        // the values saved now, which may lie between two steps.
+        int widest = font.width(valueText());
         for (int from = lowMin; from <= lowMax; from++)
             for (int to = highMin; to <= highMax; to++)
                 widest = Math.max(widest, font.width(rangeText(from, to)));
@@ -101,15 +102,19 @@ final class RangeSlider extends AbstractWidget {
         return Math.clamp(Math.round(lowMin + fraction * (highMax - lowMin)), lowMin, highMax);
     }
 
+    /**
+     * Puts a setting on a step. A value saved between two steps (which the number field took) moves
+     * onto the step its handle is drawn on too.
+     */
     private static void set(Setting<Double> setting, int step) {
-        setting.edit(BigDecimal.valueOf(Math.scalb(1.0, step)).toPlainString());
+        double value = Math.scalb(1.0, step);
+        if (setting.get() != value) setting.edit(BigDecimal.valueOf(value).toPlainString());
     }
 
     /** Moves the selected handle to {@code step}, as far as its end of the range allows. */
     private void moveTo(int step) {
-        if (highSelected) {
-            if (step != highStep()) set(high, Math.clamp(step, highMin, highMax));
-        } else if (step != lowStep()) set(low, Math.clamp(step, lowMin, lowMax));
+        if (highSelected) set(high, Math.clamp(step, highMin, highMax));
+        else set(low, Math.clamp(step, lowMin, lowMax));
     }
 
     @Override
