@@ -71,6 +71,7 @@
             <li><a href="#scans">Scans and encyclopedias</a>
               <ol>
                 <li><a href="#block-scans">Block scans</a></li>
+                <li><a href="#scan-results">Scan progress and results</a></li>
                 <li><a href="#encyclopedias">Encyclopedias</a></li>
                 <li><a href="#block-properties">Block properties and filters</a></li>
                 <li><a href="#block-shape">Block states and collision</a></li>
@@ -229,7 +230,7 @@
         <h3 id="map-tools"><a class="anchor" href="#map-tools">Map tools</a></h3>
         <p>The buttons in the top right of the map:</p>
         <ul class="icon-list">
-          <li><span class="icon"><img src="../assets/icons/sync.png" alt=""></span><div><strong>Sync map</strong><span>Downloads every chunk the server has saved in this dimension that your map is missing or has outdated. It keeps running when the map is closed; press again to stop, and the next sync picks up where it left off. Only on servers with Pocket.</span></div></li>
+          <li><span class="icon"><img src="../assets/icons/sync.png" alt=""></span><div><strong>Sync map</strong><span>Starts or stops a background <a href="#map-sync">map sync</a> for this dimension. Requires server support and permission.</span></div></li>
           <li><span class="icon"><img src="../assets/icons/goto.png" alt=""></span><div><strong>Go to coordinates</strong><span>Type coordinates as <code>X Z</code> or <code>X Y Z</code> and press <kbd>Enter</kbd> to center the map there.</span></div></li>
           <li><span class="icon"><img src="../assets/icons/locate.png" alt=""></span><div><strong>Center on player</strong><span>Centers the map on your position and dimension.</span></div></li>
           <li><span class="icon"><img src="../assets/icons/waypoints.png" alt=""></span><div><strong>Waypoints</strong><span>Lists, edits and shares your waypoints.</span></div></li>
@@ -273,6 +274,7 @@
 
         <h3 id="map-3d"><a class="anchor" href="#map-3d">3D view</a></h3>
         <p>Press <strong>3D</strong> in the top left to tilt the map. Press it again to return to the overhead view. The 3D view works in singleplayer and on servers with Pocket installed, where the server may limit it to operators or turn it off. When you're zoomed too far out, the button is disabled until you zoom in.</p>
+        <p>Enable <strong>Live 3D updates</strong> in Settings → Map to see changes every few seconds. With it off, each chunk stays as it was when loaded. Pocket saves 2D tiles to disk and keeps 3D chunks in memory only.</p>
         <ul>
           <li>Drag to orbit, right-drag to pan, and scroll to zoom.</li>
           <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move; <kbd>Space</kbd> and <kbd>Shift</kbd> go up and down.</li>
@@ -296,15 +298,21 @@
           <img src="../assets/shots/waypoint-world.webp" width="1344" height="756" loading="lazy" alt="A waypoint labelled Cabin, 14 m, above the door across the dock.">
           <figcaption>Look toward a waypoint to see its name and distance.</figcaption>
         </figure>
-        <p><strong>Share in chat</strong> posts a waypoint as a link. Other Pocket players click it to add it to their waypoints.</p>
+        <p><strong>Share in chat</strong> opens chat with the name, coordinates and dimension filled in. Add a message or prefix it with <code>/msg Alex </code> to send it privately to Alex, then press <kbd>Enter</kbd>. Everyone who receives the message can read the coordinates. Players with <strong>Clickable shared waypoints</strong> enabled can click the link to save it.</p>
         <figure class="shot chat">
           <img src="../assets/shots/waypoint-chat.webp" width="824" height="100" loading="lazy" alt="Alex writes Meet at followed by a blue Cabin waypoint link at 0, 13, 11.">
           <figcaption>Click the blue flag or the name to save Cabin.</figcaption>
         </figure>
 
         <h3 id="map-sync"><a class="anchor" href="#map-sync">Map sync</a></h3>
-        <p>On a vanilla server, the map records the chunks your game loads. On a server with Pocket, the server can also send chunks you haven't explored and updates to ones you have, and <strong>Sync map</strong> downloads every chunk it has saved in the dimension in the background.</p>
-        <p>Turn on <strong>Fast map sync</strong> in the Map settings to sync as fast as the server can read the chunks, if the server allows it. By default these features are for operators only; see <a href="#server-config">server settings</a>.</p>
+        <p>The 2D map records chunks your game loads. On a server running Pocket, you can also request terrain already saved by the server. A blank patch may be terrain nobody has generated yet.</p>
+        <ul>
+          <li>In Settings → Map, <strong>Fill unseen chunks from server</strong> fills gaps in the area you’re viewing.</li>
+          <li><strong>Refresh saved chunks from server</strong> checks for changes when you stop moving the map. <strong>Saved chunk recheck interval</strong> sets how soon a chunk can be checked again. Set it to 0 for one check per session.</li>
+          <li>For the entire dimension, press <strong>Sync map</strong> on the <a href="#map-tools">map toolbar</a>. It downloads missing or outdated chunks and continues while you play. Press again to stop. A later sync can reuse what you already downloaded.</li>
+        </ul>
+        <p>Server access to fill, sync and fast sync is restricted to operators by default. See <a href="#server-config">server settings</a>.</p>
+        <p><strong>Fast map sync</strong> bypasses the normal rate limit if allowed. It can keep the server’s disk busy and slow other players’ map views.</p>
       </section>
 
       <section aria-labelledby="overlays">
@@ -426,7 +434,8 @@
           <li><code>/pocket scan #minecraft:logs 0 -64 0 100 320 100</code> scans only the box between two corners.</li>
           <li><code>/pocket scan valuables</code> runs a saved preset named <em>valuables</em>.</li>
         </ul>
-        <p>Search by block ID or by <code>#tag</code>. The built-in <code>#pocket:immovable</code> tag finds blocks that pistons can't move. Save sets of blocks you look for often as presets under <strong>Presets</strong>.</p>
+        <p>Separate multiple IDs or tags with commas or spaces. For example, <code>/pocket scan diamond_ore,deepslate_diamond_ore</code> finds both ores. Use <code>#pocket:immovable</code> for blocks pistons can’t move. Under <strong>Presets</strong>, save blocks and tags you use together. You can give the same preset different coordinates each time.</p>
+        <p>In <strong>Create scan</strong>, choose <strong>Loaded chunks</strong> for the chunks around you now or <strong>Area</strong> for a box including both corners. Use <strong>Here</strong> to fill a corner with your position. The fields also accept relative (<code>~</code>) and local (<code>^</code>) coordinates. A map selection limits the search to selected chunks, even if the rectangle contains gaps.</p>
         <p>For example, <code>/pocket scan minecraft:lantern -7 10 -5 7 18 15</code> searches the dock and cabin below. Open Scans and select the result to see the bounds, count and color swatch.</p>
         <figure class="shot">
           <picture>
@@ -447,6 +456,16 @@
             Magenta marks the eight lanterns. Show area adds a cyan box around the region you searched.
           </figcaption>
         </figure>
+
+        <h3 id="scan-results"><a class="anchor" href="#scan-results">Scan progress and results</a></h3>
+        <p>Run <code>/pocket scan list</code> to check the totals. An area scan waits for your game to load missing chunks. Downloading terrain with map sync won’t finish the scan. Visit the striped chunks on the map or increase <strong>Pending chunk coordinates</strong> under Scan rendering to see where to go.</p>
+        <ul>
+          <li>In Settings → Map, enable <strong>Scan areas</strong> for colored boundaries and stripes over unchecked chunks. The <a href="#map-tools">heatmap</a> shows the density of matches found so far.</li>
+          <li>On the Scans tab, use <strong>Hide on map</strong> for one area’s map outline and <strong>Show area</strong> for its in-world box. Choose an area color separately from each block type’s highlight color. The global <strong>Scan area outlines</strong> switch controls the boxes in the world.</li>
+          <li>Switch off <strong>Block scan outlines</strong> to hide matches while scanning and saving continue. Use <strong>Copy command</strong> to repeat a scan with the same blocks and bounds.</li>
+          <li><strong>Delete scan</strong> removes its highlights and cancels pending work. Click again to confirm. Deletion is permanent.</li>
+        </ul>
+        <p>Each area can cover up to 65,536 chunks. If you hit the saved scan or storage limit, delete scans you no longer need to make room. Pending areas can then resume.</p>
 
         <h3 id="encyclopedias"><a class="anchor" href="#encyclopedias">Encyclopedias</a></h3>
         <p>Open <strong>Blocks</strong> with <code>/pocket blocks</code> or <strong>Entities</strong> with <code>/pocket entities</code>. Search by name or ID, then select an entry. On a narrow screen, press <kbd>Esc</kbd> or choose <strong>List</strong> to return to the results.</p>
@@ -598,6 +617,7 @@
 
         <h3 id="pocketserver"><a class="anchor" href="#pocketserver">Changing them in game</a></h3>
         <p>Admins, and the host of a singleplayer or LAN world, can change settings in game or from the server console. Changes are saved to the file and apply at once.</p>
+        <p>For example, with the defaults, <code>/pocketserver mapFillOperatorsOnly false</code> lets everyone view unexplored terrain. Whole-dimension sync and 3D access stay restricted to operators. To allow ordinary sync too, run <code>/pocketserver mapSyncOperatorsOnly false</code>. Fast sync still needs its own permission.</p>
         <ul>
           <li><code>/pocketserver</code> lists every setting.</li>
           <li><code>/pocketserver &lt;key&gt;</code> explains one.</li>
