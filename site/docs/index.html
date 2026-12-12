@@ -72,6 +72,9 @@
               <ol>
                 <li><a href="#block-scans">Block scans</a></li>
                 <li><a href="#encyclopedias">Encyclopedias</a></li>
+                <li><a href="#block-properties">Block properties and filters</a></li>
+                <li><a href="#block-shape">Block states and collision</a></li>
+                <li><a href="#entity-encyclopedia">Entity sizes, attributes and spawning</a></li>
                 <li><a href="#mob-drops">Mob drops</a></li>
               </ol>
             </li>
@@ -446,8 +449,8 @@
         </figure>
 
         <h3 id="encyclopedias"><a class="anchor" href="#encyclopedias">Encyclopedias</a></h3>
-        <p>The Blocks and Entities tabs, also opened with <code>/pocket blocks</code> and <code>/pocket entities</code>, list every block and entity in the game. Search, sort and filter by properties such as hardness, light level, or whether a piston can move it.</p>
-        <p>Each entry has a 3D preview you can turn by dragging or with the arrow keys (double-click resets it), its hitbox, and its properties and stats. Blocks show every state and their collision shape.</p>
+        <p>Open <strong>Blocks</strong> with <code>/pocket blocks</code> or <strong>Entities</strong> with <code>/pocket entities</code>. Search by name or ID, then select an entry. On a narrow screen, press <kbd>Esc</kbd> or choose <strong>List</strong> to return to the results.</p>
+        <p>Drag a preview or use the arrow keys to turn it. Toggle <strong>Hitbox</strong> to compare the model with its outline. Double-click to reset the view.</p>
         <div class="shot-pair">
           <figure class="shot">
             <img src="../assets/shots/blocks.webp" width="1200" height="756" loading="lazy" alt="Grindstone on the Shape tab with its collision cells outlined in gold. The state is wall-mounted and north-facing.">
@@ -459,9 +462,51 @@
           </figure>
         </div>
 
+        <h3 id="block-properties"><a class="anchor" href="#block-properties">Block properties and filters</a></h3>
+        <p>Expand a family to see its variants. Choose <strong>Sort</strong> and a property to compare blocks in a single list with that value beside each name. For a range, Pocket sorts by the lower end. Choose <strong>Name</strong> to group families again.</p>
+        <p>To find blocks that can emit the maximum light level, try a redstone lamp.</p>
+        <ol>
+          <li>Search for <code>redstone_lamp</code>. Open <strong>Filters</strong>, find <strong>Light level</strong> and set <strong>Min</strong> to <code>15</code>. Choose <strong>Done</strong>.</li>
+          <li>With <strong>Defaults</strong>, the unlit lamp fails the filter. Switch to <strong>Any state</strong> to include the lit lamp. Clear the search text to find other blocks that can emit 15.</li>
+          <li>Add <strong>Movable</strong> set to <strong>Yes</strong> to narrow the results. A single state must pass every filter. Pocket lists each block once, using the first matching state it finds.</li>
+        </ol>
+        <p>Minimum and maximum values include the endpoints. Leave either blank for no limit on that side. Yes/no filters cycle through <strong>Any</strong>, <strong>Yes</strong> and <strong>No</strong>. Use <strong>Clear</strong> to remove all property filters.</p>
+        <p>On <strong>Properties</strong>, choose a category or browse them all. Hover over a value for the rule Pocket checks.</p>
+        <ul>
+          <li><strong>Physics</strong> covers piston reaction, movement, waterlogging, falling, suffocation, cactus obstruction and whether flowing water washes the block away. <strong>Movable</strong> includes push-only states. <strong>Sticky</strong> checks whether slime or honey can pull the block along. Slime and honey don’t stick to each other.</li>
+          <li><strong>Spawnable on</strong> checks whether the surface could support a zombie spawn. You still need the right light, biome and free space.</li>
+          <li><strong>Redstone</strong> distinguishes conducting power, redirecting wire and providing comparator output. The comparator check tells you whether a signal is possible. Its strength can depend on inventory contents.</li>
+          <li><strong>Updates</strong> shows whether the state receives random ticks and whether the block handles neighbor or shape changes. A handler can respond without passing an update on.</li>
+          <li><strong>Light</strong> separates light emitted (0–15), light blocked (<strong>Opacity</strong>, 0–15) and whether the occlusion shape fills a cube (<strong>Opaque</strong>).</li>
+          <li><strong>Material</strong> shows hardness (−1 means unbreakable), base blast resistance and flammability. Waterlogging can change the fire result.</li>
+        </ul>
+
+        <h3 id="block-shape"><a class="anchor" href="#block-shape">Block states and collision</a></h3>
+        <p>Open <strong>Shape</strong> and click a state property to cycle its values. For example, switch a slab from bottom to top and watch the gaps change. Use <strong>Placement</strong> where available to switch between the regular and wall versions. <strong>Reset</strong> restores the default state and camera angle.</p>
+        <ul>
+          <li><strong>Geometry</strong> shows collision width (X), height (Y) and depth (Z) in pixels. One block is 16 px. Check whether collision fills the cube, the top face or at least one side. For blocks without collision, the preview can show the outline you aim at instead.</li>
+          <li><strong>Face gaps</strong> measures from each block boundary to exposed collision surfaces, including recesses. A bottom slab has an 8 px top gap. Negative gaps mean the shape extends outside the block. Hover over a face for its open percentage and whether the boundary is fully solid.</li>
+          <li>Expand <strong>Internal hitboxes</strong> for the coordinates, dimensions and gaps of each occupied cell in Minecraft’s collision grid. Adjacent cells stay separate.</li>
+        </ul>
+        <p>Pocket measures the selected state surrounded by air, without an entity or block entity. To check a particular placement in your build, turn on <a href="#block-hitboxes">Internal block hitboxes</a>.</p>
+
+        <h3 id="entity-encyclopedia"><a class="anchor" href="#entity-encyclopedia">Entity sizes, attributes and spawning</a></h3>
+        <p>Use <strong>All types</strong> to narrow the list to hostile mobs, animals, water mobs, ambient mobs, other living entities or objects and effects. To plan a spawning room, sort by <strong>Spawn space height</strong>, reverse the order to put the tallest first and compare the required space with each mob’s hitbox.</p>
+        <ul>
+          <li><strong>Size</strong> gives width, length, height, volume and eye height. The hitbox has a square base. Spawn space can be wider or taller. Hover over a length in blocks to see pixels. You can also check whether the hitbox scales, where a name tag sits and how high a passenger rides. A negative riding offset puts the rider’s feet below the seat.</li>
+          <li><strong>Attributes</strong> lists the base values a living entity starts with, including any health, armor, attack damage, movement speed, follow range and knockback resistance it has. Babies, equipment, slime size and the Scale attribute can change what you see in the world. Use <a href="#entity-data">Entity data</a> to inspect an individual.</li>
+          <li><strong>Spawning and tracking</strong> gives the spawning category, its shared mob cap per 289 spawnable chunks and the despawn distance where applicable. Tracking range is how far away players receive updates, in blocks. Update interval is measured in ticks.</li>
+          <li>Check separately whether the type can spawn in Peaceful and whether it stays when you switch to Peaceful. Other flags cover spawning beyond 128 blocks, fire immunity, summoning and saving with the world.</li>
+        </ul>
+
         <h3 id="mob-drops"><a class="anchor" href="#mob-drops">Mob drops</a></h3>
-        <p>In the entity encyclopedia, each mob lists its loot: the exact chance of each drop and the average count, without Looting and with Looting III. Variants are included, such as drops when the mob is burning, and each size of slime and magma cube.</p>
-        <p>Drop chances are read from the server's loot tables, so they include data-pack changes. They need Pocket on the server, and are always available in singleplayer.</p>
+        <p>Join a singleplayer world or a server running Pocket, then open a living entity’s <strong>Drops</strong> section. Pocket reads the world’s loot tables, including data-pack changes.</p>
+        <ul>
+          <li>Compare <strong>0</strong> (no Looting) with <strong>III</strong> (Looting III). For a player kill, the percentage is the chance of getting at least one item. The range after × gives the possible count. Hover over the item for the average per kill, including kills that yield nothing.</li>
+          <li>A <strong>*</strong> means the odds assume a condition is met. Hover to see which one, such as a burning mob, a particular slime or magma cube size, or a specific killer.</li>
+          <li>Chances marked <strong>≈</strong> come from simulated kills when Pocket can’t calculate the table’s rules exactly.</li>
+        </ul>
+        <p>The table omits carried equipment and drops handled directly by game code, such as the wither’s nether star. An empty table can still belong to a mob that drops items.</p>
         <figure class="shot">
           <img src="../assets/shots/drops.webp" width="1000" height="566" loading="lazy" alt="Zombie drops in two columns, No Looting and Looting III. The Rotten Flesh row shows 66.7% ×0–2 and 94.4% ×0–5.">
           <figcaption>With Looting III, the chance of rotten flesh rises from 66.7% to 94.4%. Hover over a starred drop to check its conditions.</figcaption>
