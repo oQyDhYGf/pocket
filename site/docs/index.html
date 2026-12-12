@@ -306,17 +306,28 @@
         <p>Overlays draw game mechanics into the world. They all start off; turn them on in Settings. On a server without Pocket, explosion sources, exposure rays, tracked hitboxes and some entity data are estimated by your game. With Pocket on the server they're exact.</p>
 
         <h3 id="ranges"><a class="anchor" href="#ranges">Ranges</a></h3>
-        <p>The Ranges category draws the areas the game checks:</p>
-        <ul>
-          <li>Block detection ranges: sculk sensors and catalysts, pressure plates, tripwires, detector rails, wooden buttons and more.</li>
-          <li>Item ranges: how close items pick up and merge, and hopper minecart pickup.</li>
-          <li>Mob search volumes: what mobs like piglins, breezes, villagers and zombies notice, and how far they look.</li>
-        </ul>
-        <p>Each range can have its own color, and boxes are labelled with their size in blocks.</p>
+        <p>In Settings → Ranges, switch on the individual checks you want to see. <strong>Range labels</strong> shows measurements in blocks. Use <strong>Range line thickness</strong> to make outlines stand out against the terrain.</p>
         <figure class="shot">
-          <img src="../assets/shots/ranges.webp" width="1600" height="900" loading="lazy" alt="A single piglin on a dock with a pink box around it measuring 2.6 × 1.95 × 2.6 blocks.">
-          <figcaption>A piglin checks this area for items to pick up.</figcaption>
+          <img src="../assets/shots/ranges.webp" width="1600" height="900" loading="lazy" alt="A piglin stands on the dock inside a pink box measuring 2.6 × 1.95 × 2.6 blocks.">
+          <figcaption>The pink box shows where this piglin checks for items it can pick up.</figcaption>
         </figure>
+        <p>Blocks and dropped items have their own ranges. Turn on <strong>Pressure plate search ranges</strong> or <strong>Item merging bounds</strong> to see the difference.</p>
+        <div class="shot-pair">
+          <figure class="shot">
+            <img src="../assets/shots/plate.webp" width="1360" height="765" loading="lazy" alt="A shallow yellow box above a pressure plate, inside the taller white outline of its block.">
+            <figcaption>The plate checks for entities inside the shallow yellow box.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="../assets/shots/merge.webp" width="1120" height="630" loading="lazy" alt="A dropped diamond block surrounded by a translucent yellow box on the dock.">
+            <figcaption>The item checks half a block beyond each side of its hitbox for stacks it can merge with.</figcaption>
+          </figure>
+        </div>
+        <p>Open the color swatch beside a range to change its outline. Where available, turn on <strong>Faces</strong> to fill the shape and adjust the number below it to set the fill opacity.</p>
+        <figure class="shot">
+          <img src="../assets/shots/color-picker.webp" width="1920" height="1080" loading="lazy" alt="The Item merging color picker with a yellow swatch, Alpha at 255 and Faces switched on at 48.">
+          <figcaption>The item example uses a solid yellow outline and a light fill so you can still see the item.</figcaption>
+        </figure>
+        <p>Other checks include sculk sensors, tripwires, detector rails, hopper minecarts and mob searches. For checks marked with an asterisk, <strong>Expanded search</strong> also shows the extra space Minecraft searches around the range.</p>
 
         <h3 id="explosions"><a class="anchor" href="#explosions">Explosions</a></h3>
         <p>When something explodes, Pocket draws its sphere and a hint at its source, and samples how exposed each nearby entity is. The rays from the explosion to each sample point show which were blocked, and a label gives the count, like <em>Exposed: 9/27 (33.3%)</em>. The overlay stays for a while, then fades; set both times in the Explosions settings.</p>
