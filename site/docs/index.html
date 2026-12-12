@@ -385,8 +385,17 @@
         </figure>
 
         <h3 id="portals"><a class="anchor" href="#portals">Nether portals</a></h3>
-        <p>The Portals category draws the other dimension's chunk borders, scaled like portal coordinates: Nether chunks every 128 blocks in the Overworld, and Overworld chunks every 2 blocks in the Nether.</p>
-        <p><strong>Portal linking range</strong> shows where a selected portal looks for its exit in the other dimension (16 blocks around the target in the Nether, 128 in the Overworld) and which loaded portal it links to. Portals are selected when you go through them, or with <code>/pocket portal</code> or the <strong>Select Nether portal</strong> key while you look at or stand in one.</p>
+        <p>Turn on <strong>Portal linking range</strong> and travel through a portal. You can also select one with <code>/pocket portal</code> or the <strong>Select Nether portal</strong> key while looking at it or standing in it.</p>
+        <p>On the other side, Pocket marks the scaled target in yellow. The search extends 16 blocks around the target in the Nether or 128 in the Overworld. The linked exit appears in green.</p>
+        <figure class="shot">
+          <img src="../assets/shots/portal-link.webp" width="1600" height="600" loading="lazy" alt="Two Nether portals on opposite sides of a yellow target. The left portal has a green outline and a Links here label. The right portal has a faint purple outline.">
+          <figcaption>Both portals are in range. The closer one on the left gets the link.</figcaption>
+        </figure>
+        <p><strong>Scaled chunk borders</strong> shows the other dimension’s chunk boundaries. In the Nether, the lines are 2 blocks apart. In the Overworld, they’re 128 blocks apart.</p>
+        <figure class="shot detail">
+          <img src="../assets/shots/portal-grid.webp" width="1312" height="738" loading="lazy" alt="Looking down at a Nether floor, orange corner lines mark a square two blocks across.">
+          <figcaption>The orange square covers one Overworld chunk at Nether scale.</figcaption>
+        </figure>
 
         <h3 id="projectiles"><a class="anchor" href="#projectiles">Projectile reach limit</a></h3>
         <p>Under Projectiles, <strong>Limit projectile interactions</strong> caps how far from your eyes your crosshair can target hittable projectiles like fireballs, wind charges and shulker bullets. At 0 your crosshair passes through them. It can't go past your normal reach, and it still applies while overlays are hidden.</p>
