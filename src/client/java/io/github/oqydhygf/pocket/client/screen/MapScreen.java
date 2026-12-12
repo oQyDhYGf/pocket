@@ -77,7 +77,7 @@ import org.lwjgl.glfw.GLFW;
  * per-dimension switching, and GPU-resident 3D voxel orbit view.
  */
 public final class MapScreen extends Screen {
-    // The zoom range is a setting: from 1/32 px per block (LOD 5) up to 128.
+    // The zoom range is a setting: from 1/128 px per block (LOD 7) up to 128.
     private static final double MAX_WORLD_COORD = 30_000_000.0;
     private static final double MIN_ORBIT_PITCH = Math.toRadians(-85.0);
     private static final double MAX_ORBIT_PITCH = Math.toRadians(88.0);
@@ -1022,13 +1022,14 @@ public final class MapScreen extends Screen {
 
     /** The farthest the 2D map zooms out (log2 of pixels per block), from the settings. */
     private static double minLogZoom() {
-        return Math.log(Math.clamp(PocketClient.settings().mapMinZoom.get(), 1.0 / 32, 16.0))
+        return Math.log(Math.clamp(PocketClient.settings().mapMinZoom.get(), 1.0 / 128, 1.0))
                 / Math.log(2.0);
     }
 
     /** The closest the 2D map zooms in (log2 of pixels per block), from the settings. */
     private static double maxLogZoom() {
-        return Math.log(Math.max(16.0, PocketClient.settings().mapMaxZoom.get())) / Math.log(2.0);
+        return Math.log(Math.clamp(PocketClient.settings().mapMaxZoom.get(), 1.0, 128.0))
+                / Math.log(2.0);
     }
 
     private void sync2DZoomFrom3D() {

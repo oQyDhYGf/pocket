@@ -358,18 +358,12 @@ final class SettingsRows {
             controls.addAll(extra);
         }
 
-        private String number(double value) {
-            return value == Math.rint(value)
-                    ? Long.toString((long) value)
-                    : java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
-        }
-
         /** The values a number setting accepts, with its unit. */
         private String allowed(Setting<?> number) {
             return UiText.format(
                             number.integral() ? "whole numbers from %s to %s" : "%s to %s",
-                            number(number.min()),
-                            number(number.max()))
+                            number.format(number.min()),
+                            number.format(number.max()))
                     + (number.unit().isEmpty() ? "" : " " + number.unit());
         }
 

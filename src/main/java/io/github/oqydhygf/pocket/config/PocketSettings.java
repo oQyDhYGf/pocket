@@ -1168,7 +1168,7 @@ public final class PocketSettings {
                                 "Max 2D map zoom",
                                 "How far the 2D map zooms in: how many pixels one block covers at the closest zoom.",
                                 16,
-                                16,
+                                1,
                                 128,
                                 true)
                         .withUnit("px");
@@ -1177,12 +1177,13 @@ public final class PocketSettings {
                                 "map.minZoom",
                                 "Map",
                                 "2D map zoom",
-                                "How far the 2D map zooms out (left) and in (right): how many pixels one block covers at the farthest and the closest zoom.",
-                                0.03125,
-                                0.03125,
-                                16,
+                                "How far the 2D map zooms out (left) and in (right), in pixels per block: 1 shows every block as one pixel, 1/128 fits 128 blocks in a pixel and 128 draws a block 128 pixels wide.",
+                                1.0 / 128,
+                                1.0 / 128,
+                                1,
                                 false)
                         .withUnit("px")
+                        .withFractions()
                         .withRangeEnd(mapMaxZoom)
                         .inSection("Appearance", -5);
         mapSelectionColor =

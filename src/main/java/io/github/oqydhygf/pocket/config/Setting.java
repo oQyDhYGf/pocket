@@ -52,6 +52,7 @@ public final class Setting<T> {
     private Setting<Double> faceOpacity;
     private Setting<Boolean> faceFill;
     private Setting<Double> rangeEnd;
+    private boolean fractions;
 
     private Setting(
             String key,
@@ -307,6 +308,17 @@ public final class Setting<T> {
         return this;
     }
 
+    /**
+     * Shows values below 1 that are one over a whole number as a fraction (1/128 rather than
+     * 0.0078125), and accepts fractions such as 1/128 when edited.
+     */
+    public Setting<T> withFractions() {
+        if (kind != Kind.NUMBER || integral)
+            throw new IllegalArgumentException("Fractions require a decimal number");
+        fractions = true;
+        return this;
+    }
+
     /** Adds prerequisites; repeated calls accumulate, so a page switch can be added later. */
     @SafeVarargs
     public final Setting<T> requires(Setting<Boolean>... requirements) {
@@ -430,11 +442,20 @@ public final class Setting<T> {
 
     public String displayValue() {
         if (kind == Kind.COLOR) return colorHex((Integer) value);
-        if (value instanceof Double number && integral) return Integer.toString(number.intValue());
-        // Plain notation that number fields accept again: 3 rather than 3.0, never 1.0E-4.
-        if (value instanceof Double number)
-            return BigDecimal.valueOf(number).stripTrailingZeros().toPlainString();
+        if (value instanceof Double number) return format(number);
         return value.toString();
+    }
+
+    /** A value of this number setting as its field shows it, and accepts it again. */
+    public String format(double number) {
+        if (integral) return Long.toString((long) number);
+        if (fractions && number > 0 && number < 1) {
+            double denominator = 1 / number;
+            if (denominator == Math.rint(denominator) && denominator <= 1 << 20)
+                return "1/" + (long) denominator;
+        }
+        // Plain notation that number fields accept again: 3 rather than 3.0, never 1.0E-4.
+        return BigDecimal.valueOf(number).stripTrailingZeros().toPlainString();
     }
 
     /** RGB hex for opaque colors; RGBA hex includes the alpha channel last. */
@@ -445,6 +466,13 @@ public final class Setting<T> {
     }
 
     private static final Pattern PLAIN_NUMBER = Pattern.compile("[-+]?(\\d+([.,]\\d*)?|[.,]\\d+)");
+
+    private static double plainNumber(String text) {
+        String number = text.strip();
+        if (!PLAIN_NUMBER.matcher(number).matches())
+            throw new IllegalArgumentException("Expected a plain number");
+        return Double.parseDouble(number.replace(',', '.'));
+    }
 
     /** Invalid edits leave the last valid value intact; the menu marks them in red. */
     public boolean edit(String text) {
@@ -459,9 +487,14 @@ public final class Setting<T> {
                         case NUMBER -> {
                             // Plain decimals only: parseDouble would also take 5d, 1e1 or 0x1p3.
                             String number = text.strip();
-                            if (!PLAIN_NUMBER.matcher(number).matches())
-                                throw new IllegalArgumentException("Expected a plain number");
-                            yield new JsonPrimitive(Double.parseDouble(number.replace(',', '.')));
+                            int slash = fractions ? number.indexOf('/') : -1;
+                            if (slash >= 0) {
+                                double over = plainNumber(number.substring(0, slash));
+                                double under = plainNumber(number.substring(slash + 1));
+                                if (under == 0) throw new IllegalArgumentException("Divides by 0");
+                                yield new JsonPrimitive(over / under);
+                            }
+                            yield new JsonPrimitive(plainNumber(number));
                         }
                         case TEXT, CHOICE, COLOR -> new JsonPrimitive(text);
                     };
