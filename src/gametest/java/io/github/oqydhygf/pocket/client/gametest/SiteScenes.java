@@ -21,6 +21,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.phys.HitResult;
 
 /** Opt-in singleplayer photo world for the guide. Run with -PgameTests=site. */
 @SuppressWarnings("UnstableApiUsage")
@@ -174,6 +175,7 @@ public final class SiteScenes implements FabricClientGameTest {
             scan(c, game);
             menus(c);
             GameTestSupport.deleteScans(c);
+            ranges(c, game);
         }
     }
 
@@ -273,6 +275,7 @@ public final class SiteScenes implements FabricClientGameTest {
         server.runCommand("tp @a 1.45 11 1.2 -39 7");
         c.waitTicks(10);
         c.takeScreenshot("lake-lantern");
+        targeting(c, game);
         server.runCommand(
                 "summon piglin 0.5 11 4.5 {NoAI:1b,IsImmuneToZombification:1b,Rotation:[180f,0f]}");
         server.runCommand("tp @a 0.5 11 0.5 0 12");
@@ -398,5 +401,58 @@ public final class SiteScenes implements FabricClientGameTest {
         c.runOnClient(mc -> GameTestSupport.search(mc.gui.screen()).setValue("2D map zoom"));
         shot(c, "zoom");
         c.setScreen(() -> null);
+    }
+
+    private static void targeting(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        // Internal block hitboxes make the crosshair's target visible even with the HUD hidden.
+        server.runCommand("tp @a 0.5 11 -1.5 -26.565 3.5");
+        server.runCommand(
+                "summon wind_charge 1.45 12.53 0.9 {Motion:[0.0d,0.0d,0.0d],acceleration_power:0.0d}");
+        shot(c, "projectile");
+        c.runOnClient(
+                mc -> {
+                    GameTestSupport.check(
+                            mc.hitResult.getType() == HitResult.Type.ENTITY,
+                            "Aim at the wind charge");
+                    PocketClient.settings().projectileLimitEnabled.edit("true");
+                    PocketClient.settings().projectileRange.edit("0");
+                });
+        shot(c, "pass");
+        c.runOnClient(
+                mc ->
+                        GameTestSupport.check(
+                                mc.hitResult.getType() == HitResult.Type.BLOCK,
+                                "Aim through the charge at the lantern"));
+        server.runCommand("kill @e[type=wind_charge]");
+        c.runOnClient(mc -> PocketClient.settings().projectileLimitEnabled.reset());
+    }
+
+    private static void ranges(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("tp @a 0.5 11 0.5 0 29");
+        server.runCommand("setblock 0 11 3 polished_blackstone_pressure_plate");
+        GameTestSupport.setToggle(c, "blocks.pressurePlates", true);
+        c.waitTicks(40);
+        shot(c, "plate");
+        GameTestSupport.setToggle(c, "blocks.pressurePlates", false);
+        server.runCommand("setblock 0 11 3 air");
+        server.runCommand("kill @e[type=item]");
+        server.runCommand(
+                "summon item 0.5 11 3.5 {Item:{id:\"minecraft:diamond_block\",count:1},Motion:[0.0d,0.0d,0.0d]}");
+        c.runOnClient(
+                mc -> {
+                    var s = PocketClient.settings();
+                    s.itemMerging.edit("true");
+                    s.itemMergeColor.faceFill().edit("true");
+                });
+        shot(c, "merge");
+        c.setScreen(() -> new PocketSettingsScreen(null, PocketClient.settings()));
+        GameTestSupport.clickButton(c, "Ranges");
+        GameTestSupport.clickButton(c, "Item merging color");
+        shot(c, "picker");
+        c.setScreen(() -> null);
+        c.runOnClient(mc -> PocketClient.settings().itemMerging.edit("false"));
+        server.runCommand("kill @e[type=item]");
     }
 }
