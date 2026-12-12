@@ -330,11 +330,29 @@
         <p>Other checks include sculk sensors, tripwires, detector rails, hopper minecarts and mob searches. For checks marked with an asterisk, <strong>Expanded search</strong> also shows the extra space Minecraft searches around the range.</p>
 
         <h3 id="explosions"><a class="anchor" href="#explosions">Explosions</a></h3>
-        <p>When something explodes, Pocket draws its sphere and a hint at its source, and samples how exposed each nearby entity is. The rays from the explosion to each sample point show which were blocked, and a label gives the count, like <em>Exposed: 9/27 (33.3%)</em>. The overlay stays for a while, then fades; set both times in the Explosions settings.</p>
+        <p>Turn on <strong>Explosion spheres</strong> before an explosion and choose an <strong>Explosion radius</strong>. Entity effect shows how far the explosion can affect entities. Explosion power uses the power value itself as the radius.</p>
         <figure class="shot">
-          <img src="../assets/shots/exposure.webp" width="630" height="354" loading="lazy" alt="A mob behind partial cover. Green and red rays run from the explosion to points on the mob, with the label Exposed: 9/27 (33.3%).">
-          <figcaption>Green rays reached the mob. The wall blocked the red rays.</figcaption>
+          <img src="../assets/shots/sphere.webp" width="1440" height="810" loading="lazy" alt="An orange wireframe sphere with a four-block radius around a point above the dock.">
+          <figcaption>
+            <span class="views" role="group" aria-label="Explosion radius" hidden>
+              <button data-shot="sphere" aria-pressed="true">Entity effect</button>
+              <button data-shot="power" aria-pressed="false" data-alt="The same center on the dock with a sphere of half the radius, two blocks.">Explosion power</button>
+            </span>
+            This explosion has power 2. Its effect on entities reaches twice as far, up to 4 blocks.
+          </figcaption>
         </figure>
+        <p>To check cover, enable <strong>Exposure sampling points</strong>, <strong>Exposure rays</strong> and <strong>Exposure labels</strong>. These work even with spheres off. Pocket tests the path from each sample point to the center of the explosion.</p>
+        <figure class="shot">
+          <img src="../assets/shots/exposure.webp" width="960" height="540" loading="lazy" alt="Green rays pass over a stone slab to the top of a pig. Red rays intersect the slab. The label reads Exposed: 9/27 (33.3%).">
+          <figcaption>
+            <span class="views" role="group" aria-label="Exposure sampling" hidden>
+              <button data-shot="exposure" aria-pressed="true">Exposure rays</button>
+              <button data-shot="exposure-points" aria-pressed="false" data-alt="Before the explosion, cyan dots show the sampling grid inside the pig’s hitbox beside a stone slab.">Sample points</button>
+            </span>
+            Nine green rays clear the slab. The slab blocks the other 18, shown in red.
+          </figcaption>
+        </figure>
+        <p>Turn on <strong>Source hitbox hint</strong> to outline the likely source. <strong>Delay before fading</strong> and <strong>Fade duration</strong> control how long the overlay stays visible.</p>
 
         <h3 id="hitboxes"><a class="anchor" href="#hitboxes">Hitboxes and entity data</a></h3>
         <ul>
