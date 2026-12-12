@@ -60,6 +60,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.storage.LevelResource;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -828,11 +829,14 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 client -> {
                     var areas = PocketClient.scans().mapAreas(overworld);
                     check(areas.size() == 2, "Only areas shown on the map must be on it: " + areas);
-                    var wide = areas.get(0);
-                    var near = areas.get(1);
+                    // Started in the same tick, the scans may share a creation time, so the order
+                    // they are drawn in says nothing of which is which.
+                    var wide = mapArea(areas, ids[0]);
+                    var near = mapArea(areas, ids[1]);
                     check(
-                            wide.id().equals(ids[0].scan()) && wide.color() == 0xFFFF55AA,
-                            "The wide area must keep its own color");
+                            wide != null && near != null,
+                            "The wide and near areas must be on the map: " + areas);
+                    check(wide.color() == 0xFFFF55AA, "The wide area must keep its own color");
                     check(
                             near.color() == PocketClient.settings().scanAreaColor.get(),
                             "An area without its own color must follow the setting");
@@ -845,7 +849,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     && !wide.pending().contains(0, 0),
                             "Far chunks must be pending and the player's must not");
                     check(
-                            PocketClient.scans().mapAreas(overworld).get(0).pending()
+                            mapArea(PocketClient.scans().mapAreas(overworld), ids[0]).pending()
                                     == wide.pending(),
                             "Pending chunks must be reused until more of them are checked");
                 });
@@ -860,6 +864,12 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.takeScreenshot("map-scan-areas-off");
         context.runOnClient(client -> PocketClient.settings().mapScanAreas.reset());
         GameTestSupport.deleteScans(context);
+    }
+
+    /** The area on the map of the scan {@code id}, or null when it is not there. */
+    private static BlockScanner.@Nullable MapArea mapArea(
+            List<BlockScanner.MapArea> areas, BlockScanner.ScanId id) {
+        return areas.stream().filter(area -> area.id().equals(id.scan())).findFirst().orElse(null);
     }
 
     /** Clicks the open right-click menu's row labeled {@code label}. */
