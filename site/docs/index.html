@@ -423,11 +423,26 @@
           <li><code>/pocket scan valuables</code> runs a saved preset named <em>valuables</em>.</li>
         </ul>
         <p>Search by block ID or by <code>#tag</code>. The built-in <code>#pocket:immovable</code> tag finds blocks that pistons can't move. Save sets of blocks you look for often as presets under <strong>Presets</strong>.</p>
+        <p>For example, <code>/pocket scan minecraft:lantern -7 10 -5 7 18 15</code> searches the dock and cabin below. Open Scans and select the result to see the bounds, count and color swatch.</p>
         <figure class="shot">
-          <img src="../assets/shots/scans.webp" width="1600" height="900" loading="lazy" alt="The Scans tab listing three saved scans. The selected one, 2 block types, shows its area, the blocks it searched for, buttons to hide the area and copy the command, and counts for Diamond Ore and Emerald Ore.">
-          <figcaption>Saved scans, each with what it found and where it searched.</figcaption>
+          <picture>
+            <source media="(max-width: 580px)" srcset="../assets/shots/scans-panel.webp" width="1152" height="856">
+            <img src="../assets/shots/scans.webp" width="1920" height="1080" loading="lazy" alt="The completed Lantern scan lists eight blocks and the two corners of the search area. A magenta swatch sits beside the count.">
+          </picture>
+          <figcaption>Change the swatch to recolor just the lanterns. Use Show area to outline the whole search region.</figcaption>
         </figure>
-        <p>Scans you've made appear on the map's <a href="#map-tools">scan heatmap</a>. Their colors and line thickness are under Scan rendering in Settings.</p>
+        <p>In Settings → Scan rendering, adjust <strong>Block scan line thickness</strong> or open <strong>Block scan color</strong> and switch on <strong>Faces</strong> to fill the highlights. The same results appear on the map’s <a href="#map-tools">scan heatmap</a>.</p>
+        <figure class="shot">
+          <img src="../assets/shots/lake-scan.webp" width="1600" height="900" loading="lazy" alt="Translucent magenta boxes highlight the lanterns along the dock and on the cabin.">
+          <figcaption>
+            <span class="views" role="group" aria-label="Block scan highlights" hidden>
+              <button data-shot="lake-scan" aria-pressed="true">Filled faces</button>
+              <button data-shot="scan-outlines" aria-pressed="false" data-alt="The same eight lanterns have magenta edges and no fill.">Outlines only</button>
+              <button data-shot="scan-area" aria-pressed="false" data-alt="A cyan box spans the search area from the end of the dock to the cabin, enclosing eight magenta lantern outlines.">Show area</button>
+            </span>
+            Magenta marks the eight lanterns. Show area adds a cyan box around the region you searched.
+          </figcaption>
+        </figure>
 
         <h3 id="encyclopedias"><a class="anchor" href="#encyclopedias">Encyclopedias</a></h3>
         <p>The Blocks and Entities tabs, also opened with <code>/pocket blocks</code> and <code>/pocket entities</code>, list every block and entity in the game. Search, sort and filter by properties such as hardness, light level, or whether a piston can move it.</p>
