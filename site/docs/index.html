@@ -314,6 +314,10 @@
           <li><strong>Refresh saved chunks from server</strong> checks for changes when you stop moving the map. <strong>Saved chunk recheck interval</strong> sets how soon a chunk can be checked again. Set it to 0 for one check per session.</li>
           <li>For the entire dimension, press <strong>Sync map</strong> on the <a href="#map-tools">map toolbar</a>. It downloads missing or outdated chunks and continues while you play. Press again to stop. A later sync can reuse what you already downloaded.</li>
         </ul>
+        <figure class="shot">
+          <img src="../assets/shots/map-sync.webp" width="1352" height="554" loading="lazy" alt="Server sync settings with fill and refresh enabled, a five-minute recheck interval and fast sync off.">
+          <figcaption>With these settings, Pocket waits at least five minutes before checking the same saved chunk again.</figcaption>
+        </figure>
         <p>Server access to fill, sync and fast sync is restricted to operators by default. See <a href="#server-config">server settings</a>.</p>
         <p><strong>Fast map sync</strong> bypasses the normal rate limit if allowed. It can keep the server’s disk busy and slow other players’ map views.</p>
       </section>
@@ -451,6 +455,10 @@
         </ul>
         <p>Separate multiple IDs or tags with commas or spaces. For example, <code>/pocket scan diamond_ore,deepslate_diamond_ore</code> finds both ores. Use <code>#pocket:immovable</code> for blocks pistons can’t move. Under <strong>Presets</strong>, save blocks and tags you use together. You can give the same preset different coordinates each time.</p>
         <p>In <strong>Create scan</strong>, choose <strong>Loaded chunks</strong> for the chunks around you now or <strong>Area</strong> for a box including both corners. Use <strong>Here</strong> to fill a corner with your position. The fields also accept relative (<code>~</code>) and local (<code>^</code>) coordinates. A map selection limits the search to selected chunks, even if the rectangle contains gaps.</p>
+        <figure class="shot">
+          <img src="../assets/shots/create-scan.webp" width="1280" height="584" loading="lazy" alt="Create scan with Block of Gold checked and Area selected under Where to look.">
+          <figcaption>After choosing Scan for blocks on the map, check the message below Area. Only selected chunks will be searched for gold blocks.</figcaption>
+        </figure>
         <p>For example, <code>/pocket scan minecraft:lantern -7 10 -5 7 18 15</code> searches the dock and cabin below. Open Scans and select the result to see the bounds, count and color swatch.</p>
         <figure class="shot">
           <picture>
@@ -480,6 +488,16 @@
           <li>Switch off <strong>Block scan outlines</strong> to hide matches while scanning and saving continue. Use <strong>Copy command</strong> to repeat a scan with the same blocks and bounds.</li>
           <li><strong>Delete scan</strong> removes its highlights and cancels pending work. Click again to confirm. Deletion is permanent.</li>
         </ul>
+        <figure class="shot">
+          <img src="../assets/shots/scan-pending.webp" width="1280" height="720" loading="lazy" alt="A large pink scan area surrounds a smaller cyan one. Diagonal stripes cover the unchecked chunks around the edges and to the east.">
+          <figcaption>
+            <span class="views" role="group" aria-label="Scan area visibility" hidden>
+              <button data-shot="scan-pending" aria-pressed="true">Scan areas on</button>
+              <button data-shot="scan-hidden" aria-pressed="false" data-alt="The same map without scan boundaries or pending chunk stripes.">Off</button>
+            </span>
+            The pink scan has checked the clear patch around the player. Travel east into the stripes to check more chunks.
+          </figcaption>
+        </figure>
         <p>Each area can cover up to 65,536 chunks. If you hit the saved scan or storage limit, delete scans you no longer need to make room. Pending areas can then resume.</p>
       </section>
 

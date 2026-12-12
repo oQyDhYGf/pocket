@@ -29,6 +29,10 @@ SPRITES = ROOT / "src/main/resources/assets/pocket/textures/gui/sprites/map"
 COMMAND = (144, 24, 1136, 280)
 BUILDER_PANEL = (854, 86, 1910, 966)
 IMAGES = {
+    "map-sync.webp": ("pocket-settings-map-sync-1080p-gui4", (508, 322, 1860, 876)),
+    "create-scan.webp": ("map-selection-scan", (0, 0, 1280, 584)),
+    "scan-pending.webp": ("map-scan-areas", None),
+    "scan-hidden.webp": ("map-scan-areas-off", None),
     "blocks.webp": ("block-encyclopedia-wide-1080p-gui3", (666, 168, 1866, 924)),
     "drops.webp": ("loot-drops", (554, 158, 1554, 724)),
     "give.webp": ("give-summon-item-options-1080p-gui3", None),
