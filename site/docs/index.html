@@ -553,6 +553,7 @@
           <li>For entities, set entity-specific data, equipment, effects and riders, and whether to spawn at your feet or where you aim.</li>
         </ul>
         <p>The command builds at the bottom as you go. <strong>Give</strong> or <strong>Summon</strong> runs it, <strong>Copy</strong> copies it, and <strong>Edit as text</strong> opens it in the command editor.</p>
+        <p>Running <code>/give</code> or <code>/summon</code> requires cheats or operator permission. You can still build and copy the command without it. Use <strong>Reset</strong> to clear the attributes you set on the selected entry.</p>
         <figure class="shot">
           <picture>
             <source media="(max-width: 580px)" srcset="../assets/shots/give-panel.webp" width="1056" height="880">
@@ -569,7 +570,14 @@
 
         <h3 id="command-editor"><a class="anchor" href="#command-editor">Command editor</a></h3>
         <p>Press <kbd>Ctrl</kbd>&#8202;<kbd>E</kbd> (<kbd>Cmd</kbd>&#8202;<kbd>E</kbd> on Mac) in chat to take what you've typed into the editor, or type <code>/pocket command [command]</code>. While you type a command in chat, a button beside it opens the editor too. The editor has room for long commands over several lines, colors the syntax, and completes with <kbd>Tab</kbd>.</p>
-        <p>Below the text, each part of the command gets a field: selectors, coordinates, items, blocks and NBT each open a picker built for them.</p>
+        <p>Below the text, <strong>Command parts</strong> breaks the command into editable fields. Select a command or subcommand to see what it needs next. Removing a part also removes everything after it.</p>
+        <ul>
+          <li>For a selector, choose who to target, then narrow the results. To select the nearest pig within 10 blocks, start with <strong>All entities</strong>, set <strong>Entity type</strong> to <code>pig</code>, <strong>Distance</strong> to <code>..10</code>, <strong>Sort</strong> to <code>nearest</code> and <strong>Limit</strong> to <code>1</code>. The result is <code>@e[type=pig,distance=..10,sort=nearest,limit=1]</code>.</li>
+          <li>For coordinates, use <strong>Fill</strong> to start from your position or the block you’re looking at, or switch between relative and absolute values.</li>
+          <li>Open the item, block or NBT picker to edit an argument. <strong>Use item</strong> or <strong>Use block</strong> puts the selection back into the command without running it.</li>
+        </ul>
+        <p><strong>Run</strong> sends the command immediately. <strong>Use in chat</strong> puts it in chat for review. Chat accepts 256 characters including the slash. For longer commands, run them in the editor or copy them into a command block. The editor accepts up to 32,500 characters.</p>
+        <p>Open <code>/pocket command</code> without arguments to resume the last edit in this session. Clear the text to browse <strong>Recent</strong> commands.</p>
         <figure class="shot">
           <img src="../assets/shots/command-editor.webp" width="1920" height="1080" loading="lazy" alt="The give command is split into command, targets, item and count. The item field has an Edit button beside it.">
           <figcaption>
@@ -582,7 +590,8 @@
         </figure>
 
         <h3 id="command-blocks"><a class="anchor" href="#command-blocks">Command blocks</a></h3>
-        <p>In a command block, long commands wrap so you can read all of them. The <strong>Relative</strong> / <strong>Absolute</strong> button converts every coordinate between <code>~</code> offsets from the block and world coordinates.</p>
+        <p>Long commands wrap in the command block screen. Scroll with the wheel or arrow keys when the text outgrows the box. The coordinate button shows the current style. Click <strong>Relative</strong> to convert <code>~</code> offsets to absolute positions, or <strong>Absolute</strong> or <strong>Mixed</strong> to convert to offsets.</p>
+        <p>Pocket measures offsets from the command block’s center and rounds down for integer block positions. It leaves local <code>^</code> coordinates alone. It also skips coordinates after <code>execute at</code>, <code>positioned</code>, <code>align</code> or <code>in</code>, where the command’s origin can change.</p>
         <figure class="shot">
           <img src="../assets/shots/command-relative.webp" width="992" height="256" loading="lazy" alt="The Relative button above the command fill ~-1 ~ ~-1 ~1 ~2 ~1 minecraft:glass.">
           <figcaption>
