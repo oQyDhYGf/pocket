@@ -21,12 +21,11 @@ public final class TileRelief {
 
     private final short[] surface = new short[SIDE * SIDE];
     private final short[] floor = new short[SIDE * SIDE];
-    // Per chunk: bitmask of rows (0..15) whose 3-row neighborhood has floor != surface, whether
-    // its 18×18 window may contain NO_HEIGHT, and whether the chunk has any glassy surface.
-    private final int[] chunkFloorRows = new int[MapTile.CHUNKS_PER_TILE];
-    private final boolean[] chunkHasHole = new boolean[MapTile.CHUNKS_PER_TILE];
+    // Per grid row, a bit per chunk column: whether that row of the chunk's window holds a column
+    // whose floor differs from its surface. Read off the finished grids (findFloorRows).
+    private final int[] rowFloorDiffs = new int[SIDE];
+    // Per chunk: whether it has any glassy surface.
     private final boolean[] chunkHasGlass = new boolean[MapTile.CHUNKS_PER_TILE];
-    private final boolean[] chunkPresent = new boolean[MapTile.CHUNKS_PER_TILE];
     // One chunk's block and column words, read out of a tile in RAM.
     private final int[] chunkBlocks = new int[SurfaceData.COLUMNS];
     private final int[] chunkColumns = new int[SurfaceData.COLUMNS];
@@ -38,6 +37,9 @@ public final class TileRelief {
     public static final class Border {
         final short[] surface = new short[4 * SIDE];
         final short[] floor = new short[4 * SIDE];
+
+        /** Nothing known around the tile. */
+        static final Border NONE = new Border();
 
         private Border() {
             Arrays.fill(surface, SurfaceData.NO_HEIGHT);
@@ -118,27 +120,17 @@ public final class TileRelief {
             int[] columns,
             int[][] layers,
             @Nullable Border border) {
-        Arrays.fill(chunkFloorRows, 0);
-        Arrays.fill(chunkHasHole, false);
         Arrays.fill(chunkHasGlass, false);
-        boolean fullTile = presentIndices.length == MapTile.CHUNKS_PER_TILE;
-        if (!fullTile) {
+        if (presentIndices.length < MapTile.CHUNKS_PER_TILE) {
             Arrays.fill(surface, SurfaceData.NO_HEIGHT);
             Arrays.fill(floor, SurfaceData.NO_HEIGHT);
-            Arrays.fill(chunkPresent, false);
-        } else if (border == null) {
-            clearBorder();
         }
-        if (border == null) markBorderHoles();
-        short @Nullable [] flags = null;
         for (int p = 0; p < presentIndices.length; p++) {
-            int local = presentIndices[p] & 0xFFFF;
-            if (!fullTile) chunkPresent[local] = true;
             int off = p * SurfaceData.COLUMNS;
-            flags = fillChunk(local, off, heights, off, blocks, columns, layers[p], flags);
+            fillChunk(presentIndices[p] & 0xFFFF, off, heights, off, blocks, columns, layers[p]);
         }
-        if (!fullTile) markAbsentChunkHoles();
-        if (border != null) fillBorder(border);
+        fillBorder(border == null ? Border.NONE : border);
+        findFloorRows();
     }
 
     /** Fills the grids from a snapshot and the ring around it. */
@@ -154,389 +146,92 @@ public final class TileRelief {
 
     /** Fills the grids from a tile in RAM and those around it. */
     public void fill(MapTile tile, MapTile.@Nullable Tiles around) {
-        Arrays.fill(chunkFloorRows, 0);
-        Arrays.fill(chunkHasHole, false);
         Arrays.fill(chunkHasGlass, false);
-        Arrays.fill(chunkPresent, false);
         Arrays.fill(surface, SurfaceData.NO_HEIGHT);
         Arrays.fill(floor, SurfaceData.NO_HEIGHT);
-        short @Nullable [] flags = null;
         for (int local = 0; local < MapTile.CHUNKS_PER_TILE; local++) {
             int off = tile.chunkDataOffset(local);
             if (off < 0) continue;
-            chunkPresent[local] = true;
             tile.chunkWords(local, chunkBlocks, chunkColumns);
-            flags =
-                    fillChunk(
-                            local,
-                            off,
-                            tile.heightsArray(),
-                            0,
-                            chunkBlocks,
-                            chunkColumns,
-                            tile.layersOf(local),
-                            flags);
+            fillChunk(
+                    local,
+                    off,
+                    tile.heightsArray(),
+                    0,
+                    chunkBlocks,
+                    chunkColumns,
+                    tile.layersOf(local));
         }
-        markAbsentChunkHoles();
         fillBorder(Border.of(tile.tileX, tile.tileZ, around));
+        findFloorRows();
     }
 
-    private void markBorderHoles() {
-        for (int i = 0; i < MapTile.TILE_CHUNKS; i++) {
-            chunkHasHole[i] = true;
-            chunkHasHole[(MapTile.TILE_MASK << MapTile.TILE_SHIFT) | i] = true;
-            chunkHasHole[i << MapTile.TILE_SHIFT] = true;
-            chunkHasHole[(i << MapTile.TILE_SHIFT) | MapTile.TILE_MASK] = true;
-        }
-    }
-
-    private void markAbsentChunkHoles() {
-        for (int local = 0; local < MapTile.CHUNKS_PER_TILE; local++) {
-            if (chunkPresent[local]) continue;
-            int lcx = local & MapTile.TILE_MASK;
-            int lcz = local >>> MapTile.TILE_SHIFT;
-            int z0 = Math.max(0, lcz - 1);
-            int z1 = Math.min(MapTile.TILE_MASK, lcz + 1);
-            int x0 = Math.max(0, lcx - 1);
-            int x1 = Math.min(MapTile.TILE_MASK, lcx + 1);
-            for (int z = z0; z <= z1; z++) {
-                int row = z << MapTile.TILE_SHIFT;
-                for (int x = x0; x <= x1; x++) chunkHasHole[row | x] = true;
-            }
-        }
-    }
-
-    private void clearBorder() {
-        Arrays.fill(surface, 0, SIDE, SurfaceData.NO_HEIGHT);
-        Arrays.fill(floor, 0, SIDE, SurfaceData.NO_HEIGHT);
-        int south = (SIDE - 1) * SIDE;
-        Arrays.fill(surface, south, south + SIDE, SurfaceData.NO_HEIGHT);
-        Arrays.fill(floor, south, south + SIDE, SurfaceData.NO_HEIGHT);
-        for (int i = 1; i < SIDE - 1; i++) {
-            int west = i * SIDE;
-            int east = west + SIDE - 1;
-            surface[west] = SurfaceData.NO_HEIGHT;
-            floor[west] = SurfaceData.NO_HEIGHT;
-            surface[east] = SurfaceData.NO_HEIGHT;
-            floor[east] = SurfaceData.NO_HEIGHT;
-        }
-    }
-
-    private short @Nullable [] fillChunk(
+    private void fillChunk(
             int local,
             int hOff,
             short[] heights,
             int off,
             int[] blocks,
             int[] columns,
-            int @Nullable [] layers,
-            short @Nullable [] flags) {
-        int lcx = local & MapTile.TILE_MASK;
-        int lcz = local >>> MapTile.TILE_SHIFT;
-        int origin = ((lcz << 4) + 1) * SIDE + (lcx << 4) + 1;
-        int flagsLen = flags == null ? 0 : flags.length;
+            int @Nullable [] layers) {
+        int origin = chunkOrigin(local);
         boolean hasGlass = false;
-        boolean hasHole = false;
-        int holeEdges = 0;
-        if (layers == null || layers.length == 0) {
-            // Fast path: no layers in this chunk, so surface == floor on every column.
-            for (int lz = 0; lz < CHUNK; lz++) {
-                int rowCell = origin + lz * SIDE;
-                int rowIdx = lz << 4;
-                for (int lx = 0; lx < CHUNK; lx++) {
-                    int i = rowIdx | lx;
-                    short h = heights[hOff + i];
-                    if (h == SurfaceData.NO_HEIGHT) {
-                        surface[rowCell + lx] = SurfaceData.NO_HEIGHT;
-                        floor[rowCell + lx] = SurfaceData.NO_HEIGHT;
-                        hasHole = true;
-                        holeEdges |= edgeMask(lx, lz);
-                        continue;
-                    }
-                    int state = SurfaceData.blockState(blocks[off + i]);
-                    int f = 0;
-                    if (state > 0) {
-                        if (flags == null) {
-                            flags = SurfaceData.stateFlagsArray();
-                            flagsLen = flags.length;
-                        }
-                        if (state < flagsLen) f = flags[state];
-                    }
-                    if ((f & SurfaceData.FLAG_GLASSY) != 0) hasGlass = true;
-                    short surf = (short) ((f & SurfaceData.FLAG_SHADES_AS_GROUND) != 0 ? h - 1 : h);
-                    surface[rowCell + lx] = surf;
-                    floor[rowCell + lx] = surf;
-                    if (surf == SurfaceData.NO_HEIGHT) {
-                        hasHole = true;
-                        holeEdges |= edgeMask(lx, lz);
-                    }
-                }
-            }
-            if (hasGlass) chunkHasGlass[local] = true;
-            if (hasHole) markChunkHole(local, lcx, lcz, holeEdges);
-            return flags;
-        }
         int at = 0;
-        int selfRows = 0;
-        int westRows = 0;
-        int eastRows = 0;
-        int diffVert = 0;
-        for (int lz = 0; lz < CHUNK; lz++) {
-            int rowCell = origin + lz * SIDE;
-            int rowIdx = lz << 4;
-            int rowBand = ((7 << lz) >>> 1) & 0xFFFF;
-            for (int lx = 0; lx < CHUNK; lx++) {
-                int i = rowIdx | lx;
-                int count = SurfaceData.layerCount(columns[off + i]);
-                int first = at;
-                at += count;
-                short h = heights[hOff + i];
-                if (h == SurfaceData.NO_HEIGHT) {
-                    surface[rowCell + lx] = SurfaceData.NO_HEIGHT;
-                    floor[rowCell + lx] = SurfaceData.NO_HEIGHT;
-                    hasHole = true;
-                    holeEdges |= edgeMask(lx, lz);
-                    continue;
-                }
-                int state = SurfaceData.blockState(blocks[off + i]);
-                int f = 0;
-                if (state > 0) {
-                    if (flags == null) {
-                        flags = SurfaceData.stateFlagsArray();
-                        flagsLen = flags.length;
-                    }
-                    if (state < flagsLen) f = flags[state];
-                }
-                if ((f & SurfaceData.FLAG_GLASSY) != 0) hasGlass = true;
-                short surf;
-                short flr;
-                if (count == 0) {
-                    surf = flr = (short) ((f & SurfaceData.FLAG_SHADES_AS_GROUND) != 0 ? h - 1 : h);
-                } else {
-                    int deepest = first + count - 1;
-                    int deepestLayer = layers[deepest];
-                    if (flags == null && SurfaceData.layerState(deepestLayer) > 0) {
-                        flags = SurfaceData.stateFlagsArray();
-                        flagsLen = flags.length;
-                    }
-                    int groundY = groundHeight(h, deepestLayer, flags, flagsLen);
-                    int ground;
-                    if ((f & SurfaceData.FLAG_SHADES_AS_GROUND) != 0) {
-                        int firstLayer = layers[first];
-                        if (flags == null && SurfaceData.layerState(firstLayer) > 0) {
-                            flags = SurfaceData.stateFlagsArray();
-                            flagsLen = flags.length;
-                        }
-                        ground = groundHeight(h, firstLayer, flags, flagsLen);
-                    } else if ((f & SurfaceData.FLAG_GLASSY) != 0) {
-                        int seen = first;
-                        while (seen < deepest) {
-                            int ls = SurfaceData.layerState(layers[seen]);
-                            if (ls <= 0
-                                    || flags == null
-                                    || ls >= flagsLen
-                                    || (flags[ls] & SurfaceData.FLAG_GLASSY) == 0) {
-                                break;
-                            }
-                            seen++;
-                        }
-                        int seenLayer = layers[seen];
-                        if (flags == null && SurfaceData.layerState(seenLayer) > 0) {
-                            flags = SurfaceData.stateFlagsArray();
-                            flagsLen = flags.length;
-                        }
-                        ground = groundHeight(h, seenLayer, flags, flagsLen);
-                    } else {
-                        ground = h;
-                    }
-                    surf = (short) ground;
-                    flr = (short) (groundY == SurfaceData.NO_HEIGHT ? ground : groundY);
-                }
-                surface[rowCell + lx] = surf;
-                floor[rowCell + lx] = flr;
-                if (surf == SurfaceData.NO_HEIGHT || flr == SurfaceData.NO_HEIGHT) {
-                    hasHole = true;
-                    holeEdges |= edgeMask(lx, lz);
-                }
-                if (surf != flr) {
-                    selfRows |= rowBand;
-                    if (lx == 0) {
-                        westRows |= rowBand;
-                        if (lz == 0) diffVert |= 4;
-                        else if (lz == 15) diffVert |= 8;
-                    } else if (lx == 15) {
-                        eastRows |= rowBand;
-                        if (lz == 0) diffVert |= 16;
-                        else if (lz == 15) diffVert |= 32;
-                    }
-                    if (lz == 0) diffVert |= 1;
-                    else if (lz == 15) diffVert |= 2;
-                }
-            }
+        for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            int block = blocks[off + i];
+            int count = layers == null ? 0 : SurfaceData.layerCount(columns[off + i]);
+            int relief = SurfaceData.reliefHeights(heights[hOff + i], block, count, layers, at);
+            at += count;
+            int cell = origin + (i >>> 4) * SIDE + (i & 15);
+            surface[cell] = SurfaceData.reliefSurface(relief);
+            floor[cell] = SurfaceData.reliefFloor(relief);
+            hasGlass |= SurfaceData.isGlassy(SurfaceData.blockState(block));
         }
-        if (hasGlass) chunkHasGlass[local] = true;
-        if (hasHole) markChunkHole(local, lcx, lcz, holeEdges);
-        if (selfRows != 0) {
-            chunkFloorRows[local] |= selfRows;
-            if (westRows != 0 && lcx > 0) markFloorRows(lcx - 1, lcz, westRows);
-            if (eastRows != 0 && lcx < MapTile.TILE_MASK) markFloorRows(lcx + 1, lcz, eastRows);
-            if (diffVert != 0) {
-                if ((diffVert & 1) != 0 && lcz > 0) markFloorRows(lcx, lcz - 1, 0x8000);
-                if ((diffVert & 2) != 0 && lcz < MapTile.TILE_MASK) {
-                    markFloorRows(lcx, lcz + 1, 0x0001);
-                }
-                if ((diffVert & 4) != 0 && lcx > 0 && lcz > 0) {
-                    markFloorRows(lcx - 1, lcz - 1, 0x8000);
-                }
-                if ((diffVert & 8) != 0 && lcx > 0 && lcz < MapTile.TILE_MASK) {
-                    markFloorRows(lcx - 1, lcz + 1, 0x0001);
-                }
-                if ((diffVert & 16) != 0 && lcx < MapTile.TILE_MASK && lcz > 0) {
-                    markFloorRows(lcx + 1, lcz - 1, 0x8000);
-                }
-                if ((diffVert & 32) != 0 && lcx < MapTile.TILE_MASK && lcz < MapTile.TILE_MASK) {
-                    markFloorRows(lcx + 1, lcz + 1, 0x0001);
-                }
-            }
-        }
-        return flags;
-    }
-
-    private static int edgeMask(int lx, int lz) {
-        int mask = 0;
-        if (lx == 0) {
-            mask |= 1;
-            if (lz == 0) mask |= 16;
-            else if (lz == 15) mask |= 32;
-        } else if (lx == 15) {
-            mask |= 2;
-            if (lz == 0) mask |= 64;
-            else if (lz == 15) mask |= 128;
-        }
-        if (lz == 0) mask |= 4;
-        else if (lz == 15) mask |= 8;
-        return mask;
-    }
-
-    private void markChunkHole(int local, int lcx, int lcz, int mask) {
-        chunkHasHole[local] = true;
-        if (mask == 0) return;
-        if ((mask & 1) != 0 && lcx > 0) markHole(lcx - 1, lcz);
-        if ((mask & 2) != 0 && lcx < MapTile.TILE_MASK) markHole(lcx + 1, lcz);
-        if ((mask & 4) != 0 && lcz > 0) markHole(lcx, lcz - 1);
-        if ((mask & 8) != 0 && lcz < MapTile.TILE_MASK) markHole(lcx, lcz + 1);
-        if ((mask & 16) != 0 && lcx > 0 && lcz > 0) markHole(lcx - 1, lcz - 1);
-        if ((mask & 32) != 0 && lcx > 0 && lcz < MapTile.TILE_MASK) markHole(lcx - 1, lcz + 1);
-        if ((mask & 64) != 0 && lcx < MapTile.TILE_MASK && lcz > 0) markHole(lcx + 1, lcz - 1);
-        if ((mask & 128) != 0 && lcx < MapTile.TILE_MASK && lcz < MapTile.TILE_MASK) {
-            markHole(lcx + 1, lcz + 1);
-        }
-    }
-
-    private static int groundHeight(int h, int layer, short @Nullable [] flags, int flagsLen) {
-        int y = h - SurfaceData.layerDepth(layer);
-        int state = SurfaceData.layerState(layer);
-        return flags != null
-                        && state > 0
-                        && state < flagsLen
-                        && (flags[state] & SurfaceData.FLAG_GROUND_BELOW) != 0
-                ? y - 1
-                : y;
-    }
-
-    private void markFloorRows(int lcx, int lcz, int rowMask) {
-        chunkFloorRows[(lcz << MapTile.TILE_SHIFT) | lcx] |= rowMask;
-    }
-
-    private void markHole(int lcx, int lcz) {
-        chunkHasHole[(lcz << MapTile.TILE_SHIFT) | lcx] = true;
+        chunkHasGlass[local] = hasGlass;
     }
 
     private void fillBorder(Border border) {
-        for (int i = 0; i < SIDE; i++) {
-            short ns = border.surface[i];
-            short nf = border.floor[i];
-            surface[i] = ns;
-            floor[i] = nf;
-            if (ns != nf) markHorizontalBorderDiff(i, 0, 0x0001);
-            if (ns == SurfaceData.NO_HEIGHT || nf == SurfaceData.NO_HEIGHT) {
-                markHorizontalBorderHole(i, 0);
-            }
-            int south = (SIDE - 1) * SIDE + i;
-            short ss = border.surface[SIDE + i];
-            short sf = border.floor[SIDE + i];
-            surface[south] = ss;
-            floor[south] = sf;
-            if (ss != sf) markHorizontalBorderDiff(i, MapTile.TILE_MASK, 0x8000);
-            if (ss == SurfaceData.NO_HEIGHT || sf == SurfaceData.NO_HEIGHT) {
-                markHorizontalBorderHole(i, MapTile.TILE_MASK);
-            }
+        System.arraycopy(border.surface, 0, surface, 0, SIDE);
+        System.arraycopy(border.floor, 0, floor, 0, SIDE);
+        int south = (SIDE - 1) * SIDE;
+        System.arraycopy(border.surface, SIDE, surface, south, SIDE);
+        System.arraycopy(border.floor, SIDE, floor, south, SIDE);
+        // The west and east columns' corners are the north and south rows' too.
+        for (int i = 1; i < SIDE - 1; i++) {
             int west = i * SIDE;
             int east = west + SIDE - 1;
-            // The west and east columns' corners are the north and south rows' too.
-            if (i == 0 || i == SIDE - 1) continue;
-            short ws = border.surface[2 * SIDE + i];
-            short wf = border.floor[2 * SIDE + i];
-            surface[west] = ws;
-            floor[west] = wf;
-            if (ws != wf) markVerticalBorderDiff(i, 0);
-            if (ws == SurfaceData.NO_HEIGHT || wf == SurfaceData.NO_HEIGHT) {
-                markVerticalBorderHole(i, 0);
+            surface[west] = border.surface[2 * SIDE + i];
+            floor[west] = border.floor[2 * SIDE + i];
+            surface[east] = border.surface[3 * SIDE + i];
+            floor[east] = border.floor[3 * SIDE + i];
+        }
+    }
+
+    /**
+     * Notes, for each row of the finished grids, the chunk columns whose windows hold a column
+     * there with a floor other than its surface: one pass, whichever chunk, neighbor or border the
+     * column came from.
+     */
+    private void findFloorRows() {
+        for (int row = 0; row < SIDE; row++) {
+            int start = row * SIDE;
+            int end = start + SIDE;
+            int chunks = 0;
+            int x = 0;
+            while (x < SIDE) {
+                int differs = Arrays.mismatch(surface, start + x, end, floor, start + x, end);
+                if (differs < 0) break;
+                x += differs;
+                // Grid column x lies in the window of the chunk over it, and its first two
+                // columns in that of the chunk to the west too.
+                int cx = x >> 4;
+                if (cx < MapTile.TILE_CHUNKS) chunks |= 1 << cx;
+                if ((x & 15) < 2 && cx > 0) chunks |= 1 << (cx - 1);
+                // The rest of this chunk's columns could only mark the same chunks again.
+                x = (cx + 1) << 4;
             }
-            short es = border.surface[3 * SIDE + i];
-            short ef = border.floor[3 * SIDE + i];
-            surface[east] = es;
-            floor[east] = ef;
-            if (es != ef) markVerticalBorderDiff(i, MapTile.TILE_MASK);
-            if (es == SurfaceData.NO_HEIGHT || ef == SurfaceData.NO_HEIGHT) {
-                markVerticalBorderHole(i, MapTile.TILE_MASK);
-            }
+            rowFloorDiffs[row] = chunks;
         }
-    }
-
-    private void markHorizontalBorderDiff(int i, int lcz, int rowBit) {
-        if (i == 0) {
-            markFloorRows(0, lcz, rowBit);
-        } else if (i == SIDE - 1) {
-            markFloorRows(MapTile.TILE_MASK, lcz, rowBit);
-        } else {
-            int x = i - 1;
-            int lcx = x >> 4;
-            markFloorRows(lcx, lcz, rowBit);
-            if ((x & 15) == 0 && lcx > 0) markFloorRows(lcx - 1, lcz, rowBit);
-            else if ((x & 15) == 15 && lcx < MapTile.TILE_MASK) markFloorRows(lcx + 1, lcz, rowBit);
-        }
-    }
-
-    private void markHorizontalBorderHole(int i, int lcz) {
-        if (i == 0) {
-            markHole(0, lcz);
-        } else if (i == SIDE - 1) {
-            markHole(MapTile.TILE_MASK, lcz);
-        } else {
-            int x = i - 1;
-            int lcx = x >> 4;
-            markHole(lcx, lcz);
-            if ((x & 15) == 0 && lcx > 0) markHole(lcx - 1, lcz);
-            else if ((x & 15) == 15 && lcx < MapTile.TILE_MASK) markHole(lcx + 1, lcz);
-        }
-    }
-
-    private void markVerticalBorderDiff(int i, int lcx) {
-        int z = i - 1;
-        int lcz = z >> 4;
-        int lz = z & 15;
-        markFloorRows(lcx, lcz, ((7 << lz) >>> 1) & 0xFFFF);
-        if (lz == 0 && lcz > 0) markFloorRows(lcx, lcz - 1, 0x8000);
-        else if (lz == 15 && lcz < MapTile.TILE_MASK) markFloorRows(lcx, lcz + 1, 0x0001);
-    }
-
-    private void markVerticalBorderHole(int i, int lcx) {
-        int z = i - 1;
-        int lcz = z >> 4;
-        markHole(lcx, lcz);
-        if ((z & 15) == 0 && lcz > 0) markHole(lcx, lcz - 1);
-        else if ((z & 15) == 15 && lcz < MapTile.TILE_MASK) markHole(lcx, lcz + 1);
     }
 
     short[] surfaceGrid() {
@@ -553,12 +248,24 @@ public final class TileRelief {
         return (z0 + 1) * SIDE + x0 + 1;
     }
 
+    /**
+     * The rows (bits 0 to 15) of chunk {@code local} whose floor relief may differ from their
+     * surface relief: those with a column in the three window rows around them whose floor is not
+     * its surface.
+     */
     int floorRowMask(int local) {
-        return chunkFloorRows[local];
-    }
-
-    boolean mayHaveHoles(int local) {
-        return chunkHasHole[local];
+        int cx = local & MapTile.TILE_MASK;
+        // The chunk's window starts one row above its own first row, at this row of the grids.
+        int top = (local >>> MapTile.TILE_SHIFT) << 4;
+        int mask = 0;
+        for (int lz = 0; lz < CHUNK; lz++) {
+            int around =
+                    rowFloorDiffs[top + lz]
+                            | rowFloorDiffs[top + lz + 1]
+                            | rowFloorDiffs[top + lz + 2];
+            mask |= ((around >>> cx) & 1) << lz;
+        }
+        return mask;
     }
 
     boolean hasGlass(int local) {

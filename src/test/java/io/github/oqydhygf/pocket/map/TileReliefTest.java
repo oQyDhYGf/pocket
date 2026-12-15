@@ -264,7 +264,6 @@ final class TileReliefTest {
         int[] blocks = new int[SurfaceData.COLUMNS];
         int[] columns = new int[SurfaceData.COLUMNS];
         int n = 0;
-        int holeFree = 0;
         int rowsSkipped = 0;
         for (Map<Long, MapTile> tiles : neighborhoods()) {
             MapTile center = tiles.get(key(0, 0));
@@ -284,12 +283,8 @@ final class TileReliefTest {
                 for (int pass = 0; pass < 3; pass++) {
                     TileRelief relief = pass == 0 ? live : pass == 1 ? detached : alone;
                     center.reliefWindows(local, pass == 2 ? null : around, surface, floor);
-                    boolean hole = false;
                     int rows = 0;
                     for (int cell = 0; cell < SurfaceData.WINDOW_CELLS; cell++) {
-                        hole |=
-                                surface[cell] == SurfaceData.NO_HEIGHT
-                                        || floor[cell] == SurfaceData.NO_HEIGHT;
                         if (surface[cell] != floor[cell]) {
                             // A cell shades the chunk rows next to its own window row.
                             int wz = cell / SurfaceData.WINDOW;
@@ -299,17 +294,14 @@ final class TileReliefTest {
                         }
                     }
                     String what = "neighborhood " + n + ", pass " + pass + ", chunk " + local;
-                    assertEquals(hole, relief.mayHaveHoles(local), what + ": holes");
                     assertEquals(rows, relief.floorRowMask(local), what + ": floor rows");
                     assertEquals(glass, relief.hasGlass(local), what + ": glass");
-                    if (!hole) holeFree++;
                     rowsSkipped += SurfaceData.CHUNK_SIDE - Integer.bitCount(rows);
                 }
             }
             n++;
         }
-        // The shortcuts these flags allow are taken, not just allowed.
-        assertTrue(holeFree > 5000, "hole-free chunks: " + holeFree);
+        // The shortcut these flags allow is taken, not just allowed.
         assertTrue(rowsSkipped > 100000, "floor rows skipped: " + rowsSkipped);
     }
 
