@@ -28,7 +28,7 @@ final class TileRansTest {
         MapBytes in = new MapBytes(file, from, to);
         // A holder smaller than the stream, so the decoder has to grow it.
         byte[][] holder = {new byte[8]};
-        int len = TileRans.decode(in, file, holder, maxLen);
+        int len = TileRans.decode(in, holder, maxLen);
         in.requireEnd();
         return Arrays.copyOf(holder[0], len);
     }
@@ -198,7 +198,7 @@ final class TileRansTest {
         byte[][] holder = {new byte[64]};
         for (int i = 0; i < sources.length; i++) {
             assertEquals(starts[i], in.position());
-            int len = TileRans.decode(in, file.array(), holder, sources[i].length);
+            int len = TileRans.decode(in, holder, sources[i].length);
             assertArrayEquals(sources[i], Arrays.copyOf(holder[0], len), "stream " + i);
         }
         assertEquals(starts[sources.length], in.position());
@@ -270,7 +270,7 @@ final class TileRansTest {
                 int to = random.nextInt(6) == 0 ? random.nextInt(bad.length) : bad.length;
                 try {
                     byte[][] holder = {new byte[16]};
-                    TileRans.decode(new MapBytes(bad, 0, to), bad, holder, src.length);
+                    TileRans.decode(new MapBytes(bad, 0, to), holder, src.length);
                 } catch (IOException expected) {
                     // Rejected cleanly; a stream that still decodes is the checksum's to catch.
                 } catch (RuntimeException exception) {

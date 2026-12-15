@@ -62,6 +62,11 @@ final class MapBytes {
         return new MapBytes(buf, 0, len);
     }
 
+    /** The array this cursor reads, for decoders that step through it at {@link #position}. */
+    byte[] array() {
+        return buf;
+    }
+
     int position() {
         return pos;
     }

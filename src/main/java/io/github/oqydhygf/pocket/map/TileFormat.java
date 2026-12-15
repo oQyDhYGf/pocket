@@ -1239,7 +1239,7 @@ final class TileFormat {
         byte[][] holder = new byte[1][];
         for (int k = 0; k < NUM_STREAMS; k++) {
             holder[0] = sc.dec[k];
-            decLen[k] = TileRans.decode(in, data, holder, caps[k]);
+            decLen[k] = TileRans.decode(in, holder, caps[k]);
             sc.dec[k] = holder[0];
         }
         in.requireEnd();

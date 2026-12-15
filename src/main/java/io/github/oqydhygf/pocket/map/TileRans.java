@@ -25,6 +25,8 @@ final class TileRans {
     private static final int RANS_L = 1 << 15;
     private static final int MAX_RETAINED = 1 << 20;
     private static final int MIN_SCRATCH = 1 << 16;
+    // Shorter streams are stored raw: a frequency table would take more than it saves.
+    private static final int MIN_CODED = 32;
 
     private static final int MODE_CONST = 0;
     private static final int MODE_RANS = 1;
@@ -58,28 +60,13 @@ final class TileRans {
         if (len == 0) return;
         Scratch sc = SCRATCH.get();
         int[] counts = sc.counts;
-        Arrays.fill(counts, 0);
-        for (int i = 0; i < len; i++) counts[src[i] & 0xFF]++;
-        int nonZero = 0;
-        int singleSym = 0;
-        for (int s = 0; s < 256; s++) {
-            if (counts[s] > 0) {
-                nonZero++;
-                singleSym = s;
-            }
-        }
-        if (nonZero == 1) {
-            out.writeByte(MODE_CONST);
-            out.writeByte(singleSym);
-            return;
-        }
-        if (len < 32) {
-            out.writeByte(MODE_RAW);
-            out.writeBytes(src, 0, len);
-            return;
-        }
-        // Bijective base-2 zero-run transform when zeros exceed 80% and byte 255 is unused.
-        if ((long) counts[0] * 5 > (long) len * 4 && counts[255] == 0) {
+        count(src, len, counts);
+        // Bijective base-2 zero-run transform when zeros exceed 80% and byte 255 is unused
+        // (constant and tiny streams are stored as they are).
+        if (len >= MIN_CODED
+                && counts[0] != len
+                && (long) counts[0] * 5 > (long) len * 4
+                && counts[255] == 0) {
             byte[] rle = sc.rleTmp;
             if (rle.length < len) {
                 rle = new byte[Math.max(Math.max(rle.length * 2, len), MIN_SCRATCH)];
@@ -107,6 +94,7 @@ final class TileRans {
             }
             if ((long) rLen * 4 < (long) len * 3) {
                 out.writeByte(MODE_RLE0);
+                count(rle, rLen, counts);
                 encodeCore(rle, rLen, out, sc, true);
                 return;
             }
@@ -114,13 +102,18 @@ final class TileRans {
         encodeCore(src, len, out, sc, false);
     }
 
+    private static void count(byte[] src, int len, int[] counts) {
+        Arrays.fill(counts, 0);
+        for (int i = 0; i < len; i++) counts[src[i] & 0xFF]++;
+    }
+
+    /**
+     * Encodes a stream whose byte counts are in {@code sc.counts}: as a constant, raw or rANS, with
+     * its length when {@code nested} inside a zero-run stream (the caller wrote it otherwise).
+     */
     private static void encodeCore(
             byte[] src, int len, MapBytes.Sink out, Scratch sc, boolean nested) {
         int[] counts = sc.counts;
-        if (nested) {
-            Arrays.fill(counts, 0);
-            for (int i = 0; i < len; i++) counts[src[i] & 0xFF]++;
-        }
         int nonZero = 0;
         int singleSym = 0;
         int maxSym = 0;
@@ -138,7 +131,7 @@ final class TileRans {
             out.writeByte(singleSym);
             return;
         }
-        if (len < 32) {
+        if (len < MIN_CODED) {
             out.writeByte(MODE_RAW);
             if (nested) out.writeVarInt(len);
             out.writeBytes(src, 0, len);
@@ -192,73 +185,19 @@ final class TileRans {
             if (rev.length <= MAX_RETAINED) sc.rev = rev;
         }
         int pos = rev.length;
-        int s0 = RANS_L;
-        int s1 = RANS_L;
-        int s2 = RANS_L;
-        int s3 = RANS_L;
-        int i = len;
-        int rem = len & 3;
-        for (int k = rem - 1; k >= 0; k--) {
-            int sym = src[--i] & 0xFF;
+        // Four independent states, each coding every fourth byte, from the last byte backwards.
+        int[] lanes = {RANS_L, RANS_L, RANS_L, RANS_L};
+        for (int i = len - 1; i >= 0; i--) {
+            int sym = src[i] & 0xFF;
             int f = freq[sym];
-            int st =
-                    switch (k) {
-                        case 0 -> s0;
-                        case 1 -> s1;
-                        case 2 -> s2;
-                        default -> s3;
-                    };
+            int st = lanes[i & 3];
             if (st >= (f << 20)) {
                 pos -= 2;
                 SHORT_LE.set(rev, pos, (short) st);
                 st >>>= 16;
             }
             int q = (int) ((st * rcp[sym]) >>> shift[sym]);
-            st = (q << PROB_BITS) + st - q * f + start[sym];
-            switch (k) {
-                case 0 -> s0 = st;
-                case 1 -> s1 = st;
-                case 2 -> s2 = st;
-                default -> s3 = st;
-            }
-        }
-        while (i > 0) {
-            int sym3 = src[--i] & 0xFF;
-            int sym2 = src[--i] & 0xFF;
-            int sym1 = src[--i] & 0xFF;
-            int sym0 = src[--i] & 0xFF;
-            int f3 = freq[sym3];
-            if (s3 >= (f3 << 20)) {
-                pos -= 2;
-                SHORT_LE.set(rev, pos, (short) s3);
-                s3 >>>= 16;
-            }
-            int q3 = (int) ((s3 * rcp[sym3]) >>> shift[sym3]);
-            s3 = (q3 << PROB_BITS) + s3 - q3 * f3 + start[sym3];
-            int f2 = freq[sym2];
-            if (s2 >= (f2 << 20)) {
-                pos -= 2;
-                SHORT_LE.set(rev, pos, (short) s2);
-                s2 >>>= 16;
-            }
-            int q2 = (int) ((s2 * rcp[sym2]) >>> shift[sym2]);
-            s2 = (q2 << PROB_BITS) + s2 - q2 * f2 + start[sym2];
-            int f1 = freq[sym1];
-            if (s1 >= (f1 << 20)) {
-                pos -= 2;
-                SHORT_LE.set(rev, pos, (short) s1);
-                s1 >>>= 16;
-            }
-            int q1 = (int) ((s1 * rcp[sym1]) >>> shift[sym1]);
-            s1 = (q1 << PROB_BITS) + s1 - q1 * f1 + start[sym1];
-            int f0 = freq[sym0];
-            if (s0 >= (f0 << 20)) {
-                pos -= 2;
-                SHORT_LE.set(rev, pos, (short) s0);
-                s0 >>>= 16;
-            }
-            int q0 = (int) ((s0 * rcp[sym0]) >>> shift[sym0]);
-            s0 = (q0 << PROB_BITS) + s0 - q0 * f0 + start[sym0];
+            lanes[i & 3] = (q << PROB_BITS) + st - q * f + start[sym];
         }
         int dataLen = rev.length - pos;
         if (dataLen + nonZero * 2 + 18 >= len) {
@@ -277,10 +216,7 @@ final class TileRans {
             }
         }
         out.writeVarInt(dataLen);
-        out.writeInt(s0);
-        out.writeInt(s1);
-        out.writeInt(s2);
-        out.writeInt(s3);
+        for (int lane = 0; lane < 4; lane++) out.writeInt(lanes[lane]);
         out.writeBytes(rev, pos, dataLen);
     }
 
@@ -290,8 +226,7 @@ final class TileRans {
      *
      * @return the decoded byte length
      */
-    static int decode(MapBytes in, byte[] rawFile, byte[][] dstHolder, int maxLen)
-            throws IOException {
+    static int decode(MapBytes in, byte[][] dstHolder, int maxLen) throws IOException {
         int outLen = in.readVarInt();
         if (outLen < 0 || outLen > maxLen) {
             throw new IOException("Invalid stream length: " + outLen);
@@ -314,7 +249,7 @@ final class TileRans {
         Scratch sc = SCRATCH.get();
         if (mode == MODE_RLE0) {
             byte[][] tmpHolder = new byte[][] {sc.rleTmp};
-            int rLen = decodeCore(in, rawFile, tmpHolder, outLen, sc);
+            int rLen = decodeCore(in, tmpHolder, outLen, sc);
             byte[] rle = tmpHolder[0];
             if (rle.length <= MAX_RETAINED) sc.rleTmp = rle;
             int oPos = 0;
@@ -352,14 +287,13 @@ final class TileRans {
             return outLen;
         }
         if (mode == MODE_RANS) {
-            decodeRansBody(in, rawFile, out, outLen, sc.decTable);
+            decodeRansBody(in, out, outLen, sc.decTable);
             return outLen;
         }
         throw new IOException("Invalid stream mode: " + mode);
     }
 
-    private static int decodeCore(
-            MapBytes in, byte[] rawFile, byte[][] dstHolder, int maxLen, Scratch sc)
+    private static int decodeCore(MapBytes in, byte[][] dstHolder, int maxLen, Scratch sc)
             throws IOException {
         int mode = in.readUnsignedByte();
         int len = in.readVarInt();
@@ -378,12 +312,12 @@ final class TileRans {
             return len;
         }
         if (mode != MODE_RANS) throw new IOException("Invalid nested stream mode: " + mode);
-        decodeRansBody(in, rawFile, out, len, sc.decTable);
+        decodeRansBody(in, out, len, sc.decTable);
         return len;
     }
 
-    private static void decodeRansBody(
-            MapBytes in, byte[] rawFile, byte[] out, int outLen, int[] table) throws IOException {
+    private static void decodeRansBody(MapBytes in, byte[] out, int outLen, int[] table)
+            throws IOException {
         int nonZero = in.readUnsignedByte() + 1;
         int cum = 0;
         int prevSym = -1;
@@ -411,9 +345,12 @@ final class TileRans {
         if (s0 < RANS_L || s1 < RANS_L || s2 < RANS_L || s3 < RANS_L) {
             throw new IOException("Invalid rANS initial state");
         }
+        byte[] payload = in.array();
         int pos = in.position();
         in.slice(dataLen);
         int end = pos + dataLen;
+        // Four bytes at a time, one per lane, while the payload has the eight bytes left that
+        // the four lanes can take at most: reading a tile spends about a quarter of its time here.
         int safeEnd = end - 8;
         int i = 0;
         int limit = outLen & ~3;
@@ -431,78 +368,42 @@ final class TileRans {
             s2 = ((t2 >>> 8) & 0x7FF) * (s2 >>> PROB_BITS) + (t2 >>> 19);
             s3 = ((t3 >>> 8) & 0x7FF) * (s3 >>> PROB_BITS) + (t3 >>> 19);
             if (s0 < RANS_L) {
-                s0 = (s0 << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
+                s0 = (s0 << 16) | ((short) SHORT_LE.get(payload, pos) & 0xFFFF);
                 pos += 2;
             }
             if (s1 < RANS_L) {
-                s1 = (s1 << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
+                s1 = (s1 << 16) | ((short) SHORT_LE.get(payload, pos) & 0xFFFF);
                 pos += 2;
             }
             if (s2 < RANS_L) {
-                s2 = (s2 << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
+                s2 = (s2 << 16) | ((short) SHORT_LE.get(payload, pos) & 0xFFFF);
                 pos += 2;
             }
             if (s3 < RANS_L) {
-                s3 = (s3 << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
+                s3 = (s3 << 16) | ((short) SHORT_LE.get(payload, pos) & 0xFFFF);
                 pos += 2;
             }
             i += 4;
         }
-        while (i < limit) {
-            int t0 = table[s0 & PROB_MASK];
-            out[i] = (byte) t0;
-            s0 = ((t0 >>> 8) & 0x7FF) * (s0 >>> PROB_BITS) + (t0 >>> 19);
-            if (s0 < RANS_L) {
+        // The rest, a byte at a time, checking that the payload does not run out.
+        int[] lanes = {s0, s1, s2, s3};
+        for (; i < outLen; i++) {
+            int st = lanes[i & 3];
+            int t = table[st & PROB_MASK];
+            out[i] = (byte) t;
+            st = ((t >>> 8) & 0x7FF) * (st >>> PROB_BITS) + (t >>> 19);
+            if (st < RANS_L) {
                 if (pos + 2 > end) throw new EOFException("Truncated rANS payload");
-                s0 = (s0 << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
+                st = (st << 16) | ((short) SHORT_LE.get(payload, pos) & 0xFFFF);
                 pos += 2;
             }
-            int t1 = table[s1 & PROB_MASK];
-            out[i + 1] = (byte) t1;
-            s1 = ((t1 >>> 8) & 0x7FF) * (s1 >>> PROB_BITS) + (t1 >>> 19);
-            if (s1 < RANS_L) {
-                if (pos + 2 > end) throw new EOFException("Truncated rANS payload");
-                s1 = (s1 << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
-                pos += 2;
-            }
-            int t2 = table[s2 & PROB_MASK];
-            out[i + 2] = (byte) t2;
-            s2 = ((t2 >>> 8) & 0x7FF) * (s2 >>> PROB_BITS) + (t2 >>> 19);
-            if (s2 < RANS_L) {
-                if (pos + 2 > end) throw new EOFException("Truncated rANS payload");
-                s2 = (s2 << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
-                pos += 2;
-            }
-            int t3 = table[s3 & PROB_MASK];
-            out[i + 3] = (byte) t3;
-            s3 = ((t3 >>> 8) & 0x7FF) * (s3 >>> PROB_BITS) + (t3 >>> 19);
-            if (s3 < RANS_L) {
-                if (pos + 2 > end) throw new EOFException("Truncated rANS payload");
-                s3 = (s3 << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
-                pos += 2;
-            }
-            i += 4;
+            lanes[i & 3] = st;
         }
-        if (i < outLen) {
-            int[] rem = {s0, s1, s2, s3};
-            for (int k = 0; i < outLen; k++, i++) {
-                int st = rem[k];
-                int t = table[st & PROB_MASK];
-                out[i] = (byte) t;
-                st = ((t >>> 8) & 0x7FF) * (st >>> PROB_BITS) + (t >>> 19);
-                if (st < RANS_L) {
-                    if (pos + 2 > end) throw new EOFException("Truncated rANS payload");
-                    st = (st << 16) | ((short) SHORT_LE.get(rawFile, pos) & 0xFFFF);
-                    pos += 2;
-                }
-                rem[k] = st;
-            }
-            s0 = rem[0];
-            s1 = rem[1];
-            s2 = rem[2];
-            s3 = rem[3];
-        }
-        if (pos != end || s0 != RANS_L || s1 != RANS_L || s2 != RANS_L || s3 != RANS_L) {
+        if (pos != end
+                || lanes[0] != RANS_L
+                || lanes[1] != RANS_L
+                || lanes[2] != RANS_L
+                || lanes[3] != RANS_L) {
             throw new IOException("Corrupt rANS trailer");
         }
     }
