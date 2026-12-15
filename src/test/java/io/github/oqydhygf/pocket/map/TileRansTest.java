@@ -16,6 +16,7 @@ final class TileRansTest {
     private static final int MODE_RANS = 1;
     private static final int MODE_RAW = 2;
     private static final int MODE_RLE0 = 3;
+    private static final int RANS_L = 1 << 15;
 
     private static MapBytes.Sink encode(byte[] src, int len) {
         MapBytes.Sink out = new MapBytes.Sink(16);
@@ -277,5 +278,46 @@ final class TileRansTest {
                 }
             }
         }
+    }
+
+    /** A rANS stream of {@code outLen} bytes with a hand-written frequency table and no payload. */
+    private static byte[] craftedTable(int outLen, int[] symbols, int[] frequencies) {
+        MapBytes.Sink out = new MapBytes.Sink(64);
+        out.writeVarInt(outLen);
+        out.writeByte(MODE_RANS);
+        out.writeByte(symbols.length - 1);
+        for (int i = 0; i < symbols.length; i++) {
+            out.writeByte(symbols[i]);
+            out.writeVarInt(frequencies[i] - 1);
+        }
+        out.writeVarInt(0);
+        for (int lane = 0; lane < 4; lane++) out.writeInt(RANS_L);
+        return Arrays.copyOf(out.array(), out.size());
+    }
+
+    private static void assertRejected(byte[] file) {
+        assertThrows(
+                IOException.class,
+                () -> decode(file, 0, file.length, 1 << 20),
+                () -> HexFormat.of().formatHex(file));
+    }
+
+    @Test
+    void invalidFrequencyTablesAreRejected() {
+        // 1 + Integer.MAX_VALUE wraps negative, which a plain "sum past the scale" check lets by.
+        assertRejected(craftedTable(64, new int[] {3, 9}, new int[] {1, Integer.MAX_VALUE}));
+        assertRejected(craftedTable(64, new int[] {3, 9}, new int[] {2047, Integer.MAX_VALUE}));
+        assertRejected(craftedTable(64, new int[] {3, 9}, new int[] {1, 2048}));
+        assertRejected(craftedTable(64, new int[] {3, 9}, new int[] {2047, 2}));
+        assertRejected(craftedTable(64, new int[] {3, 9}, new int[] {1, 0}));
+        assertRejected(craftedTable(64, new int[] {3, 9}, new int[] {1, Integer.MIN_VALUE}));
+        assertRejected(craftedTable(64, new int[] {3, 9}, new int[] {1, 2046}));
+        assertRejected(craftedTable(64, new int[] {9, 3}, new int[] {1, 2047}));
+    }
+
+    @Test
+    void loneSymbolAtFullScaleIsRejected() {
+        // The encoder writes such a stream as a constant; in a table its frequency would not fit.
+        assertRejected(craftedTable(64, new int[] {5}, new int[] {2048}));
     }
 }

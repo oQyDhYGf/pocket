@@ -390,7 +390,11 @@ final class TileRans {
             if (sym <= prevSym) throw new IOException("Unsorted rANS symbols");
             prevSym = sym;
             int f = in.readVarInt() + 1;
-            if (f <= 0 || cum + f > PROB_SCALE) throw new IOException("Invalid rANS frequency");
+            // A lone symbol at full scale would spill its frequency into the offset bits below;
+            // the encoder stores such a stream as a constant instead.
+            if (f <= 0 || f >= PROB_SCALE || f > PROB_SCALE - cum) {
+                throw new IOException("Invalid rANS frequency");
+            }
             int base = sym | (f << 8);
             for (int j = 0; j < f; j++) table[cum + j] = base | (j << 19);
             cum += f;
