@@ -691,7 +691,7 @@ final class TileFormat {
                     for (int lx = 0; lx < 16; lx++, colAt++) {
                         int idx = off + lx;
                         int base = paletteColors[colState[idx]];
-                        byte told = base == 0 ? 0 : (byte) ((base << 2) | 1);
+                        byte told = SurfaceData.packColorByStep(base, 0);
                         if (colors[idx] != told) {
                             colorEx.writeVarInt(colAt - lastEx - 1);
                             colorEx.writeByte(colors[idx]);
@@ -1150,7 +1150,7 @@ final class TileFormat {
                 throw new IOException("Invalid mode floor state: " + mb);
             }
             modeBot[i] = mb > 0 ? mb - 1 : 0;
-            modeColChar[i] = (char) (modeLight[i] << 4);
+            modeColChar[i] = (char) SurfaceData.packColumn(0, modeLight[i]);
         }
 
         int biomeCount = meta.readVarInt();
@@ -1534,14 +1534,14 @@ final class TileFormat {
                         int l0 = modeLight[cState[16]] + unzigzag(z0);
                         if ((l0 & ~15) != 0) throw new IOException("Light out of range: " + l0);
                         cLight[0] = l0;
-                        columns[off] = (char) ((columns[off] & ~0xF0) | (l0 << 4));
+                        columns[off] = (char) SurfaceData.withLight(columns[off], l0);
                         for (int lx = 1; lx < 16; lx++) {
                             int z = lightStr[pLT++] & 0xFF;
                             if (z > 30) throw new IOException("Invalid light residual: " + z);
                             int lt = cLight[lx - 1] + unzigzag(z);
                             if ((lt & ~15) != 0) throw new IOException("Light out of range: " + lt);
                             cLight[lx] = lt;
-                            columns[off + lx] = (char) ((columns[off + lx] & ~0xF0) | (lt << 4));
+                            columns[off + lx] = (char) SurfaceData.withLight(columns[off + lx], lt);
                         }
                         for (int lz = 1; lz < 16; lz++) {
                             int row = lz << 4;
@@ -1550,7 +1550,8 @@ final class TileFormat {
                             int lr = cLight[row - 16] + unzigzag(zr);
                             if ((lr & ~15) != 0) throw new IOException("Light out of range: " + lr);
                             cLight[row] = lr;
-                            columns[off + row] = (char) ((columns[off + row] & ~0xF0) | (lr << 4));
+                            columns[off + row] =
+                                    (char) SurfaceData.withLight(columns[off + row], lr);
                             for (int lx = 1; lx < 16; lx++) {
                                 int c = row + lx;
                                 int w = cLight[c - 1];
@@ -1566,7 +1567,8 @@ final class TileFormat {
                                     throw new IOException("Light out of range: " + lt);
                                 }
                                 cLight[c] = lt;
-                                columns[off + c] = (char) ((columns[off + c] & ~0xF0) | (lt << 4));
+                                columns[off + c] =
+                                        (char) SurfaceData.withLight(columns[off + c], lt);
                             }
                         }
                         ptrs[STR_LIGHT] = pLT;
@@ -1842,7 +1844,7 @@ final class TileFormat {
             heights[idx] = (short) cFloor[16 + lx];
             columns[idx] = modeColChar[s];
             int b = paletteColors[s];
-            colors[idx] = b == 0 ? 0 : (byte) ((b << 2) | 1);
+            colors[idx] = SurfaceData.packColorByStep(b, 0);
         }
         if (!hasNoHeight) {
             for (int c = 16; c < COLUMNS; c++) {
@@ -1853,8 +1855,7 @@ final class TileFormat {
                 columns[idx] = modeColChar[s];
                 int b = paletteColors[s];
                 int diff = h - cFloor[c];
-                colors[idx] =
-                        b == 0 ? 0 : (byte) ((b << 2) | (1 + (diff >> 31) + ((-diff) >>> 31)));
+                colors[idx] = SurfaceData.packColorByStep(b, diff);
             }
         } else {
             for (int c = 16; c < COLUMNS; c++) {
@@ -1895,7 +1896,9 @@ final class TileFormat {
         Arrays.fill(heights, off, off + COLUMNS, (short) unifHVal);
         int surfBase = paletteColors[unifS];
         boolean surfColored = surfBase != 0;
-        if (surfColored) Arrays.fill(colors, off, off + COLUMNS, (byte) ((surfBase << 2) | 1));
+        if (surfColored) {
+            Arrays.fill(colors, off, off + COLUMNS, SurfaceData.packColorByStep(surfBase, 0));
+        }
         byte[] countsStr = dec[STR_COUNTS];
         byte[] botStr = dec[STR_BOT_ST];
         byte[] midStr = dec[STR_MID_ST];
@@ -1962,7 +1965,7 @@ final class TileFormat {
                     lc++;
                     if (!surfColored) {
                         int b = paletteColors[botState];
-                        colors[off + c] = b == 0 ? 0 : (byte) ((b << 2) | 1);
+                        colors[off + c] = SurfaceData.packColorByStep(b, 0);
                     }
                 } else {
                     int prevD = lastDepth;
@@ -1998,7 +2001,7 @@ final class TileFormat {
                     }
                     if (!surfColored) {
                         int b = topColor != 0 ? topColor : paletteColors[botState];
-                        colors[off + c] = b == 0 ? 0 : (byte) ((b << 2) | 1);
+                        colors[off + c] = SurfaceData.packColorByStep(b, 0);
                     }
                     lc += cnt;
                 }
@@ -2006,7 +2009,7 @@ final class TileFormat {
                 cBot[16 + c] = wBot = unifS;
                 if (!surfColored) colors[off + c] = 0;
             }
-            int colWord = cnt | ltChar;
+            int colWord = SurfaceData.withLayers(ltChar, cnt);
             columns[off + c] =
                     (code & 16) == 0
                             ? (char) colWord
@@ -2195,7 +2198,7 @@ final class TileFormat {
                 cBase[c] = base != 0 ? base : (topColor != 0 ? topColor : paletteColors[botState]);
                 lc += cnt;
             }
-            int colWord = cnt | modeColChar[s];
+            int colWord = SurfaceData.withLayers(modeColChar[s], cnt);
             columns[idx] =
                     (code & 16) == 0
                             ? (char) colWord
@@ -2218,15 +2221,14 @@ final class TileFormat {
             int off, int[] cBase, short[] heights, byte[] colors, boolean hasNoHeight) {
         for (int lx = 0; lx < 16; lx++) {
             int b = cBase[lx];
-            colors[off + lx] = b == 0 ? 0 : (byte) ((b << 2) | 1);
+            colors[off + lx] = SurfaceData.packColorByStep(b, 0);
         }
         if (!hasNoHeight) {
             for (int c = 16; c < COLUMNS; c++) {
                 int b = cBase[c];
                 int idx = off + c;
                 int diff = heights[idx] - heights[idx - 16];
-                colors[idx] =
-                        b == 0 ? 0 : (byte) ((b << 2) | (1 + (diff >> 31) + ((-diff) >>> 31)));
+                colors[idx] = SurfaceData.packColorByStep(b, diff);
             }
         } else {
             for (int c = 16; c < COLUMNS; c++) {

@@ -400,4 +400,35 @@ final class SurfaceDataTest {
             return SurfaceData.readLayers(in, columns, 0);
         }
     }
+
+    @Test
+    void colorsPackedByStepMatchThosePackedByHeights() {
+        short[] heights = {-64, -1, 0, 1, 62, 63, 64, 319, Short.MAX_VALUE, Short.MIN_VALUE + 1};
+        for (int color = 0; color < 64; color++) {
+            for (short h : heights) {
+                for (short north : heights) {
+                    assertEquals(
+                            SurfaceData.packColor(color, h, north),
+                            SurfaceData.packColorByStep(color, h - north),
+                            color + " at " + h + " south of " + north);
+                }
+                // Nothing known to the north: as level ground.
+                assertEquals(
+                        SurfaceData.packColor(color, h, SurfaceData.NO_HEIGHT),
+                        SurfaceData.packColorByStep(color, 0));
+            }
+        }
+    }
+
+    @Test
+    void columnWordsTakeLayersAndLightApart() {
+        for (int light = 0; light <= SurfaceData.MAX_LIGHT; light++) {
+            for (int layers = 0; layers <= SurfaceData.MAX_LAYERS; layers++) {
+                int bare = SurfaceData.packColumn(0, light);
+                assertEquals(
+                        SurfaceData.packColumn(layers, light),
+                        SurfaceData.withLayers(bare, layers));
+            }
+        }
+    }
 }

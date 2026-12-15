@@ -314,6 +314,11 @@ public final class SurfaceData {
         return Math.clamp(light, 0, MAX_LIGHT) << LIGHT_SHIFT | Math.clamp(layers, 0, MAX_LAYERS);
     }
 
+    /** A column word without layers given {@code layers} of them (0 to {@value #MAX_LAYERS}). */
+    static int withLayers(int column, int layers) {
+        return column | layers;
+    }
+
     /** How many layers lie under a column's surface, from its column word. */
     public static int layerCount(int column) {
         return column & COUNT_MASK;
@@ -1131,6 +1136,18 @@ public final class SurfaceData {
             brightness = BRIGHTNESS_NORMAL;
         }
         return (byte) ((mapColorId << 2) | brightness);
+    }
+
+    /**
+     * {@link #packColor} for a column and the one north of it both at known heights, {@code step}
+     * the column's height less its neighbor's (0 where it has none): without branching on it, for
+     * the tile reader's inner loops. {@code mapColorId} is a map color (1 to 63), or 0 for none.
+     */
+    static byte packColorByStep(int mapColorId, int step) {
+        if (mapColorId == 0) return 0;
+        // The sign of the step: lower, level or higher, as the brightnesses follow each other.
+        int sign = (step >> 31) + (-step >>> 31);
+        return (byte) ((mapColorId << 2) | (BRIGHTNESS_NORMAL + sign));
     }
 
     /**
