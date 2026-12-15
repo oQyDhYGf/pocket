@@ -59,7 +59,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     /** What a column that ends in nothing (the void) shows under its layers. */
     public static final int VOID = 0xFF101215;
 
-    private static final int BLEND_RADIUS = 2;
+    static final int BLEND_RADIUS = 2;
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 

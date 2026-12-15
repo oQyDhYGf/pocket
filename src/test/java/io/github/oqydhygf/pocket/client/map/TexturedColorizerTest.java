@@ -1,6 +1,6 @@
 package io.github.oqydhygf.pocket.client.map;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import io.github.oqydhygf.pocket.map.SurfaceData;
 import java.util.Arrays;
@@ -20,11 +20,13 @@ import org.junit.jupiter.api.Test;
 final class TexturedColorizerTest {
     private static BlockAppearance appearance;
     private static TexturedColorizer colorizer;
+    private static Block[] tinted;
 
     @BeforeAll
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        tinted = tinted();
         appearance = syntheticAppearance();
         colorizer = new TexturedColorizer(appearance);
     }
@@ -84,6 +86,8 @@ final class TexturedColorizerTest {
                 onGround[id] = true;
                 petals[id] = true;
                 accent[id] = block == Blocks.POPPY ? 0xFFE02020 : 0xFFF0D020;
+            } else if (Arrays.asList(tinted).contains(block)) {
+                topTintIndex[id] = 0;
             } else if (block == Blocks.SNOW) {
                 // Without a hitbox, a snow layer under water draws as a submerged decoration:
                 // its accent color has to differ for the test to tell which one was used.
@@ -118,7 +122,7 @@ final class TexturedColorizerTest {
                 });
     }
 
-    /** Reference coloring via {@link TexturedColorizer#resolve} + the classic Columns loop. */
+    /** Colors a chunk from {@link TexturedColorizer#resolve}'s steps, as the detail layer does. */
     private static void colorViaResolve(
             TexturedColorizer tc,
             byte[] packed,
@@ -170,106 +174,263 @@ final class TexturedColorizerTest {
         }
     }
 
-    @Test
-    void fusedColorChunkMatchesResolveAcrossAllColumnTypesAndBiomeMixes() {
-        int grass = Block.getId(Blocks.GRASS_BLOCK.defaultBlockState());
-        int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        int sand = Block.getId(Blocks.SAND.defaultBlockState());
-        int water = Block.getId(Blocks.WATER.defaultBlockState());
-        int kelp = Block.getId(Blocks.KELP.defaultBlockState());
-        int glass = Block.getId(Blocks.GLASS.defaultBlockState());
-        int leaves = Block.getId(Blocks.OAK_LEAVES.defaultBlockState());
-        int poppy = Block.getId(Blocks.POPPY.defaultBlockState());
-        int shortGrass = Block.getId(Blocks.SHORT_GRASS.defaultBlockState());
-        int wheat = Block.getId(Blocks.WHEAT.defaultBlockState());
-        int snow = Block.getId(Blocks.SNOW.defaultBlockState());
-        int[] palette = {
-            0, grass, stone, sand, water, kelp, glass, leaves, poppy, shortGrass, wheat
+    /** Blocks the synthetic appearance tints by biome, more than the per-chunk tint caches hold. */
+    private static Block[] tinted() {
+        return new Block[] {
+            Blocks.DIRT,
+            Blocks.COBBLESTONE,
+            Blocks.OAK_PLANKS,
+            Blocks.SPRUCE_PLANKS,
+            Blocks.BIRCH_PLANKS,
+            Blocks.BRICKS,
+            Blocks.BOOKSHELF,
+            Blocks.OBSIDIAN,
+            Blocks.NETHERRACK,
+            Blocks.END_STONE,
+            Blocks.CLAY,
+            Blocks.GRAVEL,
+            Blocks.BEDROCK,
+            Blocks.SANDSTONE,
+            Blocks.DIORITE,
+            Blocks.GRANITE,
+            Blocks.ANDESITE,
+            Blocks.DEEPSLATE,
+            Blocks.TUFF,
+            Blocks.CALCITE,
+            Blocks.PODZOL,
+            Blocks.COARSE_DIRT
         };
+    }
 
-        Random rng = new Random(42);
-        // Test uniform biome, 2-biome split, multi-biome noise, unknown biomes (-1), and all-empty.
-        for (int mode = 0; mode < 6; mode++) {
-            byte[] packed = new byte[SurfaceData.COLUMNS];
-            int[] blocks = new int[SurfaceData.COLUMNS];
-            int[] columns = new int[SurfaceData.COLUMNS];
-            int[] layerBuf = new int[SurfaceData.MAX_CHUNK_LAYERS];
-            int[] shade = new int[SurfaceData.COLUMNS];
-            int[] floorShade = new int[SurfaceData.COLUMNS];
-            int layerAt = 0;
+    private static int id(Block block) {
+        return Block.getId(block.defaultBlockState());
+    }
 
-            for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-                int lx = i & 15;
-                int lz = i >>> 4;
-                shade[i] = 128 + rng.nextInt(128);
-                floorShade[i] = 128 + rng.nextInt(128);
-                int biome =
-                        switch (mode) {
-                            case 0 -> 3; // uniform biome
-                            case 1 -> lx < 8 ? 1 : 2; // 2-biome split
-                            case 2 -> (lx / 4) + (lz / 4) * 4; // 16 biomes
-                            case 3 -> rng.nextInt(4) == 0 ? -1 : 5; // uniform + unknown biome holes
-                            case 4 -> lx < 5 ? -1 : (lz < 8 ? 2 : 7); // mixed + unknown holes
-                            default -> -1; // all unknown biome
-                        };
-                int state = palette[rng.nextInt(palette.length)];
-                if (state == 0 && rng.nextBoolean()) {
-                    packed[i] = 0;
-                    continue;
+    /** One chunk of columns, with its shading. */
+    private static final class Chunk {
+        final byte[] packed = new byte[SurfaceData.COLUMNS];
+        final int[] blocks = new int[SurfaceData.COLUMNS];
+        final int[] columns = new int[SurfaceData.COLUMNS];
+        final int[] shade = new int[SurfaceData.COLUMNS];
+        final int[] floorShade = new int[SurfaceData.COLUMNS];
+        int[] layers = new int[0];
+    }
+
+    private static final int BIOME_LAYOUTS = 9;
+
+    private static int biomeAt(int layout, int lx, int lz, Random rng) {
+        return switch (layout) {
+            case 0 -> 3; // one biome
+            case 1 -> lx < 8 ? 1 : 2; // two halves
+            case 2 -> (lx / 4) + (lz / 4) * 4; // sixteen biomes on the game's 4×4 grid
+            case 3 -> rng.nextInt(4) == 0 ? -1 : 5; // one biome with unknown columns
+            case 4 -> lx < 5 ? -1 : (lz < 8 ? 2 : 7); // two biomes beside unknown columns
+            case 5 -> -1; // none known
+            case 6 -> lx + lz < 15 ? 4 : 9; // a diagonal border
+            case 7 -> lx == 9 && lz == 6 ? 8 : 2; // a single column of another biome
+            default -> rng.nextInt(6) == 0 ? -1 : rng.nextInt(40); // noise
+        };
+    }
+
+    /**
+     * A chunk of every kind of column: bare blocks, water over a bed, kelp and nothing, glass,
+     * leaves and plants over ground, water and the void, and (when {@code wild}) any states in any
+     * order. {@code wide} draws surfaces from all the {@link #tinted()} blocks too.
+     */
+    private static Chunk randomChunk(Random rng, int layout, boolean wide, boolean wild) {
+        int grass = id(Blocks.GRASS_BLOCK);
+        int sand = id(Blocks.SAND);
+        int water = id(Blocks.WATER);
+        int kelp = id(Blocks.KELP);
+        int glass = id(Blocks.GLASS);
+        int leaves = id(Blocks.OAK_LEAVES);
+        int snow = id(Blocks.SNOW);
+        int[] opaque = {
+            grass, id(Blocks.STONE), sand, id(Blocks.SPRUCE_LEAVES), id(Blocks.FARMLAND)
+        };
+        int[] over = {
+            glass,
+            leaves,
+            id(Blocks.POPPY),
+            id(Blocks.SHORT_GRASS),
+            id(Blocks.WHEAT),
+            id(Blocks.FERN),
+            id(Blocks.BIRCH_LEAVES),
+            id(Blocks.DANDELION)
+        };
+        int[] any = new int[opaque.length + over.length + tinted.length + 4];
+        int count = 0;
+        for (int state : opaque) any[count++] = state;
+        for (int state : over) any[count++] = state;
+        for (Block block : tinted) any[count++] = id(block);
+        any[count++] = water;
+        any[count++] = kelp;
+        any[count++] = snow;
+        any[count] = 0;
+
+        Chunk chunk = new Chunk();
+        int[] layerBuf = new int[SurfaceData.MAX_CHUNK_LAYERS];
+        int layerAt = 0;
+        for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            chunk.shade[i] = 128 + rng.nextInt(128);
+            chunk.floorShade[i] = 128 + rng.nextInt(128);
+            int biome = biomeAt(layout, i & 15, i >>> 4, rng);
+            int roll = rng.nextInt(100);
+            if (roll < 4) continue; // never sampled
+            chunk.packed[i] = (byte) ((1 + rng.nextInt(40)) << 2);
+            int surface;
+            int layers = 0;
+            if (wild) {
+                surface = any[rng.nextInt(any.length)];
+                layers =
+                        rng.nextInt(3) == 0
+                                ? rng.nextInt(SurfaceData.MAX_LAYERS + 1)
+                                : rng.nextInt(2);
+                int depth = 0;
+                for (int k = 0; k < layers; k++) {
+                    depth += 1 + rng.nextInt(5);
+                    layerBuf[layerAt++] =
+                            SurfaceData.packLayer(depth, any[rng.nextInt(any.length)]);
                 }
-                packed[i] = (byte) ((1 + rng.nextInt(40)) << 2);
-                blocks[i] = SurfaceData.packBlock(state, biome);
-                int count = 0;
-                if (state == water) {
-                    int r = rng.nextInt(4);
-                    if (r == 0) {
-                        layerBuf[layerAt++] = SurfaceData.packLayer(4, sand);
-                        count = 1;
-                    } else if (r == 3) {
-                        // A seabed without a hitbox, which only mods put under water.
-                        layerBuf[layerAt++] = SurfaceData.packLayer(3, snow);
-                        count = 1;
-                    } else if (r == 1) {
+            } else if (roll < 8) {
+                surface = 0; // a column whose block is unknown: the classic color
+            } else if (roll < 40) {
+                surface = opaque[rng.nextInt(opaque.length)];
+                if (wide && rng.nextBoolean()) surface = id(tinted[rng.nextInt(tinted.length)]);
+                // A canopy or a built block may have layers recorded under it all the same.
+                if (rng.nextInt(6) == 0) {
+                    layerBuf[layerAt++] = SurfaceData.packLayer(3, grass);
+                    layers = 1;
+                }
+            } else if (roll < 65) {
+                surface = water;
+                switch (rng.nextInt(5)) {
+                    case 0 -> {
+                        layerBuf[layerAt++] = SurfaceData.packLayer(1 + rng.nextInt(70), sand);
+                        layers = 1;
+                    }
+                    case 1 -> {
                         layerBuf[layerAt++] = SurfaceData.packLayer(2, kelp);
                         layerBuf[layerAt++] = SurfaceData.packLayer(6, sand);
-                        count = 2;
-                    } // r == 2: deep water (open, 0 layers)
-                } else if (state == glass
-                        || state == leaves
-                        || state == poppy
-                        || state == shortGrass
-                        || state == wheat) {
-                    int r = rng.nextInt(3);
-                    if (r == 0) {
-                        layerBuf[layerAt++] = SurfaceData.packLayer(1, grass);
-                        count = 1;
-                    } else if (r == 1) {
+                        layers = 2;
+                    }
+                    case 2 -> {
+                        // A bed without a hitbox, which only mods put under water.
+                        layerBuf[layerAt++] = SurfaceData.packLayer(3, snow);
+                        layers = 1;
+                    }
+                    case 3 -> {
+                        // Glass under water does not end the column.
+                        layerBuf[layerAt++] = SurfaceData.packLayer(2, glass);
+                        layers = 1;
+                    }
+                    default -> {
+                        // Water as deep as was recorded.
+                    }
+                }
+            } else {
+                surface = over[rng.nextInt(over.length)];
+                switch (rng.nextInt(4)) {
+                    case 0 -> {
+                        int ground = wide ? id(tinted[rng.nextInt(tinted.length)]) : grass;
+                        layerBuf[layerAt++] = SurfaceData.packLayer(1, ground);
+                        layers = 1;
+                    }
+                    case 1 -> {
                         layerBuf[layerAt++] = SurfaceData.packLayer(1, water);
                         layerBuf[layerAt++] = SurfaceData.packLayer(5, sand);
-                        count = 2;
-                    } // r == 2: over void / unknown below
+                        layers = 2;
+                    }
+                    case 2 -> {
+                        layerBuf[layerAt++] = SurfaceData.packLayer(2, glass);
+                        layerBuf[layerAt++] = SurfaceData.packLayer(3, leaves);
+                        layerBuf[layerAt++] = SurfaceData.packLayer(9, grass);
+                        layers = 3;
+                    }
+                    default -> {
+                        // Over the void, or over what was not recorded.
+                    }
                 }
-                int col = SurfaceData.packColumn(count, rng.nextInt(16));
-                columns[i] = rng.nextInt(5) == 0 ? SurfaceData.withUnknownBelow(col) : col;
             }
-            int[] layers = Arrays.copyOf(layerBuf, layerAt);
-            int[] expected = new int[SurfaceData.COLUMNS];
-            int[] actual = new int[SurfaceData.COLUMNS];
-            colorViaResolve(
-                    colorizer,
-                    packed,
-                    blocks,
-                    columns,
-                    layers,
-                    0,
-                    shade,
-                    floorShade,
-                    64,
-                    -32,
-                    expected);
-            colorizer.colorChunk(
-                    packed, blocks, columns, layers, 0, shade, floorShade, 64, -32, actual);
-            assertArrayEquals(expected, actual, "Mismatch in mode " + mode);
+            chunk.blocks[i] = SurfaceData.packBlock(surface, biome);
+            int column = SurfaceData.packColumn(layers, rng.nextInt(16));
+            chunk.columns[i] = rng.nextInt(5) == 0 ? SurfaceData.withUnknownBelow(column) : column;
+        }
+        chunk.layers = Arrays.copyOf(layerBuf, layerAt);
+        return chunk;
+    }
+
+    private static void assertSameColors(int[] expected, int[] actual, Chunk chunk, String what) {
+        for (int i = 0; i < expected.length; i++) {
+            if (expected[i] == actual[i]) continue;
+            fail(
+                    String.format(
+                            "%s: column %d (%s, %d layers, biome %d) is %08x, not %08x",
+                            what,
+                            i,
+                            Block.stateById(SurfaceData.blockState(chunk.blocks[i])),
+                            SurfaceData.layerCount(chunk.columns[i]),
+                            SurfaceData.blockBiome(chunk.blocks[i]),
+                            actual[i],
+                            expected[i]));
+        }
+    }
+
+    @Test
+    void chunksColorAsTheyDoColumnByColumn() {
+        Random rng = new Random(42);
+        int[] expected = new int[SurfaceData.COLUMNS];
+        int[] actual = new int[SurfaceData.COLUMNS];
+        for (int round = 0; round < 40; round++) {
+            for (int layout = 0; layout < BIOME_LAYOUTS; layout++) {
+                boolean wide = round % 2 == 1;
+                boolean wild = round % 4 >= 2;
+                Chunk c = randomChunk(rng, layout, wide, wild);
+                int originX = (rng.nextInt(200) - 100) << 4;
+                int originZ = (rng.nextInt(200) - 100) << 4;
+                String what = "round " + round + ", biome layout " + layout;
+                ColorizerReference.colorChunk(
+                        appearance,
+                        c.packed,
+                        c.blocks,
+                        c.columns,
+                        c.layers,
+                        0,
+                        c.shade,
+                        c.floorShade,
+                        originX,
+                        originZ,
+                        expected);
+                // Twice, so that what a chunk leaves in the thread's caches cannot leak into
+                // the next one.
+                for (int pass = 0; pass < 2; pass++) {
+                    colorizer.colorChunk(
+                            c.packed,
+                            c.blocks,
+                            c.columns,
+                            c.layers,
+                            0,
+                            c.shade,
+                            c.floorShade,
+                            originX,
+                            originZ,
+                            actual);
+                    assertSameColors(expected, actual, c, what + ", colorChunk");
+                    colorViaResolve(
+                            colorizer,
+                            c.packed,
+                            c.blocks,
+                            c.columns,
+                            c.layers,
+                            0,
+                            c.shade,
+                            c.floorShade,
+                            originX,
+                            originZ,
+                            actual);
+                    assertSameColors(expected, actual, c, what + ", resolve");
+                }
+            }
         }
     }
 }
