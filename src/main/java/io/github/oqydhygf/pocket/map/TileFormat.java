@@ -33,6 +33,7 @@ final class TileFormat {
     private static final int MAX_PALETTE = CHUNKS * COLUMNS * (1 + SurfaceData.MAX_LAYERS);
     private static final int MAX_NAME_BYTES = 1 << 16;
     private static final int MAX_RETAINED_STREAM = 512 << 10;
+    private static final int META_INITIAL_BYTES = 64 << 10;
 
     // Stream indices:
     // 0: states, 1: floor, 2: waterH, 3: counts, 4: botLayerSt,
@@ -1000,7 +1001,9 @@ final class TileFormat {
         }
         int compStart = in.position();
         in.slice(compLen);
-        byte[] metaBuf = new byte[rawLen];
+        // The declared size is only a claim: the buffer grows as data really arrives, so a small
+        // damaged or hostile file cannot make this allocate the whole limit.
+        byte[] metaBuf = new byte[Math.min(rawLen, META_INITIAL_BYTES)];
         Inflater inf = sc.metaInflater;
         inf.reset();
         inf.setInput(rawFile, compStart, compLen);
@@ -1008,7 +1011,12 @@ final class TileFormat {
             int pos = 0;
             while (!inf.finished()) {
                 if (pos == rawLen) throw new IOException("Metadata inflated past declared size");
-                int got = inf.inflate(metaBuf, pos, rawLen - pos);
+                if (pos == metaBuf.length) {
+                    metaBuf =
+                            Arrays.copyOf(
+                                    metaBuf, (int) Math.min(rawLen, (long) metaBuf.length * 2));
+                }
+                int got = inf.inflate(metaBuf, pos, metaBuf.length - pos);
                 if (got == 0 && (inf.needsInput() || inf.needsDictionary())) {
                     throw new IOException("Truncated compressed metadata");
                 }

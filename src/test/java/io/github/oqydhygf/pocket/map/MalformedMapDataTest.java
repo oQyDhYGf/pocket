@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Random;
 import java.util.zip.CRC32;
+import java.util.zip.Deflater;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import net.minecraft.SharedConstants;
@@ -331,6 +333,40 @@ final class MalformedMapDataTest {
             Files.write(bad, gzip(badLegacy));
             assertOnlyIOException(() -> MapTile.readFile(bad, -1, 2), badLegacy);
         }
+    }
+
+    @Test
+    void metadataClaimingAHugeSizeIsRejectedWithoutAllocatingIt() throws IOException {
+        // Reading a real tile first leaves this thread's scratch buffers allocated.
+        MapTile.readFile(writeSampleTile(), -1, 2);
+        byte[] zeros = new byte[1000];
+        Deflater deflater = new Deflater();
+        deflater.setInput(zeros);
+        deflater.finish();
+        byte[] deflated = new byte[200];
+        int deflatedLen = deflater.deflate(deflated);
+        deflater.end();
+        int claimed = 120 << 20;
+        MapBytes.Sink payload = new MapBytes.Sink(64);
+        payload.writeInt(0x554D4150);
+        payload.writeInt(TileFormat.LAYOUT);
+        payload.writeInt(SurfaceData.FORMAT);
+        payload.writeInt(-1);
+        payload.writeInt(2);
+        payload.writeByte(0);
+        payload.writeByte(1);
+        payload.writeVarInt(claimed);
+        payload.writeVarInt(deflatedLen);
+        payload.writeBytes(deflated, 0, deflatedLen);
+        Path bad = tempDir.resolve("claim.umap");
+        Files.write(bad, withCrc(Arrays.copyOf(payload.array(), payload.size())));
+
+        com.sun.management.ThreadMXBean threads =
+                (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long before = threads.getCurrentThreadAllocatedBytes();
+        assertThrows(IOException.class, () -> MapTile.readFile(bad, -1, 2));
+        long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+        assertTrue(allocated < claimed / 8, "allocated " + allocated + " bytes");
     }
 
     private static byte[] withCrc(byte[] payload) {
