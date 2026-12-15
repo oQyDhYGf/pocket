@@ -434,30 +434,12 @@ public final class SurfaceData {
                         int originX,
                         int originZ,
                         int[] out) {
-                    if (columns == null || layers == null || layers.length == 0) {
-                        for (int i = 0; i < COLUMNS; i++) {
-                            byte p = packed[i];
-                            if (p == 0) {
-                                out[i] = 0;
-                                continue;
-                            }
-                            if ((p & 0xFF) >> 2 == WATER_COLOR) {
-                                out[i] = WATER_DEEP_ARGB[MAX_WATER_DEPTH];
-                                continue;
-                            }
-                            int sh = shade[i];
-                            out[i] =
-                                    sh >= 128 && sh <= 255
-                                            ? SHADED_MAP_LUT[((p & 0xFC) << 5) | (sh - 128)]
-                                            : multiply(baseArgb(p), sh);
-                        }
-                        return;
-                    }
                     short @Nullable [] flags = null;
                     int @Nullable [] mapColors = null;
+                    boolean layered = columns != null && layers != null;
                     int at = 0;
                     for (int i = 0; i < COLUMNS; i++) {
-                        int count = layerCount(columns[blockOff + i]);
+                        int count = layered ? layerCount(columns[blockOff + i]) : 0;
                         int first = at;
                         at += count;
                         byte p = packed[i];
