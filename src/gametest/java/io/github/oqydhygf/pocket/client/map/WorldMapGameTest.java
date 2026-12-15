@@ -109,6 +109,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
                 testSharedWaypointInChat(context);
+                testRecordingOff(context, game);
             } finally {
                 context.setScreen(() -> null);
                 TestProbe.hostIsOperator = true;
@@ -946,6 +947,47 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.waitTicks(3);
         context.takeScreenshot("chat-shared-waypoint");
         context.setScreen(() -> null);
+    }
+
+    /**
+     * The block state recorded at a column of chunk (0, 0), or -1 while its tile is not in RAM (on
+     * the client thread).
+     */
+    private static int recordedState(int x, int z) {
+        MapTileStore store = PocketClient.map().store();
+        MapTile tile = store == null ? null : store.getLoadedTile("minecraft:overworld", 0, 0);
+        if (tile == null) return -1;
+        return SurfaceData.blockState(tile.blockAt(MapTile.localIndex(0, 0), x, z));
+    }
+
+    private static void testRecordingOff(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        int iron = Block.getId(Blocks.IRON_BLOCK.defaultBlockState());
+        int diamond = Block.getId(Blocks.DIAMOND_BLOCK.defaultBlockState());
+        game.getServer().runCommand("setblock 13 11 13 minecraft:iron_block");
+        game.getConnection().waitForClientboundPackets();
+        context.waitFor(client -> recordedState(13, 13) == iron, 100);
+
+        // Off: block changes are not saved, and nothing is asked of the server.
+        context.runOnClient(client -> PocketClient.settings().mapRecord.edit("false"));
+        context.waitTicks(2);
+        game.getServer().runCommand("setblock 13 11 13 minecraft:diamond_block");
+        game.getConnection().waitForClientboundPackets();
+        context.waitTicks(6);
+        check(
+                context.computeOnClient(client -> recordedState(13, 13)) == iron,
+                "A block change must not be recorded while recording is off");
+        check(
+                context.computeOnClient(
+                        client ->
+                                !PocketClient.map().syncAvailable()
+                                        && PocketClient.map().refreshProblem() != null),
+                "Nothing may be asked of the server while recording is off");
+
+        // On again: the chunks loaded meanwhile are recorded at once.
+        context.runOnClient(client -> PocketClient.settings().mapRecord.edit("true"));
+        context.waitFor(client -> recordedState(13, 13) == diamond, 100);
+        context.runOnClient(client -> PocketClient.settings().mapRecord.reset());
     }
 
     private static void testRecordingAndByteIdentity(

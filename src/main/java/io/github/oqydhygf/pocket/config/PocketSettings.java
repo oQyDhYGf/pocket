@@ -136,6 +136,7 @@ public final class PocketSettings {
     public final Setting<Double> mapSurfaceCacheMb;
     public final Setting<Double> mapVoxelCacheMb;
     public final Setting<Double> mapRefreshIntervalMinutes;
+    public final Setting<Boolean> mapRecord;
     public final Setting<Boolean> mapFillUnseen;
     public final Setting<Boolean> mapRefreshSaved;
     public final Setting<Boolean> mapFastSync;
@@ -1086,6 +1087,14 @@ public final class PocketSettings {
                                 16,
                                 true)
                         .inSection("Sphere visualization", 20);
+        mapRecord =
+                toggle(
+                                "map.record",
+                                "Map",
+                                "Record map",
+                                "Save the chunks you see, and those the server sends, to this world's map. Off, the map still shows what it has saved but adds nothing, and asks the server for nothing.",
+                                true)
+                        .inSection("Recording", -20);
         mapFillUnseen =
                 toggle(
                                 "map.fillUnseen",
@@ -1093,7 +1102,8 @@ public final class PocketSettings {
                                 "Fill unseen chunks from server",
                                 "On servers with Pocket that allow it, load map data for chunks you have not visited.",
                                 true)
-                        .inSection("Server sync", -10);
+                        .inSection("Server sync", -10)
+                        .requires(mapRecord);
         mapRefreshSaved =
                 toggle(
                                 "map.refreshSaved",
@@ -1101,7 +1111,8 @@ public final class PocketSettings {
                                 "Refresh saved chunks from server",
                                 "When the map stops moving, check saved chunks against the server and replace ones that changed while you were away.",
                                 true)
-                        .inSection("Server sync", -10);
+                        .inSection("Server sync", -10)
+                        .requires(mapRecord);
         mapRefreshIntervalMinutes =
                 number(
                                 "map.refreshIntervalMinutes",
@@ -1114,7 +1125,7 @@ public final class PocketSettings {
                                 true)
                         .withUnit("min")
                         .inSection("Server sync", -10)
-                        .requires(mapRefreshSaved);
+                        .requires(mapRecord, mapRefreshSaved);
         mapFastSync =
                 toggle(
                                 "map.fastSync",
@@ -1122,7 +1133,8 @@ public final class PocketSettings {
                                 "Fast map sync",
                                 "Sync the whole map as fast as the server can read it, past its usual rate limit. Needs the server's permission (operators by default), and keeps it busy while syncing, which can also slow other players' map views.",
                                 false)
-                        .inSection("Server sync", -10);
+                        .inSection("Server sync", -10)
+                        .requires(mapRecord);
         map2dStyle =
                 store.register(
                                 Setting.choice(

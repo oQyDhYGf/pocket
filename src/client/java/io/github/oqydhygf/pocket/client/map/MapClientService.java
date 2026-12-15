@@ -115,6 +115,8 @@ public final class MapClientService {
     private long appliedSurfaceCacheBytes;
     private long appliedVoxelCacheBytes;
     private int autosaveTicks;
+    // Whether recording was on at the last tick, to catch up on loaded chunks when it turns on.
+    private boolean recordingApplied = true;
 
     // Server sync state (surface requests + capabilities).
     private MapPayloads.Capabilities serverCaps;
@@ -174,6 +176,7 @@ public final class MapClientService {
      * when they can.
      */
     public @Nullable Component refreshProblem() {
+        if (!recording()) return UiText.component("Turn on Record map in the settings.");
         if (store == null) return UiText.component("The map is still opening.");
         if (!serverModActive()) {
             return UiText.component("Needs Pocket on the server.");
@@ -274,7 +277,8 @@ public final class MapClientService {
 
     /** Whether the server can sync the map: it runs Pocket with map sync, and lets you fill. */
     public boolean syncAvailable() {
-        if (store == null || !serverModActive() || !serverCaps.canFill()) return false;
+        if (!recording() || store == null || !serverModActive() || !serverCaps.canFill())
+            return false;
         try {
             return ClientPlayNetworking.canSend(MapPayloads.SyncRegionsRequest.TYPE);
         } catch (IllegalStateException exception) {
@@ -549,6 +553,7 @@ public final class MapClientService {
         voxelStream.setLiveUpdates(settings.mapLive3DUpdates.get());
         voxelStream.tick();
         synchronize(client);
+        applyRecording(client);
         if (store == null) return;
         // When the 2D map screen is open, render2DMap advances the epoch once per rendered frame
         // so low-FPS lag spikes cannot double-advance and evict visible tiles mid-frame.
@@ -595,7 +600,7 @@ public final class MapClientService {
             double centerChunkX,
             double centerChunkZ,
             long lastViewMoveNanos) {
-        if (store == null || viewedDim == null || !serverModActive()) return;
+        if (store == null || viewedDim == null || !recording() || !serverModActive()) return;
         MapPayloads.Capabilities caps = serverCapabilities();
         if (caps == null || !caps.canFill()) return;
         // A caverns key asks the same dimension for the surface under its roof.
@@ -910,6 +915,8 @@ public final class MapClientService {
      * @return how many chunk surfaces it saved
      */
     private int applySurfaces(String dim, long[] chunks, MapPayloads.SurfaceResponse payload) {
+        // Answers to requests sent before recording turned off.
+        if (!recording()) return 0;
         if (store == null) return 0;
         long nowMillis = System.currentTimeMillis();
         int saved = 0;
@@ -1095,9 +1102,33 @@ public final class MapClientService {
         notGeneratedUntilMillis.clear();
     }
 
+    /** Whether chunks are saved to the map ({@link PocketSettings#mapRecord}). */
+    public boolean recording() {
+        return settings.mapRecord.get();
+    }
+
+    /**
+     * Follows {@link #recording()}: turned off, what was waiting to be saved is dropped and the
+     * server is asked for nothing more; turned on, the chunks loaded meanwhile are recorded.
+     */
+    private void applyRecording(Minecraft client) {
+        boolean on = recording();
+        if (on == recordingApplied) return;
+        recordingApplied = on;
+        if (!on) {
+            dirtyColumns.clear();
+            dirtyLight.clear();
+            cancelViewRequests();
+            refresh.cancel();
+            sync.cancel();
+        } else if (store != null && level != null) {
+            recordCurrentlyLoadedChunks(client, level);
+        }
+    }
+
     public void chunkLoaded(ClientLevel source, LevelChunk chunk) {
         if (source != level || store == null || currentDimension == null) return;
-        recordChunk(chunk);
+        if (recording()) recordChunk(chunk);
         // The chunk may have changed while it was out of range; refresh its 3D data in place.
         voxelStream.markStale(currentDimension, chunk.getPos().x(), chunk.getPos().z(), true);
     }
@@ -1107,6 +1138,7 @@ public final class MapClientService {
         int cx = pos.getX() >> 4;
         int cz = pos.getZ() >> 4;
         voxelStream.markStale(currentDimension, cx, cz);
+        if (!recording()) return;
         long chunkKey = ChunkPos.pack(cx, cz);
         long[] mask = dirtyColumns.get(chunkKey);
         if (mask == null) {
@@ -1123,7 +1155,7 @@ public final class MapClientService {
      * torch deep underground). The 3D view draws no light, so it keeps its data.
      */
     public void lightChanged(ClientLevel source, int chunkX, int chunkZ) {
-        if (source != level || store == null) return;
+        if (source != level || store == null || !recording()) return;
         dirtyLight.add(ChunkPos.pack(chunkX, chunkZ));
     }
 
@@ -1297,7 +1329,7 @@ public final class MapClientService {
     }
 
     private void recordCurrentlyLoadedChunks(Minecraft client, ClientLevel targetLevel) {
-        if (client.player == null) return;
+        if (client.player == null || !recording()) return;
         ChunkPos center = client.player.chunkPosition();
         int radius = Math.max(2, client.options.getEffectiveRenderDistance() + 2);
         ChunkTrackingView.of(center, radius)
