@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.zip.CRC32;
+import java.util.zip.DataFormatException;
+import java.util.zip.Deflater;
+import java.util.zip.Inflater;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,23 +29,24 @@ final class TileFormat {
     private static final int CHUNKS = MapTile.CHUNKS_PER_TILE;
     private static final int COLUMNS = SurfaceData.COLUMNS;
     private static final int SIDE = MapTile.TILE_CHUNKS;
-    private static final int NUM_STREAMS = 9;
+    private static final int NUM_STREAMS = 10;
     private static final int MAX_PALETTE = CHUNKS * COLUMNS * (1 + SurfaceData.MAX_LAYERS);
     private static final int MAX_NAME_BYTES = 1 << 16;
     private static final int MAX_RETAINED_STREAM = 512 << 10;
 
     // Stream indices:
     // 0: states, 1: floor, 2: waterH, 3: counts, 4: botLayerSt,
-    // 5: midLayerSt, 6: layerDepth, 7: biomes, 8: light
+    // 5: midLayerSt, 6: lastDepth, 7: midDepth, 8: biomes, 9: light
     private static final int STR_STATES = 0;
     private static final int STR_FLOOR = 1;
     private static final int STR_WATER_H = 2;
     private static final int STR_COUNTS = 3;
     private static final int STR_BOT_ST = 4;
     private static final int STR_MID_ST = 5;
-    private static final int STR_LAYER_D = 6;
-    private static final int STR_BIOMES = 7;
-    private static final int STR_LIGHT = 8;
+    private static final int STR_LAST_D = 6;
+    private static final int STR_MID_D = 7;
+    private static final int STR_BIOMES = 8;
+    private static final int STR_LIGHT = 9;
 
     private static final int CHUNK_HAS_LAYERS = 1;
     private static final int CHUNK_CUSTOM_LIGHT = 2;
@@ -66,8 +70,12 @@ final class TileFormat {
         final int[] cBot = new int[COLUMNS + 16];
         final int[] cBiome = new int[COLUMNS];
         final int[] cBase = new int[COLUMNS];
+        final int[] cLight = new int[COLUMNS];
         final int[] cLayers = new int[SurfaceData.MAX_CHUNK_LAYERS];
         final int[] cQBiome = new int[16];
+        final Deflater metaDeflater = new Deflater(3);
+        final Inflater metaInflater = new Inflater();
+        final byte[] metaTmp = new byte[16384];
         final int[] southState = new int[MapTile.TILE_PIXELS];
         final int[] nextSouthState = new int[MapTile.TILE_PIXELS];
         final int[] southFloor = new int[MapTile.TILE_PIXELS];
@@ -84,7 +92,7 @@ final class TileFormat {
         final int[] posOfLocal = new int[CHUNKS];
         final int[] ptrs = new int[NUM_STREAMS];
         final int[] decLen = new int[NUM_STREAMS];
-        final int[] regs = new int[6]; // wS, wF, wH, wBot, wD, wL
+        final int[] regs = new int[6]; // wS, wF, wH, wBot, wD, wMid
 
         Scratch() {
             for (int i = 0; i < NUM_STREAMS; i++) {
@@ -436,7 +444,7 @@ final class TileFormat {
         int wH = 62;
         int wBot = 0;
         int wD = 1;
-        int wL = 0;
+        int wMid = 0;
         int[] southState = sc.southState;
         int[] nextSouthState = sc.nextSouthState;
         int[] southFloor = sc.southFloor;
@@ -448,6 +456,7 @@ final class TileFormat {
         Arrays.fill(prevRowPres, false);
         int[] cFloor = sc.cFloor;
         int[] cBot = sc.cBot;
+        int[] cLight = sc.cLight;
         int[] cQBiome = sc.cQBiome;
 
         for (int cz = 0; cz < SIDE; cz++) {
@@ -484,8 +493,10 @@ final class TileFormat {
                 int[] chLayers = layers[p];
                 byte[] sMS = sc.ensureEnc(STR_MID_ST, chLayers.length);
                 int nMS = sc.encLen[STR_MID_ST];
-                byte[] sLD = sc.ensureEnc(STR_LAYER_D, chLayers.length + COLUMNS);
-                int nLD = sc.encLen[STR_LAYER_D];
+                byte[] sLD = sc.ensureEnc(STR_LAST_D, COLUMNS);
+                int nLD = sc.encLen[STR_LAST_D];
+                byte[] sMD = sc.ensureEnc(STR_MID_D, chLayers.length);
+                int nMD = sc.encLen[STR_MID_D];
                 byte[] sBi = sc.ensureEnc(STR_BIOMES, COLUMNS + 16);
                 int nBi = sc.encLen[STR_BIOMES];
                 byte[] sLt = sc.ensureEnc(STR_LIGHT, COLUMNS);
@@ -785,16 +796,18 @@ final class TileFormat {
                                         prevLst = mlst;
                                         prevBs = ls;
                                     }
-                                    if (ls < 255) sMS[nMS++] = (byte) ls;
+                                    if (ls == wMid) sMS[nMS++] = 0;
+                                    else if (ls < 254) sMS[nMS++] = (byte) (ls + 1);
                                     else {
                                         sMS[nMS++] = (byte) 255;
-                                        escapes.writeVarInt(ls - 255);
+                                        escapes.writeVarInt(ls - 254);
                                     }
+                                    wMid = ls;
                                     int d = SurfaceData.layerDepth(lw);
                                     int dz = zigzag(prevD - d - 1);
-                                    if (dz < 254) sLD[nLD++] = (byte) dz;
+                                    if (dz < 254) sMD[nMD++] = (byte) dz;
                                     else {
-                                        sLD[nLD++] = (byte) 254;
+                                        sMD[nMD++] = (byte) 254;
                                         escapes.writeVarInt(dz - 254);
                                     }
                                     prevD = d;
@@ -818,11 +831,25 @@ final class TileFormat {
 
                 if (customLight) {
                     for (int c = 0; c < COLUMNS; c++) {
-                        int lt = SurfaceData.columnLight(columns[off + c]);
-                        if (lt == modeLight[colState[off + c]]) sLt[nLt++] = 0;
-                        else if (lt == wL) sLt[nLt++] = 1;
-                        else sLt[nLt++] = (byte) (2 + lt);
-                        wL = lt;
+                        cLight[c] = SurfaceData.columnLight(columns[off + c]);
+                    }
+                    sLt[nLt++] = (byte) zigzag(cLight[0] - modeLight[colState[off]]);
+                    for (int lx = 1; lx < 16; lx++) {
+                        sLt[nLt++] = (byte) zigzag(cLight[lx] - cLight[lx - 1]);
+                    }
+                    for (int lz = 1; lz < 16; lz++) {
+                        int row = lz << 4;
+                        sLt[nLt++] = (byte) zigzag(cLight[row] - cLight[row - 16]);
+                        for (int lx = 1; lx < 16; lx++) {
+                            int c = row + lx;
+                            int w = cLight[c - 1];
+                            int n = cLight[c - 16];
+                            int nw = cLight[c - 17];
+                            int min = Math.min(w, n);
+                            int max = Math.max(w, n);
+                            int pred = nw >= max ? min : (nw <= min ? max : w + n - nw);
+                            sLt[nLt++] = (byte) zigzag(cLight[c] - pred);
+                        }
                     }
                 }
                 if (unifH) wH = h0;
@@ -833,7 +860,8 @@ final class TileFormat {
                 sc.encLen[STR_COUNTS] = nCt;
                 sc.encLen[STR_BOT_ST] = nBS;
                 sc.encLen[STR_MID_ST] = nMS;
-                sc.encLen[STR_LAYER_D] = nLD;
+                sc.encLen[STR_LAST_D] = nLD;
+                sc.encLen[STR_MID_D] = nMD;
                 sc.encLen[STR_BIOMES] = nBi;
                 sc.encLen[STR_LIGHT] = nLt;
             }
@@ -843,42 +871,36 @@ final class TileFormat {
             System.arraycopy(nextSouthBot, 0, southBot, 0, MapTile.TILE_PIXELS);
         }
 
-        // Assemble final file bytes: header + metadata + 9 rANS streams + CRC-32 trailer.
-        MapBytes.Sink out = new MapBytes.Sink(Math.max(4096, present * 128));
-        out.writeInt(fileMagic);
-        out.writeInt(LAYOUT);
-        out.writeInt(SurfaceData.FORMAT);
-        out.writeInt(snap.tileX());
-        out.writeInt(snap.tileZ());
-        out.writeByte(hasNoHeight ? 1 : 0);
-
-        out.writeVarInt(named);
+        // Assemble metadata block (palettes, state tables, bitmap, stamps, chunk meta, exceptions,
+        // escapes) and deflate it when smaller.
+        MapBytes.Sink meta = new MapBytes.Sink(Math.max(1024, present * 12));
+        meta.writeVarInt(named);
         byte[] prevBytes = new byte[0];
         for (int i = 1; i <= named; i++) {
-            prevBytes = writeNamePrefixed(out, stateNamesArr[i], prevBytes);
-            out.writeByte(paletteColors[i]);
+            prevBytes = writeNamePrefixed(meta, stateNamesArr[i], prevBytes);
+            meta.writeByte(paletteColors[i]);
         }
         for (int i = 0; i <= named; i++) {
-            out.writeByte(
+            meta.writeByte(
                     (fixedCount[i] ? STATE_FIXED_COUNT : 0)
                             | (fixedDepthOne[i] ? STATE_FIXED_DEPTH_ONE : 0)
                             | (flatTop[i] ? STATE_FLAT_TOP : 0)
                             | (fixedBot[i] ? STATE_FIXED_BOT : 0)
                             | (modeLight[i] << 4));
-            out.writeByte(modeCount[i]);
-            out.writeVarInt(hasBot[i] ? modeBot[i] + 1 : 0);
+            meta.writeByte(modeCount[i]);
+            meta.writeVarInt(hasBot[i] ? modeBot[i] + 1 : 0);
         }
-        out.writeVarInt(biomeCount);
+        meta.writeVarInt(biomeCount);
         prevBytes = new byte[0];
         for (int i = 1; i <= biomeCount; i++) {
-            prevBytes = writeNamePrefixed(out, biomeNamesArr[i], prevBytes);
+            prevBytes = writeNamePrefixed(meta, biomeNamesArr[i], prevBytes);
         }
 
         byte[] map = new byte[CHUNKS / 8];
         for (int local = 0; local < CHUNKS; local++) {
             if (posOfLocal[local] >= 0) map[local >>> 3] |= (byte) (1 << (local & 7));
         }
-        out.writeBytes(map, 0, map.length);
+        meta.writeBytes(map, 0, map.length);
 
         boolean anyStamp = false;
         for (int i = 0; i < present; i++) {
@@ -888,28 +910,38 @@ final class TileFormat {
             }
         }
         if (!anyStamp) {
-            out.writeByte(0);
+            meta.writeByte(0);
         } else {
-            out.writeByte(1);
+            meta.writeByte(1);
             long prevS = 0;
             long prevDelta = 0;
             for (int i = 0; i < present; i++) {
                 long st = snap.presentStamps()[i];
                 long delta = st - prevS;
-                out.writeVarLong(zigzag(delta - prevDelta));
+                meta.writeVarLong(zigzag(delta - prevDelta));
                 prevDelta = delta;
                 prevS = st;
             }
         }
-        out.writeVarInt(chunkMeta.size());
-        out.writeBytes(chunkMeta.array(), 0, chunkMeta.size());
-        out.writeVarInt(exceptions);
+        meta.writeVarInt(chunkMeta.size());
+        meta.writeBytes(chunkMeta.array(), 0, chunkMeta.size());
+        meta.writeVarInt(exceptions);
         if (exceptions > 0) {
-            out.writeVarInt(colorEx.size());
-            out.writeBytes(colorEx.array(), 0, colorEx.size());
+            meta.writeVarInt(colorEx.size());
+            meta.writeBytes(colorEx.array(), 0, colorEx.size());
         }
-        out.writeVarInt(escapes.size());
-        if (escapes.size() > 0) out.writeBytes(escapes.array(), 0, escapes.size());
+        meta.writeVarInt(escapes.size());
+        if (escapes.size() > 0) meta.writeBytes(escapes.array(), 0, escapes.size());
+
+        // Assemble final file bytes: fixed header + compressed metadata + 10 rANS streams + CRC-32.
+        MapBytes.Sink out = new MapBytes.Sink(Math.max(4096, present * 128));
+        out.writeInt(fileMagic);
+        out.writeInt(LAYOUT);
+        out.writeInt(SurfaceData.FORMAT);
+        out.writeInt(snap.tileX());
+        out.writeInt(snap.tileZ());
+        out.writeByte(hasNoHeight ? 1 : 0);
+        writeCompressedMeta(out, meta.array(), meta.size(), sc);
 
         for (int k = 0; k < NUM_STREAMS; k++) TileRans.encode(sc.enc[k], sc.encLen[k], out);
         sc.trimOversized();
@@ -918,6 +950,77 @@ final class TileFormat {
         crc.update(out.array(), 0, out.size());
         out.writeInt((int) crc.getValue());
         return out;
+    }
+
+    private static void writeCompressedMeta(MapBytes.Sink out, byte[] raw, int rawLen, Scratch sc) {
+        if (rawLen < 64) {
+            out.writeByte(0);
+            out.writeVarInt(rawLen);
+            out.writeBytes(raw, 0, rawLen);
+            return;
+        }
+        Deflater def = sc.metaDeflater;
+        def.reset();
+        def.setInput(raw, 0, rawLen);
+        def.finish();
+        MapBytes.Sink comp = new MapBytes.Sink(rawLen);
+        byte[] tmp = sc.metaTmp;
+        while (!def.finished()) {
+            int n = def.deflate(tmp, 0, tmp.length);
+            if (n > 0) comp.writeBytes(tmp, 0, n);
+        }
+        if (comp.size() + 4 < rawLen) {
+            out.writeByte(1);
+            out.writeVarInt(rawLen);
+            out.writeVarInt(comp.size());
+            out.writeBytes(comp.array(), 0, comp.size());
+        } else {
+            out.writeByte(0);
+            out.writeVarInt(rawLen);
+            out.writeBytes(raw, 0, rawLen);
+        }
+    }
+
+    private static MapBytes readCompressedMeta(MapBytes in, byte[] rawFile, Scratch sc)
+            throws IOException {
+        int mode = in.readUnsignedByte();
+        int rawLen = in.readVarInt();
+        if (rawLen < 0 || rawLen > MapBytes.MAX_FILE_BYTES) {
+            throw new IOException("Invalid metadata length: " + rawLen);
+        }
+        if (mode == 0) {
+            return in.slice(rawLen);
+        }
+        if (mode != 1) {
+            throw new IOException("Invalid metadata mode: " + mode);
+        }
+        int compLen = in.readVarInt();
+        if (compLen < 0 || compLen > in.remaining()) {
+            throw new IOException("Invalid compressed metadata length: " + compLen);
+        }
+        int compStart = in.position();
+        in.slice(compLen);
+        byte[] metaBuf = new byte[rawLen];
+        Inflater inf = sc.metaInflater;
+        inf.reset();
+        inf.setInput(rawFile, compStart, compLen);
+        try {
+            int pos = 0;
+            while (!inf.finished()) {
+                if (pos == rawLen) throw new IOException("Metadata inflated past declared size");
+                int got = inf.inflate(metaBuf, pos, rawLen - pos);
+                if (got == 0 && (inf.needsInput() || inf.needsDictionary())) {
+                    throw new IOException("Truncated compressed metadata");
+                }
+                pos += got;
+            }
+            if (pos != rawLen || inf.getRemaining() != 0) {
+                throw new IOException("Compressed metadata size mismatch");
+            }
+        } catch (DataFormatException e) {
+            throw new IOException("Corrupt compressed metadata", e);
+        }
+        return new MapBytes(metaBuf, 0, rawLen);
     }
 
     /**
@@ -957,8 +1060,11 @@ final class TileFormat {
         if ((tileFlags & ~1) != 0) throw new IOException("Invalid tile flags: " + tileFlags);
         boolean hasNoHeight = (tileFlags & 1) != 0;
 
-        int named = in.readVarInt();
-        if (named < 0 || named > MAX_PALETTE || named > in.remaining() / 3) {
+        Scratch sc = SCRATCH.get();
+        MapBytes meta = readCompressedMeta(in, data, sc);
+
+        int named = meta.readVarInt();
+        if (named < 0 || named > MAX_PALETTE || named > meta.remaining() / 3) {
             throw new IOException("Invalid block palette size: " + named);
         }
         int[] stateIds = new int[named + 1];
@@ -966,12 +1072,12 @@ final class TileFormat {
         byte[] nameBuf = new byte[256];
         int prevLen = 0;
         for (int i = 1; i <= named; i++) {
-            int shared = in.readVarInt();
-            int suffix = in.readVarInt();
+            int shared = meta.readVarInt();
+            int suffix = meta.readVarInt();
             if (shared < 0
                     || shared > prevLen
                     || suffix < 0
-                    || suffix > in.remaining()
+                    || suffix > meta.remaining()
                     || shared + suffix > MAX_NAME_BYTES) {
                 throw new IOException("Invalid block name prefix/length");
             }
@@ -979,10 +1085,10 @@ final class TileFormat {
             if (nameBuf.length < total) {
                 nameBuf = Arrays.copyOf(nameBuf, Math.max(nameBuf.length * 2, total));
             }
-            in.readFully(nameBuf, shared, suffix);
+            meta.readFully(nameBuf, shared, suffix);
             prevLen = total;
             stateIds[i] = names.id(new String(nameBuf, 0, total, StandardCharsets.UTF_8));
-            int color = in.readUnsignedByte();
+            int color = meta.readUnsignedByte();
             if (color >= 64) throw new IOException("Invalid map color: " + color);
             paletteColors[i] = color;
         }
@@ -1000,19 +1106,19 @@ final class TileFormat {
         char[] modeColChar = new char[named + 1];
 
         for (int i = 0; i <= named; i++) {
-            int flags = in.readUnsignedByte();
+            int flags = meta.readUnsignedByte();
             boolean fc = (flags & STATE_FIXED_COUNT) != 0;
             fixedDepthOne[i] = (flags & STATE_FIXED_DEPTH_ONE) != 0;
             flatTop[i] = (flags & STATE_FLAT_TOP) != 0;
             fixedBot[i] = (flags & STATE_FIXED_BOT) != 0;
             modeLight[i] = flags >>> 4;
-            int mc = in.readUnsignedByte();
+            int mc = meta.readUnsignedByte();
             if ((mc & ~0x1F) != 0 || (mc & 0xF) > SurfaceData.MAX_LAYERS) {
                 throw new IOException("Invalid mode count: " + mc);
             }
             modeCount[i] = mc;
             stateFixedCode[i] = fc ? (byte) mc : (byte) -1;
-            int mb = in.readVarInt();
+            int mb = meta.readVarInt();
             if (mb < 0 || mb > named + 1) {
                 throw new IOException("Invalid mode floor state: " + mb);
             }
@@ -1032,20 +1138,20 @@ final class TileFormat {
             }
         }
 
-        int biomeCount = in.readVarInt();
-        if (biomeCount < 0 || biomeCount > MAX_PALETTE || biomeCount > in.remaining() / 2) {
+        int biomeCount = meta.readVarInt();
+        if (biomeCount < 0 || biomeCount > MAX_PALETTE || biomeCount > meta.remaining() / 2) {
             throw new IOException("Invalid biome palette size: " + biomeCount);
         }
         int[] biomeIds = new int[biomeCount + 1];
         biomeIds[0] = -1;
         prevLen = 0;
         for (int i = 1; i <= biomeCount; i++) {
-            int shared = in.readVarInt();
-            int suffix = in.readVarInt();
+            int shared = meta.readVarInt();
+            int suffix = meta.readVarInt();
             if (shared < 0
                     || shared > prevLen
                     || suffix < 0
-                    || suffix > in.remaining()
+                    || suffix > meta.remaining()
                     || shared + suffix > MAX_NAME_BYTES) {
                 throw new IOException("Invalid biome name prefix/length");
             }
@@ -1053,14 +1159,13 @@ final class TileFormat {
             if (nameBuf.length < total) {
                 nameBuf = Arrays.copyOf(nameBuf, Math.max(nameBuf.length * 2, total));
             }
-            in.readFully(nameBuf, shared, suffix);
+            meta.readFully(nameBuf, shared, suffix);
             prevLen = total;
             biomeIds[i] = biomeNames.id(new String(nameBuf, 0, total, StandardCharsets.UTF_8));
         }
 
-        Scratch sc = SCRATCH.get();
         byte[] map = new byte[CHUNKS / 8];
-        in.readFully(map, 0, map.length);
+        meta.readFully(map, 0, map.length);
         int[] posOfLocal = sc.posOfLocal;
         short[] presentIndices = new short[CHUNKS];
         int present = 0;
@@ -1075,7 +1180,7 @@ final class TileFormat {
         presentIndices = Arrays.copyOf(presentIndices, present);
 
         long[] stamps = new long[present];
-        int hasStamps = in.readUnsignedByte();
+        int hasStamps = meta.readUnsignedByte();
         if (hasStamps != 0 && hasStamps != 1) {
             throw new IOException("Invalid stamps flag: " + hasStamps);
         }
@@ -1083,23 +1188,24 @@ final class TileFormat {
             long prevS = 0;
             long prevDelta = 0;
             for (int i = 0; i < present; i++) {
-                long dd = in.readVarLong();
+                long dd = meta.readVarLong();
                 prevDelta += unzigzag(dd);
                 prevS += prevDelta;
                 stamps[i] = resample ? 0L : prevS;
             }
         }
 
-        MapBytes chunkMeta = in.slice(in.readVarInt());
+        MapBytes chunkMeta = meta.slice(meta.readVarInt());
         int maxCols = present * COLUMNS;
-        int exceptions = in.readVarInt();
+        int exceptions = meta.readVarInt();
         if (exceptions < 0 || exceptions > maxCols) {
             throw new IOException("Invalid color exception count: " + exceptions);
         }
-        MapBytes colorEx = exceptions > 0 ? in.slice(in.readVarInt()) : null;
-        int escLen = in.readVarInt();
+        MapBytes colorEx = exceptions > 0 ? meta.slice(meta.readVarInt()) : null;
+        int escLen = meta.readVarInt();
         if (escLen < 0) throw new IOException("Invalid escape length: " + escLen);
-        MapBytes escIn = escLen > 0 ? in.slice(escLen) : null;
+        MapBytes escIn = escLen > 0 ? meta.slice(escLen) : null;
+        meta.requireEnd();
 
         int maxLayers = present * SurfaceData.MAX_CHUNK_LAYERS;
         int[] caps = {
@@ -1109,6 +1215,7 @@ final class TileFormat {
             maxCols,
             maxCols,
             maxLayers,
+            maxCols,
             maxLayers,
             present * (COLUMNS + 16),
             maxCols
@@ -1443,17 +1550,48 @@ final class TileFormat {
                         if (pLT + COLUMNS > decLen[STR_LIGHT]) {
                             throw new EOFException("Truncated light stream");
                         }
-                        int wL = regs[5];
-                        for (int c = 0; c < COLUMNS; c++) {
-                            int tok = lightStr[pLT++] & 0xFF;
-                            if (tok > 17) throw new IOException("Invalid light token: " + tok);
-                            int lt = tok == 0 ? modeLight[cState[16 + c]] : tok == 1 ? wL : tok - 2;
-                            wL = lt;
-                            int col = columns[off + c];
-                            columns[off + c] = (char) ((col & ~0xF0) | (lt << 4));
+                        int[] cLight = sc.cLight;
+                        int z0 = lightStr[pLT++] & 0xFF;
+                        if (z0 > 30) throw new IOException("Invalid light residual: " + z0);
+                        int l0 = modeLight[cState[16]] + unzigzag(z0);
+                        if ((l0 & ~15) != 0) throw new IOException("Light out of range: " + l0);
+                        cLight[0] = l0;
+                        columns[off] = (char) ((columns[off] & ~0xF0) | (l0 << 4));
+                        for (int lx = 1; lx < 16; lx++) {
+                            int z = lightStr[pLT++] & 0xFF;
+                            if (z > 30) throw new IOException("Invalid light residual: " + z);
+                            int lt = cLight[lx - 1] + unzigzag(z);
+                            if ((lt & ~15) != 0) throw new IOException("Light out of range: " + lt);
+                            cLight[lx] = lt;
+                            columns[off + lx] = (char) ((columns[off + lx] & ~0xF0) | (lt << 4));
+                        }
+                        for (int lz = 1; lz < 16; lz++) {
+                            int row = lz << 4;
+                            int zr = lightStr[pLT++] & 0xFF;
+                            if (zr > 30) throw new IOException("Invalid light residual: " + zr);
+                            int lr = cLight[row - 16] + unzigzag(zr);
+                            if ((lr & ~15) != 0) throw new IOException("Light out of range: " + lr);
+                            cLight[row] = lr;
+                            columns[off + row] = (char) ((columns[off + row] & ~0xF0) | (lr << 4));
+                            for (int lx = 1; lx < 16; lx++) {
+                                int c = row + lx;
+                                int w = cLight[c - 1];
+                                int n = cLight[c - 16];
+                                int nw = cLight[c - 17];
+                                int min = Math.min(w, n);
+                                int max = Math.max(w, n);
+                                int pred = nw >= max ? min : (nw <= min ? max : w + n - nw);
+                                int z = lightStr[pLT++] & 0xFF;
+                                if (z > 30) throw new IOException("Invalid light residual: " + z);
+                                int lt = pred + unzigzag(z);
+                                if ((lt & ~15) != 0) {
+                                    throw new IOException("Light out of range: " + lt);
+                                }
+                                cLight[c] = lt;
+                                columns[off + c] = (char) ((columns[off + c] & ~0xF0) | (lt << 4));
+                            }
                         }
                         ptrs[STR_LIGHT] = pLT;
-                        regs[5] = wL;
                     }
                     if (unifH) regs[2] = unifHVal;
                 }
@@ -1819,16 +1957,17 @@ final class TileFormat {
         byte[] countsStr = dec[STR_COUNTS];
         byte[] botStr = dec[STR_BOT_ST];
         byte[] midStr = dec[STR_MID_ST];
-        byte[] layerDStr = dec[STR_LAYER_D];
+        byte[] midDStr = dec[STR_MID_D];
         int pCV = ptrs[STR_COUNTS];
         int pBS = ptrs[STR_BOT_ST];
         int pMS = ptrs[STR_MID_ST];
-        int pLD = ptrs[STR_LAYER_D];
+        int pMD = ptrs[STR_MID_D];
         int lenCV = decLen[STR_COUNTS];
         int lenBS = decLen[STR_BOT_ST];
         int lenMS = decLen[STR_MID_ST];
-        int lenLD = decLen[STR_LAYER_D];
+        int lenMD = decLen[STR_MID_D];
         int wBot = regs[3];
+        int wMid = regs[5];
         int fc = stateFixedCode[unifS];
         int mc = modeCount[unifS];
         int mb = modeBot[unifS];
@@ -1839,7 +1978,7 @@ final class TileFormat {
         if (escIn == null && surfColored && fc < 0 && !fb) {
             if (pCV + COLUMNS > lenCV) throw new EOFException("Truncated counts stream");
             int maxBotTok = Math.min(named + 3, 254);
-            int maxMidTok = Math.min(named, 254);
+            int maxMidTok = Math.min(named + 1, 254);
             for (int c = 0; c < COLUMNS; c++) {
                 int cSym = countsStr[pCV++] & 0xFF;
                 int code = cSym == 0 ? mc : (cSym == mc ? 0 : cSym);
@@ -1864,7 +2003,7 @@ final class TileFormat {
                     if (lastDepth < 1 || lastDepth > SurfaceData.MAX_DEPTH) {
                         throw new IOException("Invalid layer depth: " + lastDepth);
                     }
-                    if (pBS >= lenBS || pMS >= lenMS || pLD >= lenLD) {
+                    if (pBS >= lenBS || pMS >= lenMS || pMD >= lenMD) {
                         throw new EOFException("Truncated layer stream");
                     }
                     int tok = botStr[pBS++] & 0xFF;
@@ -1872,9 +2011,11 @@ final class TileFormat {
                     int botState =
                             tok == 0 ? wBot : (tok == 1 ? cBot[c] : (tok == 2 ? mb : tok - 3));
                     cBot[16 + c] = wBot = botState;
-                    int ls = midStr[pMS++] & 0xFF;
-                    if (ls > maxMidTok) throw new IOException("Invalid mid state token: " + ls);
-                    int dz = layerDStr[pLD++] & 0xFF;
+                    int mt = midStr[pMS++] & 0xFF;
+                    if (mt > maxMidTok) throw new IOException("Invalid mid state token: " + mt);
+                    int ls = mt == 0 ? wMid : mt - 1;
+                    wMid = ls;
+                    int dz = midDStr[pMD++] & 0xFF;
                     if (dz >= 254) throw new IOException("Unexpected layer depth escape");
                     int d0 = lastDepth - 1 - unzigzag(dz);
                     if (d0 < 1 || d0 > SurfaceData.MAX_DEPTH) {
@@ -1888,7 +2029,7 @@ final class TileFormat {
                     if (lastDepth < 1 || lastDepth > SurfaceData.MAX_DEPTH) {
                         throw new IOException("Invalid layer depth: " + lastDepth);
                     }
-                    if (pBS >= lenBS || pMS + cnt - 1 > lenMS || pLD + cnt - 1 > lenLD) {
+                    if (pBS >= lenBS || pMS + cnt - 1 > lenMS || pMD + cnt - 1 > lenMD) {
                         throw new EOFException("Truncated layer stream");
                     }
                     int tok = botStr[pBS++] & 0xFF;
@@ -1899,9 +2040,11 @@ final class TileFormat {
                     cLayers[lc + cnt - 1] = SurfaceData.packLayer(lastDepth, stateIds[botState]);
                     int prevD = lastDepth;
                     for (int k = cnt - 2; k >= 0; k--) {
-                        int ls = midStr[pMS++] & 0xFF;
-                        if (ls > maxMidTok) throw new IOException("Invalid mid state token: " + ls);
-                        int dz = layerDStr[pLD++] & 0xFF;
+                        int mt = midStr[pMS++] & 0xFF;
+                        if (mt > maxMidTok) throw new IOException("Invalid mid state token: " + mt);
+                        int ls = mt == 0 ? wMid : mt - 1;
+                        wMid = ls;
+                        int dz = midDStr[pMD++] & 0xFF;
                         if (dz >= 254) throw new IOException("Unexpected layer depth escape");
                         int d = prevD - 1 - unzigzag(dz);
                         if (d < 1 || d > SurfaceData.MAX_DEPTH) {
@@ -1923,8 +2066,9 @@ final class TileFormat {
             ptrs[STR_COUNTS] = pCV;
             ptrs[STR_BOT_ST] = pBS;
             ptrs[STR_MID_ST] = pMS;
-            ptrs[STR_LAYER_D] = pLD;
+            ptrs[STR_MID_D] = pMD;
             regs[3] = wBot;
+            regs[5] = wMid;
             return lc;
         }
 
@@ -1979,21 +2123,26 @@ final class TileFormat {
                     int prevD = lastDepth;
                     int topColor = 0;
                     for (int k = cnt - 2; k >= 0; k--) {
-                        if (pMS >= lenMS || pLD >= lenLD) {
+                        if (pMS >= lenMS || pMD >= lenMD) {
                             throw new EOFException("Truncated layer stream");
                         }
-                        int ls = midStr[pMS++] & 0xFF;
-                        if (ls == 255) {
+                        int mt = midStr[pMS++] & 0xFF;
+                        int ls;
+                        if (mt == 255) {
                             if (escIn == null) throw new IOException("Unexpected mid state escape");
                             int extra = escIn.readVarInt();
-                            if (extra < 0 || extra > named - 255) {
+                            if (extra < 0 || extra > named - 254) {
                                 throw new IOException("Escaped mid state out of range");
                             }
-                            ls = 255 + extra;
-                        } else if (ls > named) {
-                            throw new IOException("Mid state out of range: " + ls);
+                            ls = 254 + extra;
+                        } else {
+                            ls = mt == 0 ? wMid : mt - 1;
+                            if (ls > named) {
+                                throw new IOException("Mid state out of range: " + ls);
+                            }
                         }
-                        int dz = layerDStr[pLD++] & 0xFF;
+                        wMid = ls;
+                        int dz = midDStr[pMD++] & 0xFF;
                         if (dz == 255) throw new IOException("Invalid layer depth token");
                         if (dz == 254) {
                             if (escIn == null) throw new IOException("Unexpected depth escape");
@@ -2026,8 +2175,9 @@ final class TileFormat {
         ptrs[STR_COUNTS] = pCV;
         ptrs[STR_BOT_ST] = pBS;
         ptrs[STR_MID_ST] = pMS;
-        ptrs[STR_LAYER_D] = pLD;
+        ptrs[STR_MID_D] = pMD;
         regs[3] = wBot;
+        regs[5] = wMid;
         return lc;
     }
 
@@ -2065,20 +2215,24 @@ final class TileFormat {
         byte[] countsStr = dec[STR_COUNTS];
         byte[] botStr = dec[STR_BOT_ST];
         byte[] midStr = dec[STR_MID_ST];
-        byte[] layerDStr = dec[STR_LAYER_D];
+        byte[] lastDStr = dec[STR_LAST_D];
+        byte[] midDStr = dec[STR_MID_D];
         int pWH = ptrs[STR_WATER_H];
         int pCV = ptrs[STR_COUNTS];
         int pBS = ptrs[STR_BOT_ST];
         int pMS = ptrs[STR_MID_ST];
-        int pLD = ptrs[STR_LAYER_D];
+        int pLD = ptrs[STR_LAST_D];
+        int pMD = ptrs[STR_MID_D];
         int lenWH = decLen[STR_WATER_H];
         int lenCV = decLen[STR_COUNTS];
         int lenBS = decLen[STR_BOT_ST];
         int lenMS = decLen[STR_MID_ST];
-        int lenLD = decLen[STR_LAYER_D];
+        int lenLD = decLen[STR_LAST_D];
+        int lenMD = decLen[STR_MID_D];
         int wH = regs[2];
         int wBot = regs[3];
         int wD = regs[4];
+        int wMid = regs[5];
         int lc = 0;
         boolean noEsc = escIn == null;
         int maxBotTok = Math.min(named + 3, 254);
@@ -2105,7 +2259,7 @@ final class TileFormat {
             }
             if (kind == 2 && !unifH && noEsc) {
                 if (pLD >= lenLD || pBS >= lenBS) throw new EOFException("Truncated layer stream");
-                int dz = layerDStr[pLD++] & 0xFF;
+                int dz = lastDStr[pLD++] & 0xFF;
                 if (dz >= 254) throw new IOException("Unexpected layer depth escape");
                 wD += unzigzag(dz);
                 if (wD < 1 || wD > SurfaceData.MAX_DEPTH) {
@@ -2173,7 +2327,7 @@ final class TileFormat {
                     lastDepth = hh - floorY;
                 } else {
                     if (pLD >= lenLD) throw new EOFException("Truncated layer depth stream");
-                    int dz = layerDStr[pLD++] & 0xFF;
+                    int dz = lastDStr[pLD++] & 0xFF;
                     if (dz == 255) throw new IOException("Invalid layer depth token");
                     if (dz == 254) {
                         if (escIn == null) throw new IOException("Unexpected layer depth escape");
@@ -2221,21 +2375,26 @@ final class TileFormat {
                 int prevD = lastDepth;
                 int topColor = 0;
                 for (int k = cnt - 2; k >= 0; k--) {
-                    if (pMS >= lenMS || pLD >= lenLD) {
+                    if (pMS >= lenMS || pMD >= lenMD) {
                         throw new EOFException("Truncated layer stream");
                     }
-                    int ls = midStr[pMS++] & 0xFF;
-                    if (ls == 255) {
+                    int mt = midStr[pMS++] & 0xFF;
+                    int ls;
+                    if (mt == 255) {
                         if (escIn == null) throw new IOException("Unexpected mid state escape");
                         int extra = escIn.readVarInt();
-                        if (extra < 0 || extra > named - 255) {
+                        if (extra < 0 || extra > named - 254) {
                             throw new IOException("Escaped mid state out of range");
                         }
-                        ls = 255 + extra;
-                    } else if (ls > named) {
-                        throw new IOException("Mid state out of range: " + ls);
+                        ls = 254 + extra;
+                    } else {
+                        ls = mt == 0 ? wMid : mt - 1;
+                        if (ls > named) {
+                            throw new IOException("Mid state out of range: " + ls);
+                        }
                     }
-                    int dz = layerDStr[pLD++] & 0xFF;
+                    wMid = ls;
+                    int dz = midDStr[pMD++] & 0xFF;
                     if (dz == 255) throw new IOException("Invalid layer depth token");
                     if (dz == 254) {
                         if (escIn == null) throw new IOException("Unexpected layer depth escape");
@@ -2262,10 +2421,12 @@ final class TileFormat {
         ptrs[STR_COUNTS] = pCV;
         ptrs[STR_BOT_ST] = pBS;
         ptrs[STR_MID_ST] = pMS;
-        ptrs[STR_LAYER_D] = pLD;
+        ptrs[STR_LAST_D] = pLD;
+        ptrs[STR_MID_D] = pMD;
         regs[2] = wH;
         regs[3] = wBot;
         regs[4] = wD;
+        regs[5] = wMid;
         return lc;
     }
 
