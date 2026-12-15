@@ -232,6 +232,44 @@ final class TileColumnsTest {
         assertSameTile(named(full), roundTrip(full));
     }
 
+    /** Sets of {@link TerrainTiles} features: each kind alone, with each extra, and all mixed. */
+    static int[] terrainMixes() {
+        IntArrayList mixes = new IntArrayList();
+        int[] kinds = {
+            TerrainTiles.PLAINS,
+            TerrainTiles.HILLS,
+            TerrainTiles.OCEAN,
+            TerrainTiles.OCEAN | TerrainTiles.KELP,
+            TerrainTiles.MEADOW,
+            TerrainTiles.FOREST,
+            TerrainTiles.RIVER,
+            TerrainTiles.BUILT
+        };
+        for (int kind : kinds) {
+            mixes.add(kind);
+            mixes.add(kind | TerrainTiles.BIOMES);
+            mixes.add(kind | TerrainTiles.LIT);
+            mixes.add(kind | TerrainTiles.HOLES | TerrainTiles.GAPS);
+            mixes.add(kind | TerrainTiles.HILLS | TerrainTiles.BIOMES | TerrainTiles.GAPS);
+        }
+        mixes.add(TerrainTiles.PLAINS | TerrainTiles.OCEAN | TerrainTiles.KELP);
+        mixes.add(TerrainTiles.MEADOW | TerrainTiles.FOREST | TerrainTiles.RIVER);
+        mixes.add(TerrainTiles.EVERYTHING & ~TerrainTiles.HOLES);
+        mixes.add(TerrainTiles.EVERYTHING & ~TerrainTiles.GAPS);
+        mixes.add(TerrainTiles.EVERYTHING);
+        return mixes.toIntArray();
+    }
+
+    @Test
+    void terrainTilesReadBackExactly() throws IOException {
+        long seed = 40;
+        for (int mix : terrainMixes()) {
+            MapTile tile = TerrainTiles.tile(3, -2, seed++, mix);
+            assertTrue(tile.presentCount() > 500, "chunks of mix " + mix);
+            assertSameTile(named(tile), roundTrip(tile));
+        }
+    }
+
     @Test
     void lonelyAndCheckeredChunksReadBackExactly() throws IOException {
         MapTile source = randomTile(0, 0, 5, 1.0);
