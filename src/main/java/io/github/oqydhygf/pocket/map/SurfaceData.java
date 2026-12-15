@@ -2329,6 +2329,10 @@ public final class SurfaceData {
         }
     }
 
+    /**
+     * Copies a chunk's colored pixels into an image, each drawn one taking its column's block light
+     * as its alpha ({@link #lightAlpha}): as ARGB, or with red and blue swapped for {@code abgr}.
+     */
     private static void writeLitChunk(
             int[] pixels,
             int @Nullable [] columns,
@@ -2338,64 +2342,24 @@ public final class SurfaceData {
             int dstY,
             int dstStride,
             boolean abgr) {
-        if (!abgr) {
-            if (columns == null) {
-                int unlit = LIGHT_ALPHA[0] << 24;
-                for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-                    int src = lz << 4;
-                    int out = (dstY + lz) * dstStride + dstX;
-                    for (int lx = 0; lx < CHUNK_SIDE; lx++) {
-                        int p = pixels[src + lx];
-                        dst[out + lx] = (p & 0xFF000000) == 0 ? p : unlit | (p & 0xFFFFFF);
-                    }
+        int unlit = LIGHT_ALPHA[0] << 24;
+        for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+            int src = lz << 4;
+            int out = (dstY + lz) * dstStride + dstX;
+            for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                int p = pixels[src + lx];
+                if ((p & 0xFF000000) != 0) {
+                    int alpha =
+                            columns == null
+                                    ? unlit
+                                    : LIGHT_ALPHA[
+                                                    (columns[blockOff + src + lx] >>> LIGHT_SHIFT)
+                                                            & LIGHT_MASK]
+                                            << 24;
+                    p = alpha | (p & 0xFFFFFF);
                 }
-            } else {
-                for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-                    int src = lz << 4;
-                    int out = (dstY + lz) * dstStride + dstX;
-                    int colBase = blockOff + src;
-                    for (int lx = 0; lx < CHUNK_SIDE; lx++) {
-                        int p = pixels[src + lx];
-                        if ((p & 0xFF000000) == 0) {
-                            dst[out + lx] = p;
-                        } else {
-                            int light = (columns[colBase + lx] >>> LIGHT_SHIFT) & LIGHT_MASK;
-                            dst[out + lx] = (LIGHT_ALPHA[light] << 24) | (p & 0xFFFFFF);
-                        }
-                    }
-                }
-            }
-            return;
-        }
-        if (columns == null) {
-            int unlit = LIGHT_ALPHA[0] << 24;
-            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-                int src = lz << 4;
-                int out = (dstY + lz) * dstStride + dstX;
-                for (int lx = 0; lx < CHUNK_SIDE; lx++) {
-                    int p = pixels[src + lx];
-                    int swapped = ((p & 0xFF) << 16) | (p & 0xFF00) | ((p >>> 16) & 0xFF);
-                    dst[out + lx] = (p & 0xFF000000) == 0 ? swapped : unlit | swapped;
-                }
-            }
-        } else {
-            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-                int src = lz << 4;
-                int out = (dstY + lz) * dstStride + dstX;
-                int colBase = blockOff + src;
-                for (int lx = 0; lx < CHUNK_SIDE; lx++) {
-                    int p = pixels[src + lx];
-                    if ((p & 0xFF000000) == 0) {
-                        dst[out + lx] = ((p & 0xFF) << 16) | (p & 0xFF00) | ((p >>> 16) & 0xFF);
-                    } else {
-                        int light = (columns[colBase + lx] >>> LIGHT_SHIFT) & LIGHT_MASK;
-                        dst[out + lx] =
-                                (LIGHT_ALPHA[light] << 24)
-                                        | ((p & 0xFF) << 16)
-                                        | (p & 0xFF00)
-                                        | ((p >>> 16) & 0xFF);
-                    }
-                }
+                dst[out + lx] =
+                        abgr ? (p & 0xFF00FF00) | ((p & 0xFF) << 16) | ((p >>> 16) & 0xFF) : p;
             }
         }
     }
