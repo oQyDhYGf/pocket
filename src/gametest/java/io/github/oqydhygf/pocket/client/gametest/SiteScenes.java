@@ -323,7 +323,8 @@ public final class SiteScenes implements FabricClientGameTest {
                 mc -> {
                     var screen = (MapScreen) mc.gui.screen();
                     MapScreenAccess.setMode3D(screen, false);
-                    screen.setViewImmediate(0, 6, 2.52);
+                    // Wider than the other map shots: a block's glow is some 40 blocks across.
+                    screen.setViewImmediate(0, 6, 1.6);
                 });
         c.waitTicks(30);
         c.runOnClient(mc -> MapScreenAccess.setHeatmap((MapScreen) mc.gui.screen(), true));
