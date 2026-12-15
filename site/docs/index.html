@@ -55,6 +55,7 @@
                 <li><a href="#map-3d">3D view</a></li>
                 <li><a href="#waypoints">Waypoints</a></li>
                 <li><a href="#map-sync">Map sync</a></li>
+                <li><a href="#map-storage">Recording and storage</a></li>
               </ol>
             </li>
             <li><a href="#overlays">Overlays</a>
@@ -320,6 +321,10 @@
         </figure>
         <p>Server access to fill, sync and fast sync is restricted to operators by default. See <a href="#server-config">server settings</a>.</p>
         <p><strong>Fast map sync</strong> bypasses the normal rate limit if allowed. It can keep the server’s disk busy and slow other players’ map views.</p>
+
+        <h3 id="map-storage"><a class="anchor" href="#map-storage">Recording and storage</a></h3>
+        <p>To stop the map from saving anything, turn off <strong>Record map</strong> in Settings → Map → Recording. The map still shows what it has saved, but it records no chunks and asks the server for none, so fills, refreshes and map sync pause too. Turn it back on to record the chunks loaded around you.</p>
+        <p>The same section shows how much disk space the saved map of the world you’re in takes. <strong>Clear…</strong> deletes it, in every dimension, after asking. Waypoints and scans stay. While Record map is on, the chunks around you are recorded again right away.</p>
       </section>
 
       <section aria-labelledby="overlays">
