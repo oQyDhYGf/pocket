@@ -26,7 +26,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Tile files saved column-wise (layout 8) read back exactly, and older layouts still read. */
+/** Tile files (layout 9) read back exactly, and older layouts still read and migrate. */
 final class TileColumnsTest {
     @TempDir Path tempDir;
 
