@@ -164,20 +164,20 @@ public final class SurfaceData {
 
     // Relief shading: how much brighter ground facing the light (north-west) gets per block of
     // slope, and how much darker the foot (or brighter the brow) of a step gets per block of it.
-    private static final float LIGHT_PER_BLOCK = 0.05f;
-    private static final float FOOT_PER_BLOCK = 0.045f;
-    private static final float BROW_PER_BLOCK = 0.02f;
-    private static final int MAX_STEP = 2;
+    static final float LIGHT_PER_BLOCK = 0.05f;
+    static final float FOOT_PER_BLOCK = 0.045f;
+    static final float BROW_PER_BLOCK = 0.02f;
+    static final int MAX_STEP = 2;
 
     // On stairs, how much brighter even steps are than odd ones.
-    private static final float STAIR_BANDING = 0.03f;
+    static final float STAIR_BANDING = 0.03f;
 
     // Height shading: how much brighter ground is per block above the overworld's sea level, up to
     // HEIGHT_ABOVE blocks above it. Ground below it is left as it is: water already darkens with
     // depth, and superflat worlds, far below it, would otherwise all turn dark.
-    private static final int SEA_LEVEL = 63;
-    private static final float HEIGHT_PER_BLOCK = 0.0007f;
-    private static final int HEIGHT_ABOVE = 128;
+    static final int SEA_LEVEL = 63;
+    static final float HEIGHT_PER_BLOCK = 0.0007f;
+    static final int HEIGHT_ABOVE = 128;
     // Precomputed relief base shade for every (2*around, 2*facing) pair (49×17 = 833 floats,
     // L1-fit).
     private static final int AROUND2_MIN = -24;
