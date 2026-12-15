@@ -1634,30 +1634,21 @@ final class TileFormat {
             int[] regs)
             throws IOException {
         if (pS + COLUMNS > lenS) throw new EOFException("Truncated states stream");
-        if (escIn == null) {
-            int maxTok = Math.min(named + 2, 254);
-            for (int c = 16; c < COLUMNS + 16; c++) {
-                int tok = statesStr[pS++] & 0xFF;
-                if (tok > maxTok) throw new IOException("State token out of range: " + tok);
-                int s = tok == 0 ? wS : (tok == 1 ? cState[c - 16] : tok - 2);
-                cState[c] = wS = s;
-            }
-        } else {
-            for (int c = 16; c < COLUMNS + 16; c++) {
-                int tok = statesStr[pS++] & 0xFF;
-                int s;
-                if (tok == 255) {
-                    int extra = escIn.readVarInt();
-                    if (extra < 0 || extra > named - 253) {
-                        throw new IOException("Escaped state index out of range");
-                    }
-                    s = 253 + extra;
-                } else {
-                    s = tok == 0 ? wS : (tok == 1 ? cState[c - 16] : tok - 2);
-                    if (s > named) throw new IOException("State index out of range: " + s);
+        for (int c = 16; c < COLUMNS + 16; c++) {
+            int tok = statesStr[pS++] & 0xFF;
+            int s;
+            if (tok == 255) {
+                if (escIn == null) throw new IOException("Unexpected state escape");
+                int extra = escIn.readVarInt();
+                if (extra < 0 || extra > named - 253) {
+                    throw new IOException("Escaped state index out of range");
                 }
-                cState[c] = wS = s;
+                s = 253 + extra;
+            } else {
+                s = tok == 0 ? wS : (tok == 1 ? cState[c - 16] : tok - 2);
+                if (s > named) throw new IOException("State index out of range: " + s);
             }
+            cState[c] = wS = s;
         }
         regs[0] = wS;
         return pS;
@@ -1673,45 +1664,18 @@ final class TileFormat {
             int[] regs)
             throws IOException {
         if (pF + COLUMNS > lenF) throw new EOFException("Truncated floor stream");
-        if (escIn == null) {
-            for (int row = 16; row < COLUMNS + 16; row += 16) {
-                int nwF = cFloor[row - 16];
-                int fz0 = floorStr[pF++] & 0xFF;
-                if (fz0 >= 254) throw new IOException("Unexpected floor escape");
-                wF = nwF + unzigzag(fz0);
-                cFloor[row] = wF;
-                for (int lx = 1; lx < 16; lx++) {
-                    int nF = cFloor[row - 16 + lx];
-                    int min = Math.min(wF, nF);
-                    int max = Math.max(wF, nF);
-                    int pred = nwF >= max ? min : (nwF <= min ? max : wF + nF - nwF);
-                    int fz = floorStr[pF++] & 0xFF;
-                    if (fz >= 254) throw new IOException("Unexpected floor escape");
-                    wF = pred + unzigzag(fz);
-                    cFloor[row + lx] = wF;
-                    nwF = nF;
-                }
-            }
-        } else {
-            for (int row = 16; row < COLUMNS + 16; row += 16) {
-                int nwF = cFloor[row - 16];
-                int fz0 = floorStr[pF++] & 0xFF;
-                if (fz0 == 255) throw new IOException("Invalid floor token");
-                if (fz0 == 254) fz0 = readEscapedResidual(escIn, 254);
-                wF = nwF + unzigzag(fz0);
-                cFloor[row] = wF;
-                for (int lx = 1; lx < 16; lx++) {
-                    int nF = cFloor[row - 16 + lx];
-                    int min = Math.min(wF, nF);
-                    int max = Math.max(wF, nF);
-                    int pred = nwF >= max ? min : (nwF <= min ? max : wF + nF - nwF);
-                    int fz = floorStr[pF++] & 0xFF;
-                    if (fz == 255) throw new IOException("Invalid floor token");
-                    if (fz == 254) fz = readEscapedResidual(escIn, 254);
-                    wF = pred + unzigzag(fz);
-                    cFloor[row + lx] = wF;
-                    nwF = nF;
-                }
+        for (int row = 16; row < COLUMNS + 16; row += 16) {
+            int nwF = cFloor[row - 16];
+            wF = nwF + unzigzag(residual(floorStr[pF++] & 0xFF, escIn));
+            cFloor[row] = wF;
+            for (int lx = 1; lx < 16; lx++) {
+                int nF = cFloor[row - 16 + lx];
+                int min = Math.min(wF, nF);
+                int max = Math.max(wF, nF);
+                int pred = nwF >= max ? min : (nwF <= min ? max : wF + nF - nwF);
+                wF = pred + unzigzag(residual(floorStr[pF++] & 0xFF, escIn));
+                cFloor[row + lx] = wF;
+                nwF = nF;
             }
         }
         regs[1] = wF;
@@ -2138,12 +2102,7 @@ final class TileFormat {
                             }
                         }
                         wMid = ls;
-                        int dz = midDStr[pMD++] & 0xFF;
-                        if (dz == 255) throw new IOException("Invalid layer depth token");
-                        if (dz == 254) {
-                            if (escIn == null) throw new IOException("Unexpected depth escape");
-                            dz = readEscapedResidual(escIn, 254);
-                        }
+                        int dz = residual(midDStr[pMD++] & 0xFF, escIn);
                         int d = prevD - 1 - unzigzag(dz);
                         if (d < 1 || d > SurfaceData.MAX_DEPTH) {
                             throw new IOException("Invalid layer depth: " + d);
@@ -2304,12 +2263,7 @@ final class TileFormat {
                     hh = unifHVal;
                 } else {
                     if (pWH >= lenWH) throw new EOFException("Truncated water height stream");
-                    int hz = waterHStr[pWH++] & 0xFF;
-                    if (hz == 255) throw new IOException("Invalid water height token");
-                    if (hz == 254) {
-                        if (escIn == null) throw new IOException("Unexpected water height escape");
-                        hz = readEscapedResidual(escIn, 254);
-                    }
+                    int hz = residual(waterHStr[pWH++] & 0xFF, escIn);
                     hh = wH + unzigzag(hz);
                 }
                 wH = hh;
@@ -2323,12 +2277,7 @@ final class TileFormat {
                     lastDepth = hh - floorY;
                 } else {
                     if (pLD >= lenLD) throw new EOFException("Truncated layer depth stream");
-                    int dz = lastDStr[pLD++] & 0xFF;
-                    if (dz == 255) throw new IOException("Invalid layer depth token");
-                    if (dz == 254) {
-                        if (escIn == null) throw new IOException("Unexpected layer depth escape");
-                        dz = readEscapedResidual(escIn, 254);
-                    }
+                    int dz = residual(lastDStr[pLD++] & 0xFF, escIn);
                     lastDepth = wD + unzigzag(dz);
                     hh = floorY + lastDepth;
                 }
@@ -2390,12 +2339,7 @@ final class TileFormat {
                         }
                     }
                     wMid = ls;
-                    int dz = midDStr[pMD++] & 0xFF;
-                    if (dz == 255) throw new IOException("Invalid layer depth token");
-                    if (dz == 254) {
-                        if (escIn == null) throw new IOException("Unexpected layer depth escape");
-                        dz = readEscapedResidual(escIn, 254);
-                    }
+                    int dz = residual(midDStr[pMD++] & 0xFF, escIn);
                     int d = prevD - 1 - unzigzag(dz);
                     if (d < 1 || d > SurfaceData.MAX_DEPTH) {
                         throw new IOException("Invalid layer depth: " + d);
@@ -2448,12 +2392,18 @@ final class TileFormat {
         }
     }
 
-    private static int readEscapedResidual(MapBytes escIn, int base) throws IOException {
+    /**
+     * A zigzag residual from its stream token: the token itself below 254, or 254 for one too large
+     * for a byte, whose excess follows in the escape stream.
+     */
+    private static int residual(int token, @Nullable MapBytes escIn) throws IOException {
+        if (token < 254) return token;
+        if (token == 255 || escIn == null) throw new IOException("Invalid residual token");
         int extra = escIn.readVarInt();
-        if (extra < 0 || extra > Integer.MAX_VALUE - base) {
+        if (extra < 0 || extra > Integer.MAX_VALUE - 254) {
             throw new IOException("Escaped residual overflow");
         }
-        return base + extra;
+        return 254 + extra;
     }
 
     private static byte[] writeNamePrefixed(MapBytes.Sink out, String name, byte[] prev) {
