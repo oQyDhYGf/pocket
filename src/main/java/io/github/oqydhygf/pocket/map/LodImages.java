@@ -48,11 +48,13 @@ final class LodImages {
     private static final int BLEED = 16;
     private static final String JPEG_METADATA = "javax_imageio_jpeg_image_1.0";
 
+    // The larger fields are made on first use, so a thread that only reads images never holds
+    // what writing them needs (and the other way around).
     private static final class Scratch {
-        final byte[] alphaBuf = new byte[PIXELS];
+        byte @Nullable [] alphaBuf;
         final byte[] deflateOut = new byte[8192];
-        final Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION);
-        final Inflater inflater = new Inflater();
+        @Nullable Deflater deflater;
+        @Nullable Inflater inflater;
         byte @Nullable [] ring;
         int @Nullable [] frontier;
         int @Nullable [] next;
@@ -60,6 +62,21 @@ final class LodImages {
         @Nullable ImageWriteParam writeParam;
         @Nullable IIOMetadata writeMetadata;
         @Nullable ImageReader reader;
+
+        byte[] alphaBuf() {
+            if (alphaBuf == null) alphaBuf = new byte[PIXELS];
+            return alphaBuf;
+        }
+
+        Deflater deflater() {
+            if (deflater == null) deflater = new Deflater(Deflater.BEST_COMPRESSION);
+            return deflater;
+        }
+
+        Inflater inflater() {
+            if (inflater == null) inflater = new Inflater();
+            return inflater;
+        }
 
         byte[] ring() {
             if (ring == null) ring = new byte[PIXELS];
@@ -84,9 +101,9 @@ final class LodImages {
     /** The alpha plane of an image (each pixel's alpha byte), deflated. */
     static byte[] deflateAlpha(int[] argb) {
         Scratch sc = SCRATCH.get();
-        byte[] alpha = sc.alphaBuf;
+        byte[] alpha = sc.alphaBuf();
         for (int i = 0; i < PIXELS; i++) alpha[i] = (byte) (argb[i] >>> 24);
-        Deflater deflater = sc.deflater;
+        Deflater deflater = sc.deflater();
         deflater.reset();
         deflater.setInput(alpha);
         deflater.finish();
@@ -102,7 +119,7 @@ final class LodImages {
      */
     static byte[] inflateAlpha(byte[] data, int off, int len) throws IOException {
         byte[] alpha = new byte[PIXELS + 1];
-        Inflater inflater = SCRATCH.get().inflater;
+        Inflater inflater = SCRATCH.get().inflater();
         inflater.reset();
         try {
             inflater.setInput(data, off, len);
