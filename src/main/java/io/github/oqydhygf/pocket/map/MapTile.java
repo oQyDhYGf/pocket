@@ -1319,11 +1319,10 @@ public final class MapTile {
             }
             return argb;
         }
-        int[] rgb = new int[TILE_PIXELS * TILE_PIXELS];
-        LodImages.decodeJpeg(data, jpegAt, jpegLength, rgb, x0, y0);
+        LodImages.decodeJpeg(data, jpegAt, jpegLength, argb, x0, y0);
         for (int i = 0; i < argb.length; i++) {
             int a = alpha[i] & 0xFF;
-            argb[i] = a == 0 ? 0 : a << 24 | rgb[i];
+            argb[i] = a == 0 ? 0 : a << 24 | argb[i];
         }
         return argb;
     }
