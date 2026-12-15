@@ -55,9 +55,19 @@ public final class ServerSync {
      */
     private static final int MAX_EXPOSURE_POINTS_PER_TICK = 8_192;
 
+    /**
+     * Entities reported to a player who is not an operator, per list (inspected, then tracked).
+     * Each costs up to about 150 bytes a tick while it changes; operators get the client's whole
+     * watch, {@link SyncPayloads#MAX_WATCHED} per list.
+     */
+    static final int MAX_PLAYER_WATCHED = 256;
+
     private static final double EXPLOSION_PACKET_DISTANCE_SQUARED = 4096;
     // Keyed by connection: unlike the player object, it survives respawns and dimension changes.
     private static final Map<ServerGamePacketListenerImpl, EntityWatch> watchers = new HashMap<>();
+    // What each watching client holds, kept across watch changes so they cost no full report.
+    private static final Map<ServerGamePacketListenerImpl, SentEntities> sentEntities =
+            new HashMap<>();
     private static final Map<ServerGamePacketListenerImpl, BlockWatch<SyncPayloads.Pistons>>
             pistonWatchers = new HashMap<>();
     private static final Map<ServerGamePacketListenerImpl, BlockWatch<SyncPayloads.Shulkers>>
@@ -71,15 +81,36 @@ public final class ServerSync {
     /**
      * A client's entity watch, prepared once when it arrives: repeats are dropped (each would cost
      * a lookup and a copy every tick) and inspected entities are taken out of the tracked ones.
+     * Players who are not operators get the first {@code playerLimit} of each list only, so they
+     * have lists of their own.
      */
-    record EntityWatch(boolean exposure, int[] inspected, int[] trackedOnly) {
+    record EntityWatch(
+            boolean exposure,
+            int[] inspected,
+            int[] trackedOnly,
+            int[] playerInspected,
+            int[] playerTrackedOnly) {
         static EntityWatch of(SyncPayloads.Watch watch) {
+            return of(watch, MAX_PLAYER_WATCHED);
+        }
+
+        static EntityWatch of(SyncPayloads.Watch watch, int playerLimit) {
             int[] inspected = Arrays.stream(watch.inspected()).distinct().toArray();
-            IntOpenHashSet seen = new IntOpenHashSet(inspected);
+            int[] tracked = Arrays.stream(watch.tracked()).distinct().toArray();
+            int[] playerInspected =
+                    Arrays.copyOf(inspected, Math.min(playerLimit, inspected.length));
+            int[] playerTracked = without(tracked, playerInspected);
             return new EntityWatch(
                     watch.exposure(),
                     inspected,
-                    Arrays.stream(watch.tracked()).filter(seen::add).toArray());
+                    without(tracked, inspected),
+                    playerInspected,
+                    Arrays.copyOf(playerTracked, Math.min(playerLimit, playerTracked.length)));
+        }
+
+        private static int[] without(int[] ids, int[] excluded) {
+            IntOpenHashSet skip = new IntOpenHashSet(excluded);
+            return Arrays.stream(ids).filter(id -> !skip.contains(id)).toArray();
         }
 
         boolean wantsEntities() {
@@ -115,10 +146,14 @@ public final class ServerSync {
         ServerPlayNetworking.registerGlobalReceiver(
                 SyncPayloads.Watch.TYPE,
                 (watch, context) -> {
+                    var connection = context.player().connection;
                     EntityWatch entities = EntityWatch.of(watch);
                     if (entities.exposure() || entities.wantsEntities())
-                        watchers.put(context.player().connection, entities);
-                    else watchers.remove(context.player().connection);
+                        watchers.put(connection, entities);
+                    else watchers.remove(connection);
+                    // A new tracker starts with a full report, which also replaces whatever the
+                    // client holds when it asked for a fresh start.
+                    if (watch.fresh() || !entities.wantsEntities()) sentEntities.remove(connection);
                 });
         // A new watch always gets a report, even one equal to the last.
         ServerPlayNetworking.registerGlobalReceiver(
@@ -144,12 +179,14 @@ public final class ServerSync {
         ServerPlayConnectionEvents.DISCONNECT.register(
                 (handler, server) -> {
                     watchers.remove(handler);
+                    sentEntities.remove(handler);
                     pistonWatchers.remove(handler);
                     shulkerWatchers.remove(handler);
                 });
         ServerLifecycleEvents.SERVER_STOPPED.register(
                 server -> {
                     watchers.clear();
+                    sentEntities.clear();
                     pistonWatchers.clear();
                     shulkerWatchers.clear();
                 });
@@ -251,15 +288,17 @@ public final class ServerSync {
                     // never sends. Operators can already read them with vanilla's entity data
                     // query, and hosts own the world; everyone else keeps the owners their client
                     // already knows.
-                    boolean owners = Operators.isOperator(player);
+                    boolean operator = Operators.isOperator(player);
                     var snapshots = new ArrayList<EntitySnapshot>();
-                    for (int id : watch.inspected())
-                        add(snapshots, player, level, id, true, owners);
-                    for (int id : watch.trackedOnly())
-                        add(snapshots, player, level, id, false, owners);
+                    for (int id : operator ? watch.inspected() : watch.playerInspected())
+                        add(snapshots, player, level, id, true, operator);
+                    for (int id : operator ? watch.trackedOnly() : watch.playerTrackedOnly())
+                        add(snapshots, player, level, id, false, operator);
                     ServerPlayNetworking.send(
                             player,
-                            new SyncPayloads.Entities(level.getGameTime(), List.copyOf(snapshots)));
+                            sentEntities
+                                    .computeIfAbsent(connection, ignored -> new SentEntities())
+                                    .report(level.getGameTime(), snapshots));
                 });
     }
 

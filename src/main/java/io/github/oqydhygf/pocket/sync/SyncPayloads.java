@@ -5,9 +5,11 @@ import io.github.oqydhygf.pocket.visualization.ExplosionKind;
 import io.netty.buffer.Unpooled;
 import java.util.BitSet;
 import java.util.List;
+import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
@@ -58,22 +60,30 @@ public final class SyncPayloads {
         return Pocket.id("v" + PROTOCOL + "/" + name);
     }
 
-    /** The client's display needs: whether to sample exposure, and which entities to report. */
-    public record Watch(boolean exposure, int[] tracked, int[] inspected)
+    /**
+     * The client's display needs: whether to sample exposure, and which entities to report, each
+     * list in priority order (the server may report only the first ones). {@code fresh} when the
+     * client forgot every report it had, so the server must send all of them again.
+     */
+    public record Watch(boolean exposure, int[] tracked, int[] inspected, boolean fresh)
             implements CustomPacketPayload {
-        public static final Type<Watch> TYPE = new Type<>(channel("watch"));
+        // Renamed with the switch to reports of changes only: a client and server from either
+        // side of it share no entity channels and fall back to estimates.
+        public static final Type<Watch> TYPE = new Type<>(channel("watch_entities"));
         static final StreamCodec<FriendlyByteBuf, Watch> CODEC =
                 StreamCodec.of(
                         (buffer, watch) -> {
                             buffer.writeBoolean(watch.exposure());
                             buffer.writeVarIntArray(watch.tracked());
                             buffer.writeVarIntArray(watch.inspected());
+                            buffer.writeBoolean(watch.fresh());
                         },
                         buffer ->
                                 new Watch(
                                         buffer.readBoolean(),
                                         buffer.readVarIntArray(MAX_WATCHED),
-                                        buffer.readVarIntArray(MAX_WATCHED)));
+                                        buffer.readVarIntArray(MAX_WATCHED),
+                                        buffer.readBoolean()));
 
         @Override
         public Type<Watch> type() {
@@ -81,16 +91,27 @@ public final class SyncPayloads {
         }
     }
 
-    /** Watched entities after one server tick, stamped with that level's game time. */
-    public record Entities(long gameTime, List<EntitySnapshot> entities)
+    /**
+     * Watched entities after one server tick, stamped with that level's game time, sent every tick
+     * while a client watches entities. Only snapshots that changed since the client last got them
+     * are included, and {@code removed} lists the ones it should forget; when {@code full}, it
+     * forgets every other one too. A detailed snapshot whose tick count only advanced with the game
+     * time counts as unchanged: the client adds the game time since it was sent.
+     */
+    public record Entities(
+            long gameTime, boolean full, List<EntitySnapshot> changed, List<UUID> removed)
             implements CustomPacketPayload {
-        public static final Type<Entities> TYPE = new Type<>(channel("entities"));
+        public static final Type<Entities> TYPE = new Type<>(channel("entity_changes"));
         static final StreamCodec<FriendlyByteBuf, Entities> CODEC =
                 StreamCodec.composite(
                         ByteBufCodecs.VAR_LONG,
                         Entities::gameTime,
+                        ByteBufCodecs.BOOL,
+                        Entities::full,
                         EntitySnapshot.CODEC.apply(ByteBufCodecs.list(MAX_SNAPSHOTS)),
-                        Entities::entities,
+                        Entities::changed,
+                        UUIDUtil.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_SNAPSHOTS)),
+                        Entities::removed,
                         Entities::new);
 
         @Override

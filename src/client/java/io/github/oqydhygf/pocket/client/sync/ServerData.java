@@ -2,7 +2,7 @@ package io.github.oqydhygf.pocket.client.sync;
 
 import io.github.oqydhygf.pocket.sync.EntitySnapshot;
 import io.github.oqydhygf.pocket.sync.SyncPayloads;
-import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntLinkedOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collection;
@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
@@ -52,12 +51,18 @@ public final class ServerData {
     private static final int MAX_PENDING_BOXES = 64;
 
     // Keyed by UUID: unlike IDs, it exists before an entity joins a level and is never reused.
-    private Map<UUID, EntitySnapshot> snapshots = Map.of();
+    // Mirrors what the server knows this client holds: only its reports change it (reads filter
+    // out entities no longer watched), so each report can carry only what changed.
+    private final Map<UUID, EntitySnapshot> snapshots = new HashMap<>();
+    // Set when the snapshots are forgotten here: reports are ignored until a full one arrives.
+    private boolean awaitingFullReport = true;
     private Set<UUID> watched = Set.of();
     private Set<UUID> historyWatched = Set.of();
     private final Map<UUID, ArrayDeque<TimedBox>> boxes = new HashMap<>();
     private final ArrayDeque<SyncPayloads.Explosion> explosions = new ArrayDeque<>();
     private SyncPayloads.Watch sent;
+    // The sent watch's lists, sorted, for comparisons that ignore their (priority) order.
+    private int[] sentTracked, sentInspected;
     private SyncPayloads.WatchPistons sentPistons;
     private SyncPayloads.WatchShulkers sentShulkers;
     private final Map<BlockPos, PistonShape> pistons = new HashMap<>();
@@ -136,12 +141,14 @@ public final class ServerData {
 
     private void reset(ClientLevel level) {
         world = level;
-        snapshots = Map.of();
+        snapshots.clear();
+        awaitingFullReport = true;
         watched = Set.of();
         historyWatched = Set.of();
         boxes.clear();
         explosions.clear();
         sent = null;
+        sentTracked = sentInspected = null;
         sentPistons = null;
         sentShulkers = null;
         pistons.clear();
@@ -259,14 +266,17 @@ public final class ServerData {
             Collection<Entity> moreInspected) {
         if (world != client.level) reset(client.level);
         if (world == null || !active()) return;
-        int[] trackedIds = ids(tracked, List.of());
-        int[] inspectedIds = ids(inspected, moreInspected);
+        int[] trackedOrder = ids(tracked, List.of());
+        int[] inspectedOrder = ids(inspected, moreInspected);
+        int[] trackedIds = sorted(trackedOrder);
+        int[] inspectedIds = sorted(inspectedOrder);
         // IDs are never reused within a level, so the same IDs mean the same entities.
         if (sent != null
                 && sent.exposure() == exposure
-                && Arrays.equals(sent.tracked(), trackedIds)
-                && Arrays.equals(sent.inspected(), inspectedIds)) return;
-        var watch = new SyncPayloads.Watch(exposure, trackedIds, inspectedIds);
+                && Arrays.equals(sentTracked, trackedIds)
+                && Arrays.equals(sentInspected, inspectedIds)) return;
+        // The first watch since the snapshots were forgotten asks the server to start over.
+        var watch = new SyncPayloads.Watch(exposure, trackedOrder, inspectedOrder, sent == null);
         Set<UUID> requested = new HashSet<>();
         Set<UUID> history = new HashSet<>();
         for (Entity entity : tracked) {
@@ -282,48 +292,57 @@ public final class ServerData {
                         || Arrays.binarySearch(inspectedIds, entity.getId()) >= 0)
                     requested.add(entity.getUUID());
         sent = watch;
+        sentTracked = trackedIds;
+        sentInspected = inspectedIds;
         watched = Set.copyOf(requested);
         historyWatched = Set.copyOf(history);
-        snapshots =
-                snapshots.entrySet().stream()
-                        .filter(entry -> watched.contains(entry.getKey()))
-                        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         boxes.keySet().retainAll(historyWatched);
         ClientPlayNetworking.send(watch);
     }
 
     private static final int[] NO_IDS = new int[0];
 
+    /** Distinct IDs in the callers' priority order, capped; the server may take the first ones. */
     private static int[] ids(Collection<Entity> first, Collection<Entity> second) {
         if (first.isEmpty() && second.isEmpty()) return NO_IDS;
-        // Keep the callers' priority when capped, then sort for stable request comparisons.
-        IntOpenHashSet ids = new IntOpenHashSet();
+        IntLinkedOpenHashSet ids = new IntLinkedOpenHashSet();
         for (Collection<Entity> group : List.of(first, second))
             for (Entity entity : group) {
                 if (ids.size() >= SyncPayloads.MAX_WATCHED) break;
                 ids.add(entity.getId());
             }
-        int[] sorted = ids.toIntArray();
+        return ids.toIntArray();
+    }
+
+    private static int[] sorted(int[] ids) {
+        int[] sorted = ids.clone();
         Arrays.sort(sorted);
         return sorted;
     }
 
     private void receive(SyncPayloads.Entities payload) {
         if (world == null || world != Minecraft.getInstance().level) return;
-        gameTime = payload.gameTime();
-        var received = new HashMap<UUID, EntitySnapshot>();
-        for (EntitySnapshot snapshot : payload.entities()) {
-            if (!watched.contains(snapshot.uuid())) continue;
-            received.put(snapshot.uuid(), snapshot);
-            // Labels, ranges and exposure need current snapshots, not a backlog of past boxes.
-            if (historyWatched.contains(snapshot.uuid())) {
-                var queue = boxes.computeIfAbsent(snapshot.uuid(), uuid -> new ArrayDeque<>());
-                queue.addLast(new TimedBox(payload.gameTime(), snapshot.box()));
-                while (queue.size() > MAX_PENDING_BOXES) queue.removeFirst();
-            }
+        if (payload.full()) {
+            snapshots.clear();
+            awaitingFullReport = false;
+        } else if (awaitingFullReport) return;
+        else {
+            // Unchanged snapshots still stand, with their tick counts following the game time.
+            long ticks = payload.gameTime() - gameTime;
+            if (ticks != 0) snapshots.replaceAll((id, snapshot) -> snapshot.advancedBy(ticks));
+            payload.removed().forEach(snapshots::remove);
         }
-        boxes.keySet().retainAll(received.keySet());
-        snapshots = received;
+        gameTime = payload.gameTime();
+        for (EntitySnapshot snapshot : payload.changed()) snapshots.put(snapshot.uuid(), snapshot);
+        for (UUID id : historyWatched) {
+            EntitySnapshot snapshot = snapshots.get(id);
+            if (snapshot == null) continue;
+            // Labels, ranges and exposure need current snapshots, not a backlog of past boxes.
+            var queue = boxes.computeIfAbsent(id, uuid -> new ArrayDeque<>());
+            queue.addLast(new TimedBox(payload.gameTime(), snapshot.box()));
+            while (queue.size() > MAX_PENDING_BOXES) queue.removeFirst();
+        }
+        boxes.keySet().retainAll(snapshots.keySet());
     }
 
     /** Game time of the latest server report; it advances only while the server ticks. */
@@ -333,7 +352,8 @@ public final class ServerData {
 
     public @Nullable EntitySnapshot snapshot(Entity entity) {
         // The local player keeps its UUID through a portal; its old snapshot is another level's.
-        return entity.level() == world ? snapshots.get(entity.getUUID()) : null;
+        if (entity.level() != world || !watched.contains(entity.getUUID())) return null;
+        return snapshots.get(entity.getUUID());
     }
 
     public EntitySnapshot.@Nullable Details details(Entity entity) {

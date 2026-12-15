@@ -36,6 +36,22 @@ public record EntitySnapshot(UUID uuid, AABB box, @Nullable Details details) {
             return !Float.isNaN(health);
         }
 
+        /** These details {@code ticks} game ticks later, if nothing but the tick count changed. */
+        public Details advancedBy(long ticks) {
+            if (ticks == 0) return this;
+            return new Details(
+                    position,
+                    motion,
+                    yRot,
+                    xRot,
+                    onGround,
+                    (int) (tickCount + ticks),
+                    health,
+                    maxHealth,
+                    followRange,
+                    owner);
+        }
+
         static Details read(Entity entity, boolean owners) {
             float health = Float.NaN, maxHealth = Float.NaN;
             double followRange = Double.NaN;
@@ -66,6 +82,13 @@ public record EntitySnapshot(UUID uuid, AABB box, @Nullable Details details) {
                     followRange,
                     owner);
         }
+    }
+
+    /** This snapshot {@code ticks} game ticks later, if nothing but the tick count changed. */
+    public EntitySnapshot advancedBy(long ticks) {
+        return details == null || ticks == 0
+                ? this
+                : new EntitySnapshot(uuid, box, details.advancedBy(ticks));
     }
 
     static EntitySnapshot of(Entity entity, boolean detailed, boolean owners) {

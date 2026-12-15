@@ -13,7 +13,7 @@ class ServerSyncTest {
         var watch =
                 ServerSync.EntityWatch.of(
                         new SyncPayloads.Watch(
-                                true, new int[] {5, 1, 2, 5, 3}, new int[] {2, 7, 2}));
+                                true, new int[] {5, 1, 2, 5, 3}, new int[] {2, 7, 2}, false));
         assertTrue(watch.exposure());
         assertArrayEquals(new int[] {2, 7}, watch.inspected());
         assertArrayEquals(new int[] {5, 1, 3}, watch.trackedOnly());
@@ -21,8 +21,23 @@ class ServerSyncTest {
     }
 
     @Test
+    void playersGetTheFirstEntitiesOfEachList() {
+        var watch =
+                ServerSync.EntityWatch.of(
+                        new SyncPayloads.Watch(
+                                false, new int[] {9, 4, 8, 6, 5}, new int[] {4, 3, 8}, false),
+                        2);
+        assertArrayEquals(new int[] {4, 3}, watch.playerInspected());
+        // 4 is inspected; 8 is tracked although inspected beyond the limit.
+        assertArrayEquals(new int[] {9, 8}, watch.playerTrackedOnly());
+        assertArrayEquals(new int[] {9, 6, 5}, watch.trackedOnly());
+    }
+
+    @Test
     void emptyEntityWatchWantsNothing() {
-        var watch = ServerSync.EntityWatch.of(new SyncPayloads.Watch(true, new int[0], new int[0]));
+        var watch =
+                ServerSync.EntityWatch.of(
+                        new SyncPayloads.Watch(true, new int[0], new int[0], false));
         assertFalse(watch.wantsEntities(), "An exposure-only watch sends no entity reports");
     }
 
