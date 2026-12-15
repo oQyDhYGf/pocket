@@ -477,7 +477,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                                         ? multiplyGray(waterTopColor, ws)
                                         : multiplyTintedGray(waterTopColor, waterTint, ws);
                         int flrSh = Math.max(0, Math.min(255, floorShade[i]));
-                        int floorBase = dryCol[floorState];
+                        // Under water: a seabed without a hitbox shows its accent color.
+                        int floorBase = wetCol[floorState];
                         int floorTi = tiArr[floorState];
                         int floorOwn;
                         if (floorTi < 0) {

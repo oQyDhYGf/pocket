@@ -84,6 +84,10 @@ final class TexturedColorizerTest {
                 onGround[id] = true;
                 petals[id] = true;
                 accent[id] = block == Blocks.POPPY ? 0xFFE02020 : 0xFFF0D020;
+            } else if (block == Blocks.SNOW) {
+                // Without a hitbox, a snow layer under water draws as a submerged decoration:
+                // its accent color has to differ for the test to tell which one was used.
+                accent[id] = 0xFF3050C0;
             } else if (block == Blocks.WHEAT) {
                 coverage[id] = 0.0f;
                 faceArea[id] = 0.5f;
@@ -178,6 +182,7 @@ final class TexturedColorizerTest {
         int poppy = Block.getId(Blocks.POPPY.defaultBlockState());
         int shortGrass = Block.getId(Blocks.SHORT_GRASS.defaultBlockState());
         int wheat = Block.getId(Blocks.WHEAT.defaultBlockState());
+        int snow = Block.getId(Blocks.SNOW.defaultBlockState());
         int[] palette = {
             0, grass, stone, sand, water, kelp, glass, leaves, poppy, shortGrass, wheat
         };
@@ -216,9 +221,13 @@ final class TexturedColorizerTest {
                 blocks[i] = SurfaceData.packBlock(state, biome);
                 int count = 0;
                 if (state == water) {
-                    int r = rng.nextInt(3);
+                    int r = rng.nextInt(4);
                     if (r == 0) {
                         layerBuf[layerAt++] = SurfaceData.packLayer(4, sand);
+                        count = 1;
+                    } else if (r == 3) {
+                        // A seabed without a hitbox, which only mods put under water.
+                        layerBuf[layerAt++] = SurfaceData.packLayer(3, snow);
                         count = 1;
                     } else if (r == 1) {
                         layerBuf[layerAt++] = SurfaceData.packLayer(2, kelp);
