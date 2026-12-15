@@ -1015,25 +1015,9 @@ final class TileFormat {
         }
         int[] stateIds = new int[named + 1];
         int[] paletteColors = new int[named + 1];
-        byte[] nameBuf = new byte[256];
-        int prevLen = 0;
+        NameReader stateNames = new NameReader();
         for (int i = 1; i <= named; i++) {
-            int shared = meta.readVarInt();
-            int suffix = meta.readVarInt();
-            if (shared < 0
-                    || shared > prevLen
-                    || suffix < 0
-                    || suffix > meta.remaining()
-                    || shared + suffix > MAX_NAME_BYTES) {
-                throw new IOException("Invalid block name prefix/length");
-            }
-            int total = shared + suffix;
-            if (nameBuf.length < total) {
-                nameBuf = Arrays.copyOf(nameBuf, Math.max(nameBuf.length * 2, total));
-            }
-            meta.readFully(nameBuf, shared, suffix);
-            prevLen = total;
-            stateIds[i] = names.id(new String(nameBuf, 0, total, StandardCharsets.UTF_8));
+            stateIds[i] = names.id(stateNames.next(meta));
             int color = meta.readUnsignedByte();
             if (color >= 64) throw new IOException("Invalid map color: " + color);
             paletteColors[i] = color;
@@ -1075,24 +1059,9 @@ final class TileFormat {
         }
         int[] biomeIds = new int[biomeCount + 1];
         biomeIds[0] = -1;
-        prevLen = 0;
+        NameReader biomeNameReader = new NameReader();
         for (int i = 1; i <= biomeCount; i++) {
-            int shared = meta.readVarInt();
-            int suffix = meta.readVarInt();
-            if (shared < 0
-                    || shared > prevLen
-                    || suffix < 0
-                    || suffix > meta.remaining()
-                    || shared + suffix > MAX_NAME_BYTES) {
-                throw new IOException("Invalid biome name prefix/length");
-            }
-            int total = shared + suffix;
-            if (nameBuf.length < total) {
-                nameBuf = Arrays.copyOf(nameBuf, Math.max(nameBuf.length * 2, total));
-            }
-            meta.readFully(nameBuf, shared, suffix);
-            prevLen = total;
-            biomeIds[i] = biomeNames.id(new String(nameBuf, 0, total, StandardCharsets.UTF_8));
+            biomeIds[i] = biomeNames.id(biomeNameReader.next(meta));
         }
 
         byte[] map = new byte[CHUNKS / 8];
@@ -2113,6 +2082,31 @@ final class TileFormat {
             throw new IOException("Escaped residual overflow");
         }
         return 254 + extra;
+    }
+
+    /**
+     * Reads a palette's names as {@link #writeNamePrefixed} wrote them: each as how many bytes it
+     * shares with the name before it, then the bytes after those.
+     */
+    private static final class NameReader {
+        private byte[] name = new byte[256];
+        private int length;
+
+        String next(MapBytes meta) throws IOException {
+            int shared = meta.readVarInt();
+            int suffix = meta.readVarInt();
+            if (shared < 0
+                    || shared > length
+                    || suffix < 0
+                    || suffix > meta.remaining()
+                    || shared + suffix > MAX_NAME_BYTES) {
+                throw new IOException("Invalid name prefix or length");
+            }
+            length = shared + suffix;
+            if (name.length < length) name = Arrays.copyOf(name, Math.max(name.length * 2, length));
+            meta.readFully(name, shared, suffix);
+            return new String(name, 0, length, StandardCharsets.UTF_8);
+        }
     }
 
     private static byte[] writeNamePrefixed(MapBytes.Sink out, String name, byte[] prev) {
