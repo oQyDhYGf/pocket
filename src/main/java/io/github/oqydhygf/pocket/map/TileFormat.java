@@ -88,14 +88,40 @@ final class TileFormat {
         final int[] colBiome = new int[CHUNKS * COLUMNS];
         final Deflater metaDeflater = new Deflater(3);
         final byte[] metaTmp = new byte[16384];
-        final int[] stCacheKey = new int[256];
-        final int[] stCacheVal = new int[256];
+        // Layer states' palette indices: the last one looked up, then a small hashed cache, as
+        // layers repeat their states far more often than the map behind them can be searched.
+        private final int[] stCacheKey = new int[256];
+        private final int[] stCacheVal = new int[256];
+        private int lastLayerState;
+        private int lastLayerIndex;
         final int[] wCacheKey = new int[256];
         final int[] wCacheS = new int[256];
         final int[] wCacheB = new int[256];
 
         EncodeScratch() {
             for (int i = 0; i < NUM_STREAMS; i++) enc[i] = new byte[CHUNKS * COLUMNS];
+        }
+
+        void forgetLayerIndices() {
+            Arrays.fill(stCacheKey, -1);
+            lastLayerState = -1;
+        }
+
+        /** A layer state's index in the file's state palette (0 for unnamed and unknown ones). */
+        int layerIndex(Int2IntOpenHashMap stateIndex, int state) {
+            if (state == lastLayerState) return lastLayerIndex;
+            int index = 0;
+            if (state != 0) {
+                int slot = (state * 0x9E3779B9) >>> 24;
+                if (stCacheKey[slot] != state) {
+                    stCacheKey[slot] = state;
+                    stCacheVal[slot] = stateIndex.get(state);
+                }
+                index = stCacheVal[slot];
+            }
+            lastLayerState = state;
+            lastLayerIndex = index;
+            return index;
         }
 
         byte[] ensureEnc(int stream, int extra) {
@@ -233,9 +259,7 @@ final class TileFormat {
             }
         }
 
-        int[] stCacheKey = sc.stCacheKey;
-        int[] stCacheVal = sc.stCacheVal;
-        Arrays.fill(stCacheKey, -1);
+        sc.forgetLayerIndices();
         int[] wCacheKey = sc.wCacheKey;
         int[] wCacheS = sc.wCacheS;
         int[] wCacheB = sc.wCacheB;
@@ -262,8 +286,6 @@ final class TileFormat {
         int prevW = -1;
         int prevSi = 0;
         int prevBi = 0;
-        int prevLst = -1;
-        int prevBs = 0;
         for (int i = 0; i < present; i++) {
             int off = i * COLUMNS;
             int[] chLayers = layers[i];
@@ -332,25 +354,7 @@ final class TileFormat {
                     int lastLw = chLayers[lAt + cnt - 1];
                     int ld = SurfaceData.layerDepth(lastLw);
                     int lst = SurfaceData.layerState(lastLw);
-                    int bs;
-                    if (lst == prevLst) {
-                        bs = prevBs;
-                    } else if (lst == 0) {
-                        bs = 0;
-                        prevLst = 0;
-                        prevBs = 0;
-                    } else {
-                        int slot = (lst * 0x9E3779B9) >>> 24;
-                        if (stCacheKey[slot] == lst) {
-                            bs = stCacheVal[slot];
-                        } else {
-                            bs = stateIndex.get(lst);
-                            stCacheKey[slot] = lst;
-                            stCacheVal[slot] = bs;
-                        }
-                        prevLst = lst;
-                        prevBs = bs;
-                    }
+                    int bs = sc.layerIndex(stateIndex, lst);
                     if (ld == 1) depthOneMatches[si]++;
                     if (useFlatBot) {
                         botHistFlat[si * stride + bs]++;
@@ -702,25 +706,7 @@ final class TileFormat {
                             int lastLw = chLayers[lAt + cnt - 1];
                             int lastDepth = SurfaceData.layerDepth(lastLw);
                             int lst = SurfaceData.layerState(lastLw);
-                            int botState;
-                            if (lst == prevLst) {
-                                botState = prevBs;
-                            } else if (lst == 0) {
-                                botState = 0;
-                                prevLst = 0;
-                                prevBs = 0;
-                            } else {
-                                int slot = (lst * 0x9E3779B9) >>> 24;
-                                if (stCacheKey[slot] == lst) {
-                                    botState = stCacheVal[slot];
-                                } else {
-                                    botState = stateIndex.get(lst);
-                                    stCacheKey[slot] = lst;
-                                    stCacheVal[slot] = botState;
-                                }
-                                prevLst = lst;
-                                prevBs = botState;
-                            }
+                            int botState = sc.layerIndex(stateIndex, lst);
                             if (flatTop[s]) {
                                 if (!unifH) {
                                     int hz = zigzag(h - wH);
@@ -755,25 +741,7 @@ final class TileFormat {
                                 for (int k = cnt - 2; k >= 0; k--) {
                                     int lw = chLayers[lAt + k];
                                     int mlst = SurfaceData.layerState(lw);
-                                    int ls;
-                                    if (mlst == prevLst) {
-                                        ls = prevBs;
-                                    } else if (mlst == 0) {
-                                        ls = 0;
-                                        prevLst = 0;
-                                        prevBs = 0;
-                                    } else {
-                                        int slot = (mlst * 0x9E3779B9) >>> 24;
-                                        if (stCacheKey[slot] == mlst) {
-                                            ls = stCacheVal[slot];
-                                        } else {
-                                            ls = stateIndex.get(mlst);
-                                            stCacheKey[slot] = mlst;
-                                            stCacheVal[slot] = ls;
-                                        }
-                                        prevLst = mlst;
-                                        prevBs = ls;
-                                    }
+                                    int ls = sc.layerIndex(stateIndex, mlst);
                                     if (ls == wMid) sMS[nMS++] = 0;
                                     else sMS[nMS++] = indexToken(ls, 1, escapes);
                                     wMid = ls;
