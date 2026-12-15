@@ -532,22 +532,14 @@ final class TileFormat {
                         int nS = northPres ? southState[xBase + lx] : initN;
                         if (s == wS) sSt[nSt++] = 0;
                         else if (s == nS) sSt[nSt++] = 1;
-                        else if (s < 253) sSt[nSt++] = (byte) (s + 2);
-                        else {
-                            sSt[nSt++] = (byte) 255;
-                            escapes.writeVarInt(s - 253);
-                        }
+                        else sSt[nSt++] = indexToken(s, 2, escapes);
                         wS = s;
                     }
                     for (int c = 16; c < COLUMNS; c++) {
                         int s = colState[off + c];
                         if (s == wS) sSt[nSt++] = 0;
                         else if (s == colState[off + c - 16]) sSt[nSt++] = 1;
-                        else if (s < 253) sSt[nSt++] = (byte) (s + 2);
-                        else {
-                            sSt[nSt++] = (byte) 255;
-                            escapes.writeVarInt(s - 253);
-                        }
+                        else sSt[nSt++] = indexToken(s, 2, escapes);
                         wS = s;
                     }
                 } else {
@@ -577,11 +569,7 @@ final class TileFormat {
                     {
                         int f0 = cFloor[0];
                         int fz = zigzag(f0 - nwF);
-                        if (fz < 254) sFl[nFl++] = (byte) fz;
-                        else {
-                            sFl[nFl++] = (byte) 254;
-                            escapes.writeVarInt(fz - 254);
-                        }
+                        sFl[nFl++] = residualToken(fz, escapes);
                         wF = f0;
                     }
                     for (int lx = 1; lx < 16; lx++) {
@@ -591,11 +579,7 @@ final class TileFormat {
                         int pred = nwF >= max ? min : (nwF <= min ? max : wF + nF - nwF);
                         int f = cFloor[lx];
                         int fz = zigzag(f - pred);
-                        if (fz < 254) sFl[nFl++] = (byte) fz;
-                        else {
-                            sFl[nFl++] = (byte) 254;
-                            escapes.writeVarInt(fz - 254);
-                        }
+                        sFl[nFl++] = residualToken(fz, escapes);
                         nwF = nF;
                         wF = f;
                     }
@@ -604,11 +588,7 @@ final class TileFormat {
                         nwF = cFloor[row - 16];
                         int f0 = cFloor[row];
                         int fz0 = zigzag(f0 - nwF);
-                        if (fz0 < 254) sFl[nFl++] = (byte) fz0;
-                        else {
-                            sFl[nFl++] = (byte) 254;
-                            escapes.writeVarInt(fz0 - 254);
-                        }
+                        sFl[nFl++] = residualToken(fz0, escapes);
                         wF = f0;
                         for (int lx = 1; lx < 16; lx++) {
                             int nF = cFloor[row - 16 + lx];
@@ -617,11 +597,7 @@ final class TileFormat {
                             int pred = nwF >= max ? min : (nwF <= min ? max : wF + nF - nwF);
                             int f = cFloor[row + lx];
                             int fz = zigzag(f - pred);
-                            if (fz < 254) sFl[nFl++] = (byte) fz;
-                            else {
-                                sFl[nFl++] = (byte) 254;
-                                escapes.writeVarInt(fz - 254);
-                            }
+                            sFl[nFl++] = residualToken(fz, escapes);
                             nwF = nF;
                             wF = f;
                         }
@@ -654,11 +630,7 @@ final class TileFormat {
                             if (u) {
                                 if (firstB == prevQB) sBi[nBi++] = 0;
                                 else if (qz > 0 && cQBiome[qi - 4] == firstB) sBi[nBi++] = 1;
-                                else if (firstB < 252) sBi[nBi++] = (byte) (firstB + 3);
-                                else {
-                                    sBi[nBi++] = (byte) 255;
-                                    escapes.writeVarInt(firstB - 252);
-                                }
+                                else sBi[nBi++] = indexToken(firstB, 3, escapes);
                                 prevQB = firstB;
                             } else {
                                 sBi[nBi++] = 2;
@@ -670,11 +642,7 @@ final class TileFormat {
                                         if (b == prevPx) sBi[nBi++] = 0;
                                         else if (dz > 0 && b == colBiome[r - 16 + dx])
                                             sBi[nBi++] = 1;
-                                        else if (b < 252) sBi[nBi++] = (byte) (b + 3);
-                                        else {
-                                            sBi[nBi++] = (byte) 255;
-                                            escapes.writeVarInt(b - 252);
-                                        }
+                                        else sBi[nBi++] = indexToken(b, 3, escapes);
                                         prevPx = b;
                                     }
                                 }
@@ -756,21 +724,13 @@ final class TileFormat {
                             if (flatTop[s]) {
                                 if (!unifH) {
                                     int hz = zigzag(h - wH);
-                                    if (hz < 254) sWH[nWH++] = (byte) hz;
-                                    else {
-                                        sWH[nWH++] = (byte) 254;
-                                        escapes.writeVarInt(hz - 254);
-                                    }
+                                    sWH[nWH++] = residualToken(hz, escapes);
                                 }
                                 wH = h;
                             } else if (!fixedDepthOne[s]) {
                                 if (!unifH) {
                                     int dz = zigzag(lastDepth - wD);
-                                    if (dz < 254) sLD[nLD++] = (byte) dz;
-                                    else {
-                                        sLD[nLD++] = (byte) 254;
-                                        escapes.writeVarInt(dz - 254);
-                                    }
+                                    sLD[nLD++] = residualToken(dz, escapes);
                                 }
                                 wD = lastDepth;
                             }
@@ -782,11 +742,7 @@ final class TileFormat {
                                 if (botState == wBot) sBS[nBS++] = 0;
                                 else if (botState == nBot) sBS[nBS++] = 1;
                                 else if (botState == modeBot[s]) sBS[nBS++] = 2;
-                                else if (botState < 252) sBS[nBS++] = (byte) (botState + 3);
-                                else {
-                                    sBS[nBS++] = (byte) 255;
-                                    escapes.writeVarInt(botState - 252);
-                                }
+                                else sBS[nBS++] = indexToken(botState, 3, escapes);
                             }
                             cBot[c] = wBot = botState;
                             if (cnt > 1) {
@@ -819,19 +775,11 @@ final class TileFormat {
                                         prevBs = ls;
                                     }
                                     if (ls == wMid) sMS[nMS++] = 0;
-                                    else if (ls < 254) sMS[nMS++] = (byte) (ls + 1);
-                                    else {
-                                        sMS[nMS++] = (byte) 255;
-                                        escapes.writeVarInt(ls - 254);
-                                    }
+                                    else sMS[nMS++] = indexToken(ls, 1, escapes);
                                     wMid = ls;
                                     int d = SurfaceData.layerDepth(lw);
                                     int dz = zigzag(prevD - d - 1);
-                                    if (dz < 254) sMD[nMD++] = (byte) dz;
-                                    else {
-                                        sMD[nMD++] = (byte) 254;
-                                        escapes.writeVarInt(dz - 254);
-                                    }
+                                    sMD[nMD++] = residualToken(dz, escapes);
                                     prevD = d;
                                 }
                             } else if (base == 0) {
@@ -2161,6 +2109,28 @@ final class TileFormat {
                 colors[idx] = SurfaceData.packColor(cBase[c], heights[idx], heights[idx - 16]);
             }
         }
+    }
+
+    /**
+     * The stream token of a zigzag residual: itself below 254, or 254 for one too large for a byte,
+     * with its excess written to the escape stream ({@link #residual} reads it back).
+     */
+    private static byte residualToken(int zigzag, MapBytes.Sink escapes) {
+        if (zigzag < 254) return (byte) zigzag;
+        escapes.writeVarInt(zigzag - 254);
+        return (byte) 254;
+    }
+
+    /**
+     * The stream token of a palette index in a stream whose first {@code reserved} tokens mean
+     * something else ("same as the last one", "same as to the north"...): the index after them, or
+     * 255 for one that does not fit, with its excess written to the escape stream.
+     */
+    private static byte indexToken(int index, int reserved, MapBytes.Sink escapes) {
+        int direct = 255 - reserved;
+        if (index < direct) return (byte) (index + reserved);
+        escapes.writeVarInt(index - direct);
+        return (byte) 255;
     }
 
     /**
