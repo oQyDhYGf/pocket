@@ -20,6 +20,10 @@ import org.jspecify.annotations.Nullable;
  * sparsely explored tiles consume only a few kilobytes while full tiles stay contiguous and
  * allocation-free per block. The layers under each chunk's columns, as many as it has, are kept in
  * an array per chunk.
+ *
+ * <p>Block words are kept as references into a palette ({@link TileBlockPalette}) and column words
+ * in 16 bits, which halves both: a full tile takes about a megabyte less. Read them by column
+ * offset ({@link #blockWord}, {@link #columnWord}) or a chunk at a time ({@link #chunkWords}).
  */
 public final class MapTile {
     public static final int TILE_SHIFT = 5;
@@ -79,8 +83,9 @@ public final class MapTile {
     private final long[] stamps = new long[CHUNKS_PER_TILE];
     private byte[] colors = new byte[0];
     private short[] heights = new short[0];
-    private int[] blocks = new int[0];
-    private int[] columns = new int[0];
+    private final TileBlockPalette blocks = new TileBlockPalette();
+    // Column words ({@link SurfaceData#packColumn}) fit in 16 bits.
+    private char[] columns = new char[0];
     // Per slot, the layer words under its chunk's columns.
     private int[][] layers = new int[0][];
     private long layerBytes;
@@ -125,10 +130,13 @@ public final class MapTile {
         if (!isHashed(localIdx)) {
             int slot = slots[localIdx];
             int off = slot * SurfaceData.COLUMNS;
+            int[] chunkBlocks = new int[SurfaceData.COLUMNS];
+            int[] chunkColumns = new int[SurfaceData.COLUMNS];
+            chunkWords(localIdx, chunkBlocks, chunkColumns);
             setHash(
                     localIdx,
                     SurfaceData.hashCanonical(
-                            colors, off, heights, off, blocks, columns, off, layers[slot]));
+                            colors, off, heights, off, chunkBlocks, chunkColumns, 0, layers[slot]));
         }
         return hashes[localIdx];
     }
@@ -210,8 +218,8 @@ public final class MapTile {
                         BASE_OVERHEAD_BYTES
                                 + colors.length
                                 + (heights.length << 1)
-                                + (blocks.length << 2)
-                                + (columns.length << 2)
+                                + blocks.estimatedBytes()
+                                + ((long) columns.length << 1)
                                 + ((long) layers.length << 3)
                                 + layerBytes);
     }
@@ -224,17 +232,67 @@ public final class MapTile {
         return heights;
     }
 
-    /** Block words ({@link SurfaceData#packBlock}) parallel to {@link #colorsArray()}. */
-    public int[] blocksArray() {
-        return blocks;
+    /**
+     * The block word ({@link SurfaceData#packBlock}) of the column at {@code off} in {@link
+     * #colorsArray()}.
+     */
+    public int blockWord(int off) {
+        return blocks.get(off);
     }
 
     /**
-     * Column words ({@link SurfaceData#packColumn}: each column's light and how many layers lie
-     * under it) parallel to {@link #colorsArray()}.
+     * The column word ({@link SurfaceData#packColumn}: the column's light and how many layers lie
+     * under it) of the column at {@code off} in {@link #colorsArray()}.
      */
-    public int[] columnsArray() {
-        return columns;
+    public int columnWord(int off) {
+        return columns[off];
+    }
+
+    /**
+     * Sets a present chunk's column word in place, as {@link SurfaceData#updateLoadedLight} changes
+     * it; call {@link #commitInPlaceChange} once the chunk's changes are all in.
+     */
+    public void setColumnWord(int off, int column) {
+        columns[off] = columnChar(column);
+    }
+
+    /**
+     * Copies a present chunk's block and column words, {@link SurfaceData#COLUMNS} each, into the
+     * start of {@code blocksOut} and {@code columnsOut} (either may be {@code null}).
+     *
+     * @return whether the chunk is present
+     */
+    public boolean chunkWords(
+            int localIdx, int @Nullable [] blocksOut, int @Nullable [] columnsOut) {
+        int off = chunkDataOffset(localIdx);
+        if (off < 0) return false;
+        if (blocksOut != null) blocks.copyTo(off, blocksOut, 0, SurfaceData.COLUMNS);
+        if (columnsOut != null) {
+            for (int i = 0; i < SurfaceData.COLUMNS; i++) columnsOut[i] = columns[off + i];
+        }
+        return true;
+    }
+
+    /** A copy of every block word, parallel to {@link #colorsArray()} (for tests and tools). */
+    public int[] blockWordsCopy() {
+        int[] out = new int[colors.length];
+        blocks.copyTo(0, out, 0, out.length);
+        return out;
+    }
+
+    /** A copy of every column word, parallel to {@link #colorsArray()} (for tests and tools). */
+    public int[] columnWordsCopy() {
+        int[] out = new int[colors.length];
+        for (int i = 0; i < out.length; i++) out[i] = columns[i];
+        return out;
+    }
+
+    private static char columnChar(int column) {
+        if ((column & ~0xFFFF) != 0) {
+            throw new IllegalArgumentException(
+                    "Invalid column word: " + Integer.toHexString(column));
+        }
+        return (char) column;
     }
 
     /**
@@ -273,7 +331,7 @@ public final class MapTile {
         if (status[localChunkIdx] != SurfaceData.STATUS_PRESENT) return 0;
         int slot = slots[localChunkIdx];
         if (slot < 0) return 0;
-        return blocks[slot * SurfaceData.COLUMNS + ((localBlockZ << 4) | localBlockX)];
+        return blocks.get(slot * SurfaceData.COLUMNS + ((localBlockZ << 4) | localBlockX));
     }
 
     /**
@@ -351,8 +409,8 @@ public final class MapTile {
                             srcHeights,
                             hOff,
                             hOff + SurfaceData.COLUMNS)
-                    && wordsEqual(blocks, off, srcBlocks, blockOff)
-                    && wordsEqual(columns, off, srcColumns, blockOff)
+                    && blocks.equals(off, srcBlocks, blockOff, SurfaceData.COLUMNS)
+                    && columnsEqual(columns, off, srcColumns, blockOff)
                     && Arrays.equals(layers[slots[localIdx]], newLayers)) {
                 setHash(localIdx, newHash);
                 if (stamp != 0 && stamps[localIdx] != stamp) {
@@ -367,8 +425,8 @@ public final class MapTile {
         int off = slot * SurfaceData.COLUMNS;
         System.arraycopy(srcColors, colorOff, colors, off, SurfaceData.COLUMNS);
         System.arraycopy(srcHeights, hOff, heights, off, SurfaceData.COLUMNS);
-        copyWords(srcBlocks, blockOff, blocks, off);
-        copyWords(srcColumns, blockOff, columns, off);
+        blocks.copyFrom(srcBlocks, blockOff, off, SurfaceData.COLUMNS);
+        copyColumns(srcColumns, blockOff, columns, off);
         setLayers(slot, newLayers);
         if (oldStatus != SurfaceData.STATUS_PRESENT) presentCount++;
         status[localIdx] = SurfaceData.STATUS_PRESENT;
@@ -403,26 +461,15 @@ public final class MapTile {
         layers[slot] = chunkLayers;
     }
 
-    private static void copyWords(int @Nullable [] src, int srcOff, int[] dst, int dstOff) {
-        if (src == null) {
-            Arrays.fill(dst, dstOff, dstOff + SurfaceData.COLUMNS, 0);
-        } else {
-            System.arraycopy(src, srcOff, dst, dstOff, SurfaceData.COLUMNS);
+    private static void copyColumns(int @Nullable [] src, int srcOff, char[] dst, int dstOff) {
+        for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            dst[dstOff + i] = src == null ? 0 : columnChar(src[srcOff + i]);
         }
     }
 
-    private static boolean wordsEqual(int[] words, int off, int @Nullable [] src, int srcOff) {
-        if (src != null) {
-            return Arrays.equals(
-                    words,
-                    off,
-                    off + SurfaceData.COLUMNS,
-                    src,
-                    srcOff,
-                    srcOff + SurfaceData.COLUMNS);
-        }
+    private static boolean columnsEqual(char[] words, int off, int @Nullable [] src, int srcOff) {
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-            if (words[off + i] != 0) return false;
+            if (words[off + i] != (src == null ? 0 : src[srcOff + i])) return false;
         }
         return true;
     }
@@ -539,7 +586,7 @@ public final class MapTile {
                                     CHUNKS_PER_TILE, capacity < 256 ? capacity * 4 : capacity * 2);
             colors = Arrays.copyOf(colors, nextCap * SurfaceData.COLUMNS);
             heights = Arrays.copyOf(heights, nextCap * SurfaceData.COLUMNS);
-            blocks = Arrays.copyOf(blocks, nextCap * SurfaceData.COLUMNS);
+            blocks.grow(nextCap * SurfaceData.COLUMNS);
             columns = Arrays.copyOf(columns, nextCap * SurfaceData.COLUMNS);
             layers = Arrays.copyOf(layers, nextCap);
         }
@@ -570,10 +617,11 @@ public final class MapTile {
         boolean changed =
                 colors[idx] != packed
                         || heights[idx] != sample.height
-                        || blocks[idx] != sample.block
+                        || blocks.get(idx) != sample.block
                         || columns[idx] != sample.column;
         int[] chunkLayers = layers[slot];
-        int start = SurfaceData.layerStart(columns, off, column);
+        int start = 0;
+        for (int i = off; i < idx; i++) start += SurfaceData.layerCount(columns[i]);
         int oldCount = SurfaceData.layerCount(columns[idx]);
         int newCount = SurfaceData.layerCount(sample.column);
         if (!Arrays.equals(chunkLayers, start, start + oldCount, sample.layers, 0, newCount)) {
@@ -591,8 +639,8 @@ public final class MapTile {
         }
         colors[idx] = packed;
         heights[idx] = sample.height;
-        blocks[idx] = sample.block;
-        columns[idx] = sample.column;
+        blocks.set(idx, sample.block);
+        columns[idx] = columnChar(sample.column);
         if (column + SurfaceData.CHUNK_SIDE < SurfaceData.COLUMNS) {
             int south = idx + SurfaceData.CHUNK_SIDE;
             byte southPacked =
@@ -639,12 +687,14 @@ public final class MapTile {
                 int near = ((z & TILE_MASK) << TILE_SHIFT) | (x & TILE_MASK);
                 int off = tile.chunkDataOffset(near);
                 if (off < 0) continue;
+                int[][] words = CHUNK_WORDS.get();
+                tile.chunkWords(near, words[0], words[1]);
                 SurfaceData.copyIntoWindows(
                         tile.heights,
                         off,
-                        tile.blocks,
-                        tile.columns,
-                        off,
+                        words[0],
+                        words[1],
+                        0,
                         tile.layersOf(near),
                         dx,
                         dz,
@@ -688,11 +738,17 @@ public final class MapTile {
                 int column = off + (lz << 4 | lx);
                 short h = tile.heights[column];
                 if (h != SurfaceData.NO_HEIGHT
-                        && SurfaceData.isNarrow(SurfaceData.blockState(tile.blocks[column]))) h--;
+                        && SurfaceData.isNarrow(SurfaceData.blockState(tile.blockWord(column))))
+                    h--;
                 out[wz * SurfaceData.WINDOW + wx] = h;
             }
         }
     }
+
+    // Per thread: one chunk's block and column words, read out of a tile to work on.
+    private static final ThreadLocal<int[][]> CHUNK_WORDS =
+            ThreadLocal.withInitial(
+                    () -> new int[][] {new int[SurfaceData.COLUMNS], new int[SurfaceData.COLUMNS]});
 
     // Per thread: the relief grids of the tile being drawn.
     private static final ThreadLocal<TileRelief> RELIEF = ThreadLocal.withInitial(TileRelief::new);
@@ -765,8 +821,11 @@ public final class MapTile {
         if (present > 0) {
             tile.colors = snap.colors;
             tile.heights = snap.heights;
-            tile.blocks = snap.blocks;
-            tile.columns = snap.columns;
+            int columnCount = present * SurfaceData.COLUMNS;
+            tile.blocks.grow(columnCount);
+            tile.blocks.copyFrom(snap.blocks, 0, 0, columnCount);
+            tile.columns = new char[columnCount];
+            for (int i = 0; i < columnCount; i++) tile.columns[i] = columnChar(snap.columns[i]);
             tile.layers = new int[present][];
             tile.slotCount = present;
             for (int i = 0; i < present; i++) {
@@ -801,8 +860,10 @@ public final class MapTile {
                 presentStamps[p] = stamps[i];
                 System.arraycopy(colors, srcOff, snapColors, dstOff, SurfaceData.COLUMNS);
                 System.arraycopy(heights, srcOff, snapHeights, dstOff, SurfaceData.COLUMNS);
-                System.arraycopy(blocks, srcOff, snapBlocks, dstOff, SurfaceData.COLUMNS);
-                System.arraycopy(columns, srcOff, snapColumns, dstOff, SurfaceData.COLUMNS);
+                blocks.copyTo(srcOff, snapBlocks, dstOff, SurfaceData.COLUMNS);
+                for (int c = 0; c < SurfaceData.COLUMNS; c++) {
+                    snapColumns[dstOff + c] = columns[srcOff + c];
+                }
                 // Layer arrays are replaced, never changed in place, so they can be shared.
                 snapLayers[p] = layers[slots[i]];
                 p++;
@@ -947,40 +1008,48 @@ public final class MapTile {
         if (present < 0 || present > CHUNKS_PER_TILE) {
             throw new IOException("Invalid chunk count in map tile: " + present);
         }
-        MapTile tile = new MapTile(tx, tz);
-        if (present > 0) {
-            tile.colors = new byte[present * SurfaceData.COLUMNS];
-            tile.heights = new short[present * SurfaceData.COLUMNS];
-            tile.blocks = new int[present * SurfaceData.COLUMNS];
-            tile.columns = new int[present * SurfaceData.COLUMNS];
-            tile.layers = new int[present][];
-            tile.slotCount = present;
-        }
+        short[] presentIndices = new short[present];
+        long[] presentStamps = new long[present];
+        byte[] colors = new byte[present * SurfaceData.COLUMNS];
+        short[] heights = new short[present * SurfaceData.COLUMNS];
+        int[] blockWords = new int[present * SurfaceData.COLUMNS];
+        int[] columns = new int[present * SurfaceData.COLUMNS];
+        int[][] layers = new int[present][];
+        boolean[] seen = new boolean[CHUNKS_PER_TILE];
         for (int i = 0; i < present; i++) {
             int localIdx = in.readUnsignedShort();
-            if (localIdx >= CHUNKS_PER_TILE || tile.status[localIdx] != 0) {
+            if (localIdx >= CHUNKS_PER_TILE || seen[localIdx]) {
                 throw new IOException("Invalid or duplicate chunk index: " + localIdx);
             }
+            seen[localIdx] = true;
             long stamp = in.readLong();
             if (resample) stamp = 0L;
             int off = i * SurfaceData.COLUMNS;
-            readCompactChunk(in, tile.colors, off, tile.heights, off);
-            readBlockLayer(in, tile.blocks, off);
+            readCompactChunk(in, colors, off, heights, off);
+            readBlockLayer(in, blockWords, off);
             for (int c = off; c < off + SurfaceData.COLUMNS; c++) {
-                tile.blocks[c] = paletteWord(palette, tile.blocks[c]);
+                blockWords[c] = paletteWord(palette, blockWords[c]);
             }
-            int[] chunkLayers =
+            layers[i] =
                     layout == LAYOUT_7
-                            ? readLayers(in, palette, tile.columns, off)
-                            : readFloors(in, palette, tile.columns, off);
-            tile.setLayers(i, chunkLayers);
-            tile.slots[localIdx] = (short) i;
-            tile.status[localIdx] = SurfaceData.STATUS_PRESENT;
-            tile.stamps[localIdx] = stamp;
-            tile.presentCount++;
+                            ? readLayers(in, palette, columns, off)
+                            : readFloors(in, palette, columns, off);
+            presentIndices[i] = (short) localIdx;
+            presentStamps[i] = stamp;
         }
         in.requireEnd();
-        tile.fullTextureDirty = true;
+        MapTile tile =
+                adopt(
+                        new Snapshot(
+                                tx,
+                                tz,
+                                presentIndices,
+                                presentStamps,
+                                colors,
+                                heights,
+                                blockWords,
+                                columns,
+                                layers));
         tile.olderLayout = allKnown;
         return tile;
     }

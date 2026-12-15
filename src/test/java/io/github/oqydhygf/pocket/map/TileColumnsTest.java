@@ -168,12 +168,12 @@ final class TileColumnsTest {
                     Arrays.copyOfRange(actual.heightsArray(), b, b + n),
                     "heights of " + i);
             assertArrayEquals(
-                    Arrays.copyOfRange(expected.blocksArray(), a, a + n),
-                    Arrays.copyOfRange(actual.blocksArray(), b, b + n),
+                    Arrays.copyOfRange(expected.blockWordsCopy(), a, a + n),
+                    Arrays.copyOfRange(actual.blockWordsCopy(), b, b + n),
                     "blocks of " + i);
             assertArrayEquals(
-                    Arrays.copyOfRange(expected.columnsArray(), a, a + n),
-                    Arrays.copyOfRange(actual.columnsArray(), b, b + n),
+                    Arrays.copyOfRange(expected.columnWordsCopy(), a, a + n),
+                    Arrays.copyOfRange(actual.columnWordsCopy(), b, b + n),
                     "columns of " + i);
             assertArrayEquals(expected.layersOf(i), actual.layersOf(i), "layers of " + i);
             long hash =
@@ -182,8 +182,8 @@ final class TileColumnsTest {
                             b,
                             actual.heightsArray(),
                             b,
-                            actual.blocksArray(),
-                            actual.columnsArray(),
+                            actual.blockWordsCopy(),
+                            actual.columnWordsCopy(),
                             b,
                             actual.layersOf(i));
             assertEquals(expected.hash(i), hash, "hash of " + i);

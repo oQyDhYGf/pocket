@@ -706,7 +706,7 @@ final class MapTileStoreRecoveryTest {
                 assertEquals(SurfaceData.STATUS_PRESENT, tile.status(idx));
                 assertEquals(0L, tile.stamp(idx), "Sampled another way: checked by hash");
                 assertEquals(GRASS[7], tile.colorAt(idx, 7, 0));
-                int column = tile.columnsArray()[tile.chunkDataOffset(idx)];
+                int column = tile.columnWordsCopy()[tile.chunkDataOffset(idx)];
                 assertEquals(1, SurfaceData.layerCount(column));
                 assertEquals(9, SurfaceData.columnLight(column));
                 assertTrue(

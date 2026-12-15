@@ -179,7 +179,8 @@ final class SurfaceLightTest {
         MapTile loaded = MapTile.readFile(file, 0, 0);
         int off = loaded.chunkDataOffset(0);
         assertArrayEquals(
-                columns, Arrays.copyOfRange(loaded.columnsArray(), off, off + SurfaceData.COLUMNS));
+                columns,
+                Arrays.copyOfRange(loaded.columnWordsCopy(), off, off + SurfaceData.COLUMNS));
         assertArrayEquals(layerWords, loaded.layersOf(0));
         assertEquals(tile.hash(0), loaded.hash(0));
     }

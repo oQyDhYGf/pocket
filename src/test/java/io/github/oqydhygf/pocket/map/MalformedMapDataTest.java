@@ -378,13 +378,13 @@ final class MalformedMapDataTest {
                         file, 0, 0, SurfaceNames.fixedBlocks(), biomes("minecraft:plains", 21));
         int off = loaded.chunkDataOffset(idx);
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-            int word = loaded.blocksArray()[off + i];
+            int word = loaded.blockWordsCopy()[off + i];
             assertEquals(i % 2 == 0 ? stairs : water, SurfaceData.blockState(word));
             assertEquals(i % 4 < 2 ? 21 : -1, SurfaceData.blockBiome(word));
         }
         int[] columns = someColumns();
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-            assertEquals(columns[i], loaded.columnsArray()[off + i], "Column " + i);
+            assertEquals(columns[i], loaded.columnWordsCopy()[off + i], "Column " + i);
         }
         assertArrayEquals(someLayers(), loaded.layersOf(idx));
     }
@@ -417,9 +417,9 @@ final class MalformedMapDataTest {
 
         MapTile loaded = MapTile.readFile(file, 0, 0);
         int off = loaded.chunkDataOffset(idx);
-        assertEquals(glass, SurfaceData.blockState(loaded.blocksArray()[off]));
+        assertEquals(glass, SurfaceData.blockState(loaded.blockWordsCopy()[off]));
         MapTile again = MapTile.readFile(file, 0, 0, server, SurfaceNames.NO_BIOMES);
-        assertEquals(stone, SurfaceData.blockState(again.blocksArray()[off]));
+        assertEquals(stone, SurfaceData.blockState(again.blockWordsCopy()[off]));
     }
 
     @Test

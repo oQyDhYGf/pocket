@@ -86,6 +86,8 @@ public final class MapClientService {
     private final short[] scratchHeights = new short[SurfaceData.COLUMNS];
     private final int[] scratchBlocks = new int[SurfaceData.COLUMNS];
     private final int[] scratchColumns = new int[SurfaceData.COLUMNS];
+    // A chunk's column words while its block light is updated.
+    private final int[] lightColumnsScratch = new int[SurfaceData.COLUMNS];
     private final SurfaceData.Column scratchColumn = new SurfaceData.Column();
     private final MapTileTextures textures = new MapTileTextures();
     private final Map3DStream voxelStream = new Map3DStream();
@@ -390,7 +392,7 @@ public final class MapClientService {
                     if (off < 0) return false;
                     System.arraycopy(tile.colorsArray(), off, colors, 0, SurfaceData.COLUMNS);
                     System.arraycopy(tile.heightsArray(), off, heights, 0, SurfaceData.COLUMNS);
-                    System.arraycopy(tile.blocksArray(), off, blocks, 0, SurfaceData.COLUMNS);
+                    tile.chunkWords(localIdx, blocks, null);
                     return true;
                 }
 
@@ -1399,6 +1401,8 @@ public final class MapClientService {
         if (off < 0) return false;
         int beforeBytes = tile.estimatedBytes();
         boolean anyChanged = false;
+        int[] columns = lightColumnsScratch;
+        tile.chunkWords(localIdx, null, columns);
         for (int lz = 0; lz < SurfaceData.CHUNK_SIDE; lz++) {
             for (int lx = 0; lx < SurfaceData.CHUNK_SIDE; lx++) {
                 anyChanged |=
@@ -1410,11 +1414,12 @@ public final class MapClientService {
                                 off,
                                 tile.heightsArray(),
                                 off,
-                                tile.columnsArray(),
-                                off);
+                                columns,
+                                0);
             }
         }
         if (anyChanged) {
+            for (int i = 0; i < SurfaceData.COLUMNS; i++) tile.setColumnWord(off + i, columns[i]);
             tile.commitInPlaceChange(localIdx);
             store.markResidentDirty(key, tile, beforeBytes);
         }

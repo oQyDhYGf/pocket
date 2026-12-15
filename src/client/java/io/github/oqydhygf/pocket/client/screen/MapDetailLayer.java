@@ -65,6 +65,8 @@ final class MapDetailLayer {
     private long frame;
     private final TexturedColorizer.Columns columns = new TexturedColorizer.Columns();
     private final byte[] packed = new byte[SurfaceData.COLUMNS];
+    private final int[] chunkBlocks = new int[SurfaceData.COLUMNS];
+    private final int[] chunkColumns = new int[SurfaceData.COLUMNS];
     private final short[] surface = new short[SurfaceData.WINDOW_CELLS];
     private final short[] floor = new short[SurfaceData.WINDOW_CELLS];
     // What covers each column and those around it from above, and how high each column's own
@@ -404,8 +406,9 @@ final class MapDetailLayer {
                                 surfaceKey, 0, MapTile.tileCoord(cx), MapTile.tileCoord(cz)));
         aroundEdges(store, surfaceKey, cx, cz, mesh.aroundEdges);
         int off = tile.chunkDataOffset(localIdx);
-        int[] blocks = tile.blocksArray();
-        int[] columnWords = tile.columnsArray();
+        int[] blocks = chunkBlocks;
+        int[] columnWords = chunkColumns;
+        tile.chunkWords(localIdx, blocks, columnWords);
         int[] layers = tile.layersOf(localIdx);
         System.arraycopy(tile.colorsArray(), off, packed, 0, SurfaceData.COLUMNS);
         tile.reliefWindows(localIdx, loadedTiles, surface, floor);
@@ -414,20 +417,11 @@ final class MapDetailLayer {
         SurfaceData.relief(surface, shade);
         SurfaceData.relief(floor, floorShade);
         SurfaceData.reliefCorners(surface, corners);
-        SurfaceData.levelGlass(surface, blocks, off, shade, corners);
+        SurfaceData.levelGlass(surface, blocks, 0, shade, corners);
         SurfaceData.reliefCorners(floor, floorCorners);
         TexturedColorizer.Columns cols = this.columns;
         colorizer.resolve(
-                packed,
-                blocks,
-                columnWords,
-                layers,
-                off,
-                shade,
-                floorShade,
-                cx << 4,
-                cz << 4,
-                cols);
+                packed, blocks, columnWords, layers, 0, shade, floorShade, cx << 4, cz << 4, cols);
         Cell cell = new Cell(mesh, look, darkness);
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             if (packed[i] == 0) continue;
@@ -438,7 +432,7 @@ final class MapDetailLayer {
                     (cz << 4) | lz,
                     lx,
                     lz,
-                    SurfaceData.columnLight(columnWords[off + i]));
+                    SurfaceData.columnLight(columnWords[i]));
             drawColumn(cell, look, cols, i, packed[i]);
         }
         mesh.endColumns();

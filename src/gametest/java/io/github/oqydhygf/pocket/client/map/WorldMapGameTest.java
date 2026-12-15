@@ -184,7 +184,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
     /** The layer words under one column of a recorded chunk, top first. */
     private static int[] layers(MapTile tile, int localIdx, int column) {
         int off = tile.chunkDataOffset(localIdx);
-        int[] columns = tile.columnsArray();
+        int[] columns = tile.columnWordsCopy();
         int start = SurfaceData.layerStart(columns, off, column);
         int count = SurfaceData.layerCount(columns[off + column]);
         return Arrays.copyOfRange(tile.layersOf(localIdx), start, start + count);
@@ -277,8 +277,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         SurfaceData.rasterizeChunkArgb(
                 tile.colorsArray(),
                 off,
-                tile.blocksArray(),
-                tile.columnsArray(),
+                tile.blockWordsCopy(),
+                tile.columnWordsCopy(),
                 off,
                 tile.layersOf(localIdx),
                 surface,
@@ -1024,7 +1024,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     "Block change must record the surface block and its biome");
                             // The torch on the stone at (10, 8, 1) lights its column and, a
                             // level less, the stone beside it; the far corner stays dark.
-                            int[] columns = tile.columnsArray();
+                            int[] columns = tile.columnWordsCopy();
                             int torch = SurfaceData.columnLight(columns[off + (1 << 4 | 10)]);
                             int beside = SurfaceData.columnLight(columns[off + (1 << 4 | 11)]);
                             int far = SurfaceData.columnLight(columns[off + (15 << 4)]);
@@ -1043,8 +1043,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                             off,
                                             tile.heightsArray(),
                                             off,
-                                            tile.blocksArray(),
-                                            tile.columnsArray(),
+                                            tile.blockWordsCopy(),
+                                            tile.columnWordsCopy(),
                                             off,
                                             tile.layersOf(localIdx),
                                             canonical);
@@ -1972,7 +1972,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     int paneOff = tile.chunkDataOffset(MapTile.localIndex(1, 0));
                     int paneColumn = (15 << 4) | (25 & 15);
                     int paneState =
-                            SurfaceData.blockState(tile.blocksArray()[paneOff + paneColumn]);
+                            SurfaceData.blockState(tile.blockWordsCopy()[paneOff + paneColumn]);
                     check(
                             paneState != 0 && Block.stateById(paneState).is(Blocks.GLASS_PANE),
                             "A glass pane must be recorded as its column's surface");
@@ -2493,9 +2493,9 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                     int off = tile.chunkDataOffset(MapTile.localIndex(-63 >> 4, 70 >> 4));
                     check(off >= 0, "The yard's chunk must be recorded");
                     // Beside the jack o'lantern, and far from any light.
-                    int lit = tile.columnsArray()[off + (((70 & 15) << 4) | (-63 & 15))];
+                    int lit = tile.columnWordsCopy()[off + (((70 & 15) << 4) | (-63 & 15))];
                     int farOff = tile.chunkDataOffset(MapTile.localIndex(-64 >> 4, 50 >> 4));
-                    int dark = tile.columnsArray()[farOff + (((50 & 15) << 4) | (-64 & 15))];
+                    int dark = tile.columnWordsCopy()[farOff + (((50 & 15) << 4) | (-64 & 15))];
                     check(
                             SurfaceData.columnLight(lit) == 14
                                     && SurfaceData.columnLight(dark) == 0,

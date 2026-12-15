@@ -21,6 +21,9 @@ public final class TileRelief {
 
     private final short[] surface = new short[SIDE * SIDE];
     private final short[] floor = new short[SIDE * SIDE];
+    // One chunk's block and column words, read out of a tile in RAM.
+    private final int[] chunkBlocks = new int[SurfaceData.COLUMNS];
+    private final int[] chunkColumns = new int[SurfaceData.COLUMNS];
 
     /**
      * The ring of relief heights around a tile, from its neighbors: the row north of it, the row
@@ -80,18 +83,17 @@ public final class TileRelief {
             int off = tile.chunkDataOffset(local);
             if (off < 0) return;
             int c = ((z & 15) << 4) | (x & 15);
-            int[] columns = tile.columnsArray();
             // Where each column's layers start, worked out once per chunk along the side.
             if (newChunk) {
                 for (int i = 0; i < SurfaceData.COLUMNS; i++) {
-                    starts[i + 1] = starts[i] + SurfaceData.layerCount(columns[off + i]);
+                    starts[i + 1] = starts[i] + SurfaceData.layerCount(tile.columnWord(off + i));
                 }
             }
             int relief =
                     SurfaceData.reliefHeights(
                             tile.heightsArray()[off + c],
-                            tile.blocksArray()[off + c],
-                            SurfaceData.layerCount(columns[off + c]),
+                            tile.blockWord(off + c),
+                            SurfaceData.layerCount(tile.columnWord(off + c)),
                             tile.layersOf(local),
                             starts[c]);
             border.surface[at] = SurfaceData.reliefSurface(relief);
@@ -114,7 +116,8 @@ public final class TileRelief {
         Arrays.fill(floor, SurfaceData.NO_HEIGHT);
         for (int p = 0; p < presentIndices.length; p++) {
             int local = presentIndices[p] & 0xFFFF;
-            fillChunk(local, p * SurfaceData.COLUMNS, heights, blocks, columns, layers[p]);
+            int off = p * SurfaceData.COLUMNS;
+            fillChunk(local, off, heights, off, blocks, columns, layers[p]);
         }
         if (border != null) fillBorder(border);
     }
@@ -137,26 +140,35 @@ public final class TileRelief {
         for (int local = 0; local < MapTile.CHUNKS_PER_TILE; local++) {
             int off = tile.chunkDataOffset(local);
             if (off < 0) continue;
+            tile.chunkWords(local, chunkBlocks, chunkColumns);
             fillChunk(
                     local,
                     off,
                     tile.heightsArray(),
-                    tile.blocksArray(),
-                    tile.columnsArray(),
+                    0,
+                    chunkBlocks,
+                    chunkColumns,
                     tile.layersOf(local));
         }
         fillBorder(Border.of(tile.tileX, tile.tileZ, around));
     }
 
     private void fillChunk(
-            int local, int off, short[] heights, int[] blocks, int[] columns, int[] layers) {
+            int local,
+            int hOff,
+            short[] heights,
+            int off,
+            int[] blocks,
+            int[] columns,
+            int[] layers) {
         int x0 = (local & MapTile.TILE_MASK) << 4;
         int z0 = (local >>> MapTile.TILE_SHIFT) << 4;
         int at = 0;
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             int count = SurfaceData.layerCount(columns[off + i]);
             int relief =
-                    SurfaceData.reliefHeights(heights[off + i], blocks[off + i], count, layers, at);
+                    SurfaceData.reliefHeights(
+                            heights[hOff + i], blocks[off + i], count, layers, at);
             int cell = (z0 + (i >>> 4) + 1) * SIDE + x0 + (i & 15) + 1;
             surface[cell] = SurfaceData.reliefSurface(relief);
             floor[cell] = SurfaceData.reliefFloor(relief);

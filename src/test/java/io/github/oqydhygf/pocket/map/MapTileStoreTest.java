@@ -113,8 +113,8 @@ final class MapTileStoreTest {
                         off,
                         copy.heightsArray(),
                         off,
-                        copy.blocksArray(),
-                        copy.columnsArray(),
+                        copy.blockWordsCopy(),
+                        copy.columnWordsCopy(),
                         off,
                         copy.layersOf(idx)),
                 copy.hash(idx));

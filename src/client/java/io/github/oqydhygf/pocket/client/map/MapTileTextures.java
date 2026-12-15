@@ -150,6 +150,8 @@ public final class MapTileTextures {
     private final long[] dirtyMaskScratch = new long[16];
     private final long[] scratchMask = new long[16];
     private final int[] chunkPixelsScratch = new int[SurfaceData.COLUMNS];
+    private final int[] chunkBlocksScratch = new int[SurfaceData.COLUMNS];
+    private final int[] chunkColumnsScratch = new int[SurfaceData.COLUMNS];
     private final int[] abgrScratch = new int[PIXELS];
     private final short[] surfaceWindow = new short[SurfaceData.WINDOW_CELLS];
     private final short[] floorWindow = new short[SurfaceData.WINDOW_CELLS];
@@ -626,12 +628,13 @@ public final class MapTileTextures {
         } else {
             int off = tile.chunkDataOffset(localIdx);
             tile.reliefWindows(localIdx, around, surfaceWindow, floorWindow);
+            tile.chunkWords(localIdx, chunkBlocksScratch, chunkColumnsScratch);
             SurfaceData.rasterizeChunkArgb(
                     tile.colorsArray(),
                     off,
-                    tile.blocksArray(),
-                    tile.columnsArray(),
-                    off,
+                    chunkBlocksScratch,
+                    chunkColumnsScratch,
+                    0,
                     tile.layersOf(localIdx),
                     surfaceWindow,
                     floorWindow,

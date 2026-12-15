@@ -71,8 +71,8 @@ final class TileReliefTest {
             SurfaceData.rasterizeChunkArgb(
                     tile.colorsArray(),
                     off,
-                    tile.blocksArray(),
-                    tile.columnsArray(),
+                    tile.blockWordsCopy(),
+                    tile.columnWordsCopy(),
                     off,
                     tile.layersOf(local),
                     surface,
