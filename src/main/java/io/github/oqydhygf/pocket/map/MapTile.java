@@ -2,15 +2,12 @@ package io.github.oqydhygf.pocket.map;
 
 import io.github.oqydhygf.pocket.AtomicFiles;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
-import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.CRC32;
-import java.util.zip.Deflater;
-import java.util.zip.GZIPOutputStream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,21 +37,20 @@ public final class MapTile {
      * unreadable: tiles sampled with another one are read with no server stamp, so a server checks
      * their chunks by hash and sends those that sample differently now.
      *
-     * <p>Tiles are written column-wise ({@link TileColumns}, layout 8). Older layouts, still read:
-     * 1 (Pocket 1.0.0, format 1), with no light beside the floor depths, read as unlit; 5 (format
-     * 5), layout 6 without the format field; 6 (Pocket 1.1.0, format 5), with one floor under each
-     * column instead of its layers, read as its one layer; and 7 (Pocket 1.2.0), chunk by chunk
-     * with every field side by side.
+     * <p>Tiles are written in nine rANS-compressed column streams with a CRC-32 trailer ({@link
+     * TileFormat}, layout 9). Older GZIP-wrapped layouts, still read: 1 (Pocket 1.0.0, format 1),
+     * with no light beside the floor depths, read as unlit; 5 (format 5), layout 6 without the
+     * format field; 6 (Pocket 1.1.0, format 5), with one floor under each column instead of its
+     * layers, read as its one layer; 7 (Pocket 1.2.0), chunk by chunk with every field side by
+     * side; and 8 ({@link TileColumns}), column-wise inside GZIP.
      */
-    private static final int FILE_LAYOUT = TileColumns.LAYOUT;
+    private static final int FILE_LAYOUT = TileFormat.LAYOUT;
 
     private static final int LAYOUT_1 = 1;
     private static final int LAYOUT_5 = 5;
     private static final int LAYOUT_6 = 6;
     private static final int LAYOUT_7 = 7;
-
-    // The best compression saves 3% more, but takes seven times as long.
-    private static final int TILE_COMPRESSION = Deflater.DEFAULT_COMPRESSION;
+    private static final int LAYOUT_8 = TileColumns.LAYOUT;
 
     // Layouts 1 to 6 kept one floor under each column, at most this many blocks down (0 without a
     // floor).
@@ -83,7 +79,7 @@ public final class MapTile {
     private final long[] stamps = new long[CHUNKS_PER_TILE];
     private byte[] colors = new byte[0];
     private short[] heights = new short[0];
-    private final TileBlockPalette blocks = new TileBlockPalette();
+    private TileBlockPalette blocks = new TileBlockPalette();
     // Column words ({@link SurfaceData#packColumn}) fit in 16 bits.
     private char[] columns = new char[0];
     // Per slot, the layer words under its chunk's columns.
@@ -814,6 +810,39 @@ public final class MapTile {
                         snap.layers));
     }
 
+    /** A tile holding decoded compact arrays directly, skipping {@link Snapshot} conversion. */
+    static MapTile adoptDirect(
+            int tileX,
+            int tileZ,
+            short[] presentIndices,
+            long[] presentStamps,
+            byte[] colors,
+            short[] heights,
+            TileBlockPalette blocks,
+            char[] columns,
+            int[][] layers) {
+        MapTile tile = new MapTile(tileX, tileZ);
+        int present = presentIndices.length;
+        if (present > 0) {
+            tile.colors = colors;
+            tile.heights = heights;
+            tile.blocks = blocks;
+            tile.columns = columns;
+            tile.layers = new int[present][];
+            tile.slotCount = present;
+            for (int i = 0; i < present; i++) {
+                int localIdx = presentIndices[i] & 0xFFFF;
+                tile.slots[localIdx] = (short) i;
+                tile.status[localIdx] = SurfaceData.STATUS_PRESENT;
+                tile.stamps[localIdx] = presentStamps[i];
+                tile.setLayers(i, layers[i]);
+                tile.presentCount++;
+            }
+        }
+        tile.fullTextureDirty = true;
+        return tile;
+    }
+
     /** A tile holding a snapshot's arrays as they are, for a snapshot no one else holds. */
     private static MapTile adopt(Snapshot snap) {
         MapTile tile = new MapTile(snap.tileX, snap.tileZ);
@@ -902,47 +931,16 @@ public final class MapTile {
     }
 
     /**
-     * Atomically writes a tile snapshot to a GZIP-compressed {@code .umap} file, column-wise
-     * ({@link TileColumns}). Block states and biomes are stored by name, the states named by {@code
-     * blocks}, the numbering they were sampled under.
+     * Atomically writes a tile snapshot to a {@code .umap} file ({@link TileFormat}, layout 9).
+     * Block states and biomes are stored by name, the states named by {@code blocks}, the numbering
+     * they were sampled under.
      */
     public static void writeFile(
             Path path, Snapshot snap, SurfaceNames.Blocks blocks, SurfaceNames.Biomes biomes)
             throws IOException {
-        TileColumns.Streams streams =
-                new TileColumns.Streams(snap.presentIndices().length * SurfaceData.COLUMNS);
-        TileColumns.write(streams, snap, blocks, biomes);
-        MapBytes.Sink header = new MapBytes.Sink(20);
-        header.writeInt(FILE_MAGIC);
-        header.writeInt(FILE_LAYOUT);
-        header.writeInt(SurfaceData.FORMAT);
-        header.writeInt(snap.tileX());
-        header.writeInt(snap.tileZ());
+        MapBytes.Sink encoded = TileFormat.encode(FILE_MAGIC, snap, blocks, biomes);
         AtomicFiles.writeUnsynced(
-                path,
-                "tile-",
-                ".umap.tmp",
-                raw -> {
-                    BufferedOutputStream buffered = new BufferedOutputStream(raw, 1 << 16);
-                    // Flushing ends a compressed block: each stream gets codes of its own.
-                    // Closed (the file with it) so the compressor's memory outside the heap is
-                    // given back now, not whenever the garbage collector gets to it.
-                    try (GZIPOutputStream gzip =
-                            new GZIPOutputStream(buffered, 1 << 16, true) {
-                                {
-                                    def.setLevel(TILE_COMPRESSION);
-                                }
-                            }) {
-                        gzip.write(header.array(), 0, header.size());
-                        gzip.write(streams.head.array(), 0, streams.head.size());
-                        gzip.flush();
-                        for (MapBytes.Sink stream : streams.body()) {
-                            if (stream.size() == 0) continue;
-                            gzip.write(stream.array(), 0, stream.size());
-                            gzip.flush();
-                        }
-                    }
-                });
+                path, "tile-", ".umap.tmp", raw -> raw.write(encoded.array(), 0, encoded.size()));
     }
 
     /** Reads a compressed {@code .umap} tile file from disk without biome names. */
@@ -960,11 +958,19 @@ public final class MapTile {
             SurfaceNames.Blocks blocks,
             SurfaceNames.Biomes biomes)
             throws IOException {
+        if (Files.size(path) > MapBytes.MAX_FILE_BYTES) {
+            throw new IOException("Map tile file is too large");
+        }
+        byte[] data = Files.readAllBytes(path);
+        // Older layouts (1, 5, 6, 7, 8) wrapped the whole tile in GZIP; layout 9 starts with UMAP.
+        if (data.length < 2 || (data[0] & 0xFF) != 0x1F || (data[1] & 0xFF) != 0x8B) {
+            return TileFormat.read(data, FILE_MAGIC, expectedTileX, expectedTileZ, blocks, biomes);
+        }
         MapBytes in = MapBytes.gunzip(path);
         int magic = in.readInt();
         int layout = in.readInt();
         if (magic != FILE_MAGIC
-                || (layout != FILE_LAYOUT
+                || (layout != LAYOUT_8
                         && layout != LAYOUT_1
                         && layout != LAYOUT_5
                         && layout != LAYOUT_6
@@ -979,10 +985,12 @@ public final class MapTile {
         if (tx != expectedTileX || tz != expectedTileZ) {
             throw new IOException("Mismatched tile coordinates in file");
         }
-        if (layout == FILE_LAYOUT) {
-            Snapshot snap = TileColumns.read(in, tx, tz, blocks, biomes, resample);
+        if (layout == LAYOUT_8) {
+            TileColumns.Decoded decoded = TileColumns.read(in, tx, tz, blocks, biomes, resample);
             in.requireEnd();
-            return adopt(snap);
+            MapTile tile = adopt(decoded.snapshot());
+            tile.olderLayout = decoded.allKnown();
+            return tile;
         }
         int paletteSize = in.readInt();
         if (paletteSize < 0

@@ -7,13 +7,14 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
-import java.util.zip.GZIPInputStream;
+import java.util.zip.CRC32;
 import java.util.zip.GZIPOutputStream;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -360,14 +361,12 @@ final class TileColumnsTest {
         MapTile tile = randomTile(0, 0, 77, 0.2);
         Path file = tempDir.resolve("t.0.0.umap");
         MapTile.writeFile(file, tile.snapshot(), SurfaceNames.CURRENT, BIOMES);
-        byte[] raw;
-        try (GZIPInputStream in = new GZIPInputStream(Files.newInputStream(file))) {
-            raw = in.readAllBytes();
-        }
-        raw[11] = (byte) (SurfaceData.FORMAT - 1); // the format field, after magic and layout
-        try (GZIPOutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
-            out.write(raw);
-        }
+        byte[] raw = Files.readAllBytes(file);
+        ByteBuffer.wrap(raw).putInt(8, SurfaceData.FORMAT - 1);
+        CRC32 crc = new CRC32();
+        crc.update(raw, 0, raw.length - 4);
+        ByteBuffer.wrap(raw).putInt(raw.length - 4, (int) crc.getValue());
+        Files.write(file, raw);
         MapTile loaded = MapTile.readFile(file, 0, 0, SurfaceNames.CURRENT, BIOMES);
         MapTile expected = named(tile);
         for (int i = 0; i < MapTile.CHUNKS_PER_TILE; i++) {
@@ -376,6 +375,131 @@ final class TileColumnsTest {
                 assertEquals(expected.hash(i), loaded.hash(i));
             }
         }
+    }
+
+    @Test
+    void layoutEightTilesStillReadAndMigrateExactly() throws IOException {
+        for (double fill : new double[] {0.5, 0.05, 0.0}) {
+            MapTile tile = randomTile(2, -3, 2000 + (long) (fill * 100), fill);
+            Path file = tempDir.resolve("t.2.-3.umap");
+            writeLayout8(file, tile.snapshot(), SurfaceNames.CURRENT, BIOMES);
+            MapTile eight = MapTile.readFile(file, 2, -3, SurfaceNames.CURRENT, BIOMES);
+            assertTrue(eight.savesToNewerLayout(), "layout 8 migrates to layout 9");
+            assertSameTile(named(tile), eight);
+            assertSameTile(eight, roundTrip(eight));
+        }
+        // A layout-8 tile with an unknown block name does not migrate, so that block is kept.
+        MapTile one = randomTile(0, 0, 3001, 0.01);
+        Path file = tempDir.resolve("unknown.umap");
+        writeLayout8(file, one.snapshot(), SurfaceNames.CURRENT, BIOMES);
+        SurfaceNames.Blocks missing =
+                new SurfaceNames.Blocks() {
+                    @Override
+                    public String name(int stateId) {
+                        return SurfaceNames.CURRENT.name(stateId);
+                    }
+
+                    @Override
+                    public int id(String name) {
+                        return 0;
+                    }
+                };
+        MapTile loaded = MapTile.readFile(file, 0, 0, missing, BIOMES);
+        assertFalse(loaded.savesToNewerLayout());
+    }
+
+    @Test
+    void largePalettesPast255StatesAndBiomesRoundTripExactly() throws IOException {
+        List<Integer> manyStates = new ArrayList<>();
+        for (Block block : net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
+            for (BlockState st : block.getStateDefinition().getPossibleStates()) {
+                int id = Block.getId(st);
+                if (id > 0 && !SurfaceNames.CURRENT.name(id).isEmpty()) manyStates.add(id);
+                if (manyStates.size() >= 300) break;
+            }
+            if (manyStates.size() >= 300) break;
+        }
+        assertTrue(manyStates.size() >= 300);
+        SurfaceNames.Biomes manyBiomes =
+                new SurfaceNames.Biomes() {
+                    @Override
+                    public int id(String name) {
+                        return name.startsWith("test:b") ? Integer.parseInt(name.substring(6)) : -1;
+                    }
+
+                    @Override
+                    public String name(int id) {
+                        return id >= 0 && id < 300 ? "test:b" + id : null;
+                    }
+                };
+        MapTile tile = new MapTile(5, -5);
+        byte[] colors = new byte[SurfaceData.COLUMNS];
+        short[] heights = new short[SurfaceData.COLUMNS];
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        int[] columns = new int[SurfaceData.COLUMNS];
+        for (int chunk = 0; chunk < 4; chunk++) {
+            IntArrayList layers = new IntArrayList();
+            for (int c = 0; c < SurfaceData.COLUMNS; c++) {
+                int st = manyStates.get((chunk * 73 + c) % manyStates.size());
+                int bi = (chunk * 71 + c) % 280;
+                heights[c] = (short) (64 + (c % 5));
+                blocks[c] = SurfaceData.packBlock(st, bi);
+                columns[c] = SurfaceData.packColumn(2, c & 15);
+                layers.add(SurfaceData.packLayer(1, manyStates.get((c + 150) % manyStates.size())));
+                layers.add(SurfaceData.packLayer(3, manyStates.get((c + 260) % manyStates.size())));
+                colors[c] =
+                        SurfaceData.packColor(
+                                SurfaceNames.CURRENT.mapColor(st),
+                                heights[c],
+                                SurfaceData.NO_HEIGHT);
+            }
+            tile.putChunk(
+                    chunk,
+                    colors,
+                    0,
+                    heights,
+                    0,
+                    blocks,
+                    columns,
+                    0,
+                    layers.toIntArray(),
+                    chunk + 1L,
+                    true);
+        }
+        Path file = tempDir.resolve("t.5.-5.umap");
+        MapTile.writeFile(file, tile.snapshot(), SurfaceNames.CURRENT, manyBiomes);
+        MapTile loaded = MapTile.readFile(file, 5, -5, SurfaceNames.CURRENT, manyBiomes);
+        assertSameTile(tile, loaded);
+    }
+
+    /** Writes a tile in layout 8 (column-wise inside GZIP), for backward-compatibility tests. */
+    static void writeLayout8(
+            Path path,
+            MapTile.Snapshot snap,
+            SurfaceNames.Blocks blocks,
+            SurfaceNames.Biomes biomes)
+            throws IOException {
+        TileColumns.Streams streams =
+                new TileColumns.Streams(snap.presentIndices().length * SurfaceData.COLUMNS);
+        TileColumns.write(streams, snap, blocks, biomes);
+        MapBytes.Sink header = new MapBytes.Sink(20);
+        header.writeInt(0x554D4150);
+        header.writeInt(TileColumns.LAYOUT);
+        header.writeInt(SurfaceData.FORMAT);
+        header.writeInt(snap.tileX());
+        header.writeInt(snap.tileZ());
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(bytes, 1 << 16, true)) {
+            gzip.write(header.array(), 0, header.size());
+            gzip.write(streams.head.array(), 0, streams.head.size());
+            gzip.flush();
+            for (MapBytes.Sink stream : streams.body()) {
+                if (stream.size() == 0) continue;
+                gzip.write(stream.array(), 0, stream.size());
+                gzip.flush();
+            }
+        }
+        Files.write(path, bytes.toByteArray());
     }
 
     @Test

@@ -7,11 +7,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Random;
+import java.util.zip.CRC32;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 import net.minecraft.SharedConstants;
@@ -298,24 +300,45 @@ final class MalformedMapDataTest {
     @Test
     void tileFilesWithCorruptContentOnlyThrowIOException() throws IOException {
         Path file = writeSampleTile();
-        byte[] raw;
-        try (GZIPInputStream in = new GZIPInputStream(Files.newInputStream(file))) {
-            raw = in.readAllBytes();
-        }
+        byte[] raw = Files.readAllBytes(file);
+        byte[] payload = Arrays.copyOf(raw, raw.length - 4);
         Path bad = tempDir.resolve("bad.umap");
         Random random = new Random(4);
         for (int round = 0; round < FUZZ_ROUNDS; round++) {
-            byte[] badRaw = mutate(raw, random);
-            Files.write(bad, gzip(badRaw));
-            assertOnlyIOException(() -> MapTile.readFile(bad, -1, 2), badRaw);
+            byte[] badPayload = mutate(payload, random);
+            Files.write(bad, withCrc(badPayload));
+            assertOnlyIOException(() -> MapTile.readFile(bad, -1, 2), badPayload);
         }
         // A tile saved by a newer version is refused rather than misread.
-        byte[] newer = raw.clone();
+        byte[] newer = payload.clone();
         newer[7] = 99;
-        Files.write(bad, gzip(newer));
+        Files.write(bad, withCrc(newer));
         assertThrows(IOException.class, () -> MapTile.readFile(bad, -1, 2));
-        Files.write(bad, gzip(Arrays.copyOf(raw, raw.length + 1)));
+        Files.write(bad, withCrc(Arrays.copyOf(payload, payload.length + 1)));
         assertThrows(IOException.class, () -> MapTile.readFile(bad, -1, 2));
+
+        // Legacy GZIP layout-8 tiles with corrupt payloads only fail with IOException too.
+        MapTile tile = MapTile.readFile(file, -1, 2);
+        Path legacy = tempDir.resolve("legacy.umap");
+        TileColumnsTest.writeLayout8(
+                legacy, tile.snapshot(), SurfaceNames.CURRENT, SurfaceNames.NO_BIOMES);
+        byte[] legacyRaw;
+        try (GZIPInputStream in = new GZIPInputStream(Files.newInputStream(legacy))) {
+            legacyRaw = in.readAllBytes();
+        }
+        for (int round = 0; round < FUZZ_ROUNDS / 2; round++) {
+            byte[] badLegacy = mutate(legacyRaw, random);
+            Files.write(bad, gzip(badLegacy));
+            assertOnlyIOException(() -> MapTile.readFile(bad, -1, 2), badLegacy);
+        }
+    }
+
+    private static byte[] withCrc(byte[] payload) {
+        byte[] out = Arrays.copyOf(payload, payload.length + 4);
+        CRC32 crc = new CRC32();
+        crc.update(payload);
+        ByteBuffer.wrap(out).putInt(payload.length, (int) crc.getValue());
+        return out;
     }
 
     private static byte[] gzip(byte[] raw) throws IOException {

@@ -672,7 +672,7 @@ final class MapTileStoreRecoveryTest {
         try (MapTileStore store = open("migrate")) {
             store.flush();
         }
-        assertEquals(8, layoutOf(moved));
+        assertEquals(9, layoutOf(moved));
         TileColumnsTest.assertSameTile(tile, MapTile.readFile(moved, 0, 0));
         assertArrayEquals(keptBefore, Files.readAllBytes(kept));
         assertEquals(List.of(), warnings);
@@ -680,9 +680,13 @@ final class MapTileStoreRecoveryTest {
 
     /** The layout a tile file was saved in. */
     private static int layoutOf(Path file) throws IOException {
-        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
-            return ByteBuffer.wrap(in.readNBytes(8)).getInt(4);
+        byte[] raw = Files.readAllBytes(file);
+        if (raw.length >= 2 && (raw[0] & 0xFF) == 0x1F && (raw[1] & 0xFF) == 0x8B) {
+            try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+                return ByteBuffer.wrap(in.readNBytes(8)).getInt(4);
+            }
         }
+        return ByteBuffer.wrap(raw).getInt(4);
     }
 
     @Test
@@ -755,13 +759,21 @@ final class MapTileStoreRecoveryTest {
 
     /** Rewrites the sampling format in a saved tile's header. */
     private static void setFormat(Path file, int format) throws IOException {
-        byte[] raw;
-        try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
-            raw = in.readAllBytes();
-        }
-        ByteBuffer.wrap(raw).putInt(8, format);
-        try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
-            out.write(raw);
+        byte[] raw = Files.readAllBytes(file);
+        if (raw.length >= 2 && (raw[0] & 0xFF) == 0x1F && (raw[1] & 0xFF) == 0x8B) {
+            try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
+                raw = in.readAllBytes();
+            }
+            ByteBuffer.wrap(raw).putInt(8, format);
+            try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
+                out.write(raw);
+            }
+        } else {
+            ByteBuffer.wrap(raw).putInt(8, format);
+            java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+            crc.update(raw, 0, raw.length - 4);
+            ByteBuffer.wrap(raw).putInt(raw.length - 4, (int) crc.getValue());
+            Files.write(file, raw);
         }
     }
 

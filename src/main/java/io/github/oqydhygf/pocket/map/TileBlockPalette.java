@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * holds) keeps further words by offset beside it, so no word is ever lost.
  */
 final class TileBlockPalette {
-    private static final char OVERFLOW = 0xFFFF;
+    static final char OVERFLOW = 0xFFFF;
 
     private char[] refs = new char[0];
     // Words by reference; reference 0 is always the unknown block, word 0.
@@ -22,6 +22,20 @@ final class TileBlockPalette {
 
     TileBlockPalette() {
         index.defaultReturnValue(-1);
+    }
+
+    /** Allocates a fresh reference array for direct tile decoding and returns it. */
+    char[] initRefs(int columns) {
+        refs = new char[columns];
+        return refs;
+    }
+
+    /**
+     * Returns the palette reference for {@code word} (0 for 0, or {@link #OVERFLOW} once the
+     * palette is full, in which case the caller stores the word via {@link #set}).
+     */
+    char intern(int word) {
+        return (char) reference(word);
     }
 
     /** Makes room for {@code columns} column offsets. */

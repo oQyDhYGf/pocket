@@ -425,10 +425,15 @@ final class TileColumns {
     }
 
     /**
+     * A decoded layout-8 snapshot and whether every block and biome name it referenced was known.
+     */
+    record Decoded(MapTile.Snapshot snapshot, boolean allKnown) {}
+
+    /**
      * Reads the rest of a layout-8 tile after its header and coordinates: present chunks become
      * snapshot positions in ascending local index order.
      */
-    static MapTile.Snapshot read(
+    static Decoded read(
             MapBytes in,
             int tx,
             int tz,
@@ -442,8 +447,12 @@ final class TileColumns {
         }
         int[] stateIds = new int[stateCount + 1];
         int[] paletteColors = new int[stateCount + 1];
+        boolean allKnown = true;
         for (int i = 1; i <= stateCount; i++) {
-            stateIds[i] = names.id(readName(in));
+            String stateName = readName(in);
+            int state = names.id(stateName);
+            if (state == 0 && !stateName.isEmpty()) allKnown = false;
+            stateIds[i] = state;
             int color = in.readUnsignedByte();
             if (color >= 64) throw new IOException("Invalid map color: " + color);
             paletteColors[i] = color;
@@ -454,7 +463,12 @@ final class TileColumns {
         }
         int[] biomeIds = new int[biomeCount + 1];
         biomeIds[0] = -1;
-        for (int i = 1; i <= biomeCount; i++) biomeIds[i] = biomeNames.id(readName(in));
+        for (int i = 1; i <= biomeCount; i++) {
+            String biomeName = readName(in);
+            int biome = biomeNames.id(biomeName);
+            if (biome < 0 && !biomeName.isEmpty()) allKnown = false;
+            biomeIds[i] = biome;
+        }
         byte[] map = new byte[CHUNKS / 8];
         in.readFully(map, 0, map.length);
         int[] posOfLocal = new int[CHUNKS];
@@ -659,7 +673,9 @@ final class TileColumns {
                 }) {
             stream.requireEnd();
         }
-        return new MapTile.Snapshot(
-                tx, tz, presentIndices, stamps, colors, heights, blocks, columns, layers);
+        return new Decoded(
+                new MapTile.Snapshot(
+                        tx, tz, presentIndices, stamps, colors, heights, blocks, columns, layers),
+                allKnown);
     }
 }
