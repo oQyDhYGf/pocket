@@ -2205,23 +2205,6 @@ public final class SurfaceData {
         if (hasGlass) {
             levelGlass(surfaceGrid, gridOrigin, gridStride, blocks, blockOff, shade, null);
         }
-        if (with == MAP_COLORS) {
-            writeClassicMapChunk(
-                    colors,
-                    colorOff,
-                    blocks,
-                    columns,
-                    blockOff,
-                    layers,
-                    shade,
-                    floorShade,
-                    dst,
-                    dstX,
-                    dstY,
-                    dstStride,
-                    abgr);
-            return;
-        }
         byte[] packed = scratch.packedColors;
         System.arraycopy(colors, colorOff, packed, 0, COLUMNS);
         int[] pixels = scratch.chunkPixels;
@@ -2237,96 +2220,6 @@ public final class SurfaceData {
                 originZ,
                 pixels);
         writeLitChunk(pixels, columns, blockOff, dst, dstX, dstY, dstStride, abgr);
-    }
-
-    /**
-     * Fused classic-palette colorizer + block-light alpha + direct ARGB/ABGR output, skipping the
-     * 256-byte packed copy and intermediate pixel buffer.
-     */
-    private static void writeClassicMapChunk(
-            byte[] colors,
-            int colorOff,
-            int @Nullable [] blocks,
-            int @Nullable [] columns,
-            int blockOff,
-            int @Nullable [] layers,
-            int[] shade,
-            int[] floorShade,
-            int[] dst,
-            int dstX,
-            int dstY,
-            int dstStride,
-            boolean abgr) {
-        boolean hasLayers = columns != null && layers != null && layers.length > 0;
-        short @Nullable [] flags = null;
-        int @Nullable [] mapColors = null;
-        int unlit = LIGHT_ALPHA[0] << 24;
-        int at = 0;
-        for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-            int row = lz << 4;
-            int out = (dstY + lz) * dstStride + dstX;
-            for (int lx = 0; lx < CHUNK_SIDE; lx++) {
-                int i = row | lx;
-                int colWord = columns == null ? 0 : columns[blockOff + i];
-                int count = hasLayers ? layerCount(colWord) : 0;
-                int first = at;
-                at += count;
-                byte p = colors[colorOff + i];
-                if (p == 0) {
-                    dst[out + lx] = 0;
-                    continue;
-                }
-                int rgb;
-                if ((p & 0xFF) >> 2 == WATER_COLOR) {
-                    int under = 0;
-                    int depth = MAX_WATER_DEPTH;
-                    if (count > 0) {
-                        for (int k = first; k < first + count; k++) {
-                            int state = layerState(layers[k]);
-                            if (state <= 0) continue;
-                            if (mapColors == null) {
-                                StateTable table = stateTable();
-                                flags = table.flags;
-                                mapColors = table.mapColors;
-                            }
-                            int ground = state < mapColors.length ? mapColors[state] : 0;
-                            if (ground == 0) continue;
-                            under = multiply255(ground, floorShade[i]);
-                            depth = layerDepth(layers[k]);
-                            break;
-                        }
-                    }
-                    rgb = overClassicWater(under, depth);
-                } else {
-                    int sh = shade[i];
-                    if (count > 0 && blocks != null) {
-                        int surfaceState = blockState(blocks[blockOff + i]);
-                        if (surfaceState > 0) {
-                            if (flags == null) {
-                                StateTable table = stateTable();
-                                flags = table.flags;
-                                mapColors = table.mapColors;
-                            }
-                            if (surfaceState < flags.length && (flags[surfaceState] & CLEAR) != 0) {
-                                sh = floorShade[i];
-                            }
-                        }
-                    }
-                    rgb = SHADED_MAP_LUT[((p & 0xFC) << 5) | (sh - 128)];
-                }
-                int alpha =
-                        columns == null
-                                ? unlit
-                                : LIGHT_ALPHA[(colWord >>> LIGHT_SHIFT) & LIGHT_MASK] << 24;
-                dst[out + lx] =
-                        abgr
-                                ? alpha
-                                        | ((rgb & 0xFF) << 16)
-                                        | (rgb & 0xFF00)
-                                        | ((rgb >>> 16) & 0xFF)
-                                : alpha | (rgb & 0xFFFFFF);
-            }
-        }
     }
 
     /**
