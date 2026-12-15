@@ -1635,29 +1635,21 @@ public final class SurfaceData {
      * neighbors count as level with the column.
      */
     public static void relief(short[] window, int[] out) {
-        relief(window, WINDOW + 1, WINDOW, true, out);
+        relief(window, WINDOW + 1, WINDOW, out);
     }
 
     /**
      * Like {@link #relief(short[], int[])}, reading a chunk's 16×16 columns starting at {@code
-     * origin} inside a grid of row stride {@code stride}. When {@code mayHaveHoles} is false, every
-     * cell in the chunk's 18×18 neighborhood is known to hold a valid height, allowing a branchless
-     * 3-load sliding stencil.
+     * origin} inside a grid of row stride {@code stride}.
      */
-    static void relief(short[] grid, int origin, int stride, boolean mayHaveHoles, int[] out) {
-        if (!mayHaveHoles) {
-            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-                reliefRowNoHoles(grid, origin + lz * stride, stride, out, lz << 4);
-            }
-            return;
-        }
+    static void relief(short[] grid, int origin, int stride, int[] out) {
         for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-            reliefRowWithHoles(grid, origin + lz * stride, stride, out, lz << 4);
+            reliefRow(grid, origin + lz * stride, stride, out, lz << 4);
         }
     }
 
     /**
-     * Like {@link #relief(short[], int, int, boolean, int[])} for {@code floor}, copying {@code
+     * Like {@link #relief(short[], int, int, int[])} for {@code floor}, copying {@code
      * surfaceShade} on rows whose 3-row neighborhood matches {@code surface} (per {@code
      * floorRowMask}). Must be called before {@link #levelGlass} alters {@code surfaceShade}.
      */
@@ -1666,82 +1658,20 @@ public final class SurfaceData {
             int origin,
             int stride,
             int floorRowMask,
-            boolean mayHaveHoles,
             int[] surfaceShade,
             int[] out) {
-        if (floorRowMask == 0) {
-            System.arraycopy(surfaceShade, 0, out, 0, COLUMNS);
-            return;
-        }
-        if (!mayHaveHoles) {
-            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-                int outRow = lz << 4;
-                if ((floorRowMask & (1 << lz)) == 0) {
-                    System.arraycopy(surfaceShade, outRow, out, outRow, CHUNK_SIDE);
-                } else {
-                    reliefRowNoHoles(floor, origin + lz * stride, stride, out, outRow);
-                }
-            }
-            return;
-        }
         for (int lz = 0; lz < CHUNK_SIDE; lz++) {
             int outRow = lz << 4;
             if ((floorRowMask & (1 << lz)) == 0) {
                 System.arraycopy(surfaceShade, outRow, out, outRow, CHUNK_SIDE);
             } else {
-                reliefRowWithHoles(floor, origin + lz * stride, stride, out, outRow);
+                reliefRow(floor, origin + lz * stride, stride, out, outRow);
             }
         }
     }
 
-    private static void reliefRowNoHoles(short[] grid, int row, int stride, int[] out, int outRow) {
-        int prev = row - stride;
-        int next = row + stride;
-        int hNW = grid[prev - 1];
-        int hN = grid[prev];
-        int hW = grid[row - 1];
-        int h = grid[row];
-        int hSW = grid[next - 1];
-        int hS = grid[next];
-        float[] lut = BASE_SHADE_LUT;
-        for (int lx = 0; lx < CHUNK_SIDE; lx++) {
-            int hNE = grid[prev + lx + 1];
-            int hE = grid[row + lx + 1];
-            int hSE = grid[next + lx + 1];
-            if (((hN ^ h) | (hS ^ h) | (hW ^ h) | (hE ^ h) | (hNW ^ h) | (hNE ^ h) | (hSW ^ h)
-                            | (hSE ^ h))
-                    == 0) {
-                out[outRow + lx] = flatLevel(h);
-            } else {
-                int n = Math.max(-MAX_STEP, Math.min(MAX_STEP, hN - h));
-                int s = Math.max(-MAX_STEP, Math.min(MAX_STEP, hS - h));
-                int w = Math.max(-MAX_STEP, Math.min(MAX_STEP, hW - h));
-                int e = Math.max(-MAX_STEP, Math.min(MAX_STEP, hE - h));
-                int diagonals =
-                        Math.max(-MAX_STEP, Math.min(MAX_STEP, hNW - h))
-                                + Math.max(-MAX_STEP, Math.min(MAX_STEP, hNE - h))
-                                + Math.max(-MAX_STEP, Math.min(MAX_STEP, hSW - h))
-                                + Math.max(-MAX_STEP, Math.min(MAX_STEP, hSE - h));
-                int around2 = ((n + s + w + e) << 1) + diagonals;
-                int facing2 = s - n + e - w;
-                float shade = lut[(around2 - AROUND2_MIN) * FACING2_SPAN + (facing2 - FACING2_MIN)];
-                if (w * e == -1 || n * s == -1) {
-                    shade += (h & 1) == 0 ? STAIR_BANDING : -STAIR_BANDING;
-                }
-                int dy = Math.max(0, Math.min(HEIGHT_ABOVE, h - SEA_LEVEL));
-                out[outRow + lx] = fastLevel(shade + HEIGHT_PER_BLOCK * dy);
-            }
-            hNW = hN;
-            hN = hNE;
-            hW = h;
-            h = hE;
-            hSW = hS;
-            hS = hSE;
-        }
-    }
-
-    private static void reliefRowWithHoles(
-            short[] grid, int row, int stride, int[] out, int outRow) {
+    /** One row of {@link #relief}: a stencil sliding over the three grid rows around it. */
+    private static void reliefRow(short[] grid, int row, int stride, int[] out, int outRow) {
         int prev = row - stride;
         int next = row + stride;
         int hNW = grid[prev - 1];
@@ -2230,7 +2160,6 @@ public final class SurfaceData {
                 WINDOW,
                 0xFFFF,
                 true,
-                true,
                 dstArgb,
                 dstX,
                 dstY,
@@ -2258,7 +2187,6 @@ public final class SurfaceData {
             int gridOrigin,
             int gridStride,
             int floorRowMask,
-            boolean mayHaveHoles,
             boolean hasGlass,
             int[] dst,
             int dstX,
@@ -2271,10 +2199,9 @@ public final class SurfaceData {
         Scratch scratch = SCRATCH.get();
         int[] shade = scratch.shade;
         int[] floorShade = scratch.floorShade;
-        relief(surfaceGrid, gridOrigin, gridStride, mayHaveHoles, shade);
+        relief(surfaceGrid, gridOrigin, gridStride, shade);
         // Compute floorShade from the unleveled surface relief before levelGlass alters shade.
-        reliefFloor(
-                floorGrid, gridOrigin, gridStride, floorRowMask, mayHaveHoles, shade, floorShade);
+        reliefFloor(floorGrid, gridOrigin, gridStride, floorRowMask, shade, floorShade);
         if (hasGlass) {
             levelGlass(surfaceGrid, gridOrigin, gridStride, blocks, blockOff, shade, null);
         }

@@ -808,7 +808,6 @@ public final class MapTile {
                     TileRelief.chunkOrigin(localIdx),
                     TileRelief.SIDE,
                     relief.floorRowMask(localIdx),
-                    relief.mayHaveHoles(localIdx),
                     relief.hasGlass(localIdx),
                     dst,
                     lcx << 4,
