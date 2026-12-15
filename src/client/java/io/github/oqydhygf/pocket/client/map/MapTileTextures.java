@@ -57,7 +57,7 @@ public final class MapTileTextures {
     // Whole tiles being drawn at once, each holding a snapshot of up to a few MiB.
     private static final int MAX_DRAWS_IN_FLIGHT = 8;
     private static final int DRAW_THREADS =
-            Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 2);
+            Math.clamp(Runtime.getRuntime().availableProcessors() / 3, 1, 4);
     private static final int PIXELS = MapTile.TILE_PIXELS * MapTile.TILE_PIXELS;
     // The eight tiles around a tile, as (dx, dz) pairs. Its edge chunks shade against them.
     private static final int[] AROUND = {-1, -1, 0, -1, 1, -1, -1, 0, 1, 0, -1, 1, 0, 1, 1, 1};
@@ -409,8 +409,7 @@ public final class MapTileTextures {
             TileRelief.Border border,
             SurfaceData.Colorizer colorizer,
             int[] pixels) {
-        MapTile.rasterizeSnapshotArgb(snap, border, pixels, colorizer);
-        for (int i = 0; i < pixels.length; i++) pixels[i] = abgr(pixels[i]);
+        MapTile.rasterizeSnapshotAbgr(snap, border, pixels, colorizer);
         return pixels;
     }
 

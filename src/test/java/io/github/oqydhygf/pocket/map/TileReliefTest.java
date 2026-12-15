@@ -87,6 +87,59 @@ final class TileReliefTest {
         assertArrayEquals(chunkByChunk, viaGrid);
     }
 
+    @Test
+    void fullTileWithNeighborsMatchesChunkByChunkInArgbAndAbgr() {
+        Map<Long, MapTile> tiles = new HashMap<>();
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                tiles.put(
+                        key(dx, dz),
+                        TileColumnsTest.randomTile(dx, dz, 97 + dx * 13 + dz * 7, 1.0));
+            }
+        }
+        MapTile center = tiles.get(key(0, 0));
+        MapTile.Tiles around = (tx, tz) -> tiles.get(key(tx, tz));
+        MapTile.Snapshot snap = center.snapshot();
+        TileRelief.Border border = TileRelief.Border.of(0, 0, around);
+
+        int[] viaArgb = new int[MapTile.TILE_PIXELS * MapTile.TILE_PIXELS];
+        int[] viaAbgr = new int[viaArgb.length];
+        MapTile.rasterizeSnapshotArgb(snap, border, viaArgb, SurfaceData.MAP_COLORS);
+        MapTile.rasterizeSnapshotAbgr(snap, border, viaAbgr, SurfaceData.MAP_COLORS);
+
+        int[] chunkByChunk = new int[viaArgb.length];
+        short[] surface = new short[SurfaceData.WINDOW_CELLS];
+        short[] floor = new short[SurfaceData.WINDOW_CELLS];
+        for (int local = 0; local < MapTile.CHUNKS_PER_TILE; local++) {
+            int off = center.chunkDataOffset(local);
+            center.reliefWindows(local, around, surface, floor);
+            int lcx = local & MapTile.TILE_MASK;
+            int lcz = local >>> MapTile.TILE_SHIFT;
+            SurfaceData.rasterizeChunkArgb(
+                    center.colorsArray(),
+                    off,
+                    center.blockWordsCopy(),
+                    center.columnWordsCopy(),
+                    off,
+                    center.layersOf(local),
+                    surface,
+                    floor,
+                    chunkByChunk,
+                    lcx << 4,
+                    lcz << 4,
+                    MapTile.TILE_PIXELS,
+                    lcx << 4,
+                    lcz << 4,
+                    SurfaceData.MAP_COLORS);
+        }
+        assertArrayEquals(chunkByChunk, viaArgb);
+        for (int i = 0; i < viaArgb.length; i++) {
+            int p = viaArgb[i];
+            int expectedAbgr = (p & 0xFF00FF00) | ((p >>> 16) & 0xFF) | ((p & 0xFF) << 16);
+            assertEquals(expectedAbgr, viaAbgr[i], "abgr mismatch at pixel " + i);
+        }
+    }
+
     private static long key(int tx, int tz) {
         return (long) tx << 32 | (tz & 0xFFFFFFFFL);
     }

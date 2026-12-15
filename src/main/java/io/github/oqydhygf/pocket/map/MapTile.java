@@ -764,33 +764,60 @@ public final class MapTile {
             TileRelief.@Nullable Border border,
             int[] dstArgb,
             SurfaceData.Colorizer colorizer) {
-        Arrays.fill(dstArgb, 0);
+        rasterizeSnapshot(snap, border, dstArgb, colorizer, false);
+    }
+
+    /**
+     * Like {@link #rasterizeSnapshotArgb(Snapshot, TileRelief.Border, int[],
+     * SurfaceData.Colorizer)}, writing pixels directly in {@code NativeImage}'s ABGR layout so the
+     * caller does not need a second pass over the 512×512 buffer.
+     */
+    public static void rasterizeSnapshotAbgr(
+            Snapshot snap,
+            TileRelief.@Nullable Border border,
+            int[] dstAbgr,
+            SurfaceData.Colorizer colorizer) {
+        rasterizeSnapshot(snap, border, dstAbgr, colorizer, true);
+    }
+
+    private static void rasterizeSnapshot(
+            Snapshot snap,
+            TileRelief.@Nullable Border border,
+            int[] dst,
+            SurfaceData.Colorizer colorizer,
+            boolean abgr) {
+        if (snap.presentIndices.length < CHUNKS_PER_TILE) Arrays.fill(dst, 0);
         TileRelief relief = RELIEF.get();
         relief.fill(snap, border);
-        short[] surface = new short[SurfaceData.WINDOW_CELLS];
-        short[] floor = new short[SurfaceData.WINDOW_CELLS];
+        short[] surfaceGrid = relief.surfaceGrid();
+        short[] floorGrid = relief.floorGrid();
         for (int i = 0; i < snap.presentIndices.length; i++) {
             int localIdx = snap.presentIndices[i] & 0xFFFF;
             int lcx = localIdx & TILE_MASK;
             int lcz = localIdx >>> TILE_SHIFT;
             int off = i * SurfaceData.COLUMNS;
-            relief.windows(localIdx, surface, floor);
-            SurfaceData.rasterizeChunkArgb(
+            SurfaceData.rasterizeChunk(
                     snap.colors,
                     off,
                     snap.blocks,
                     snap.columns,
                     off,
                     snap.layers[i],
-                    surface,
-                    floor,
-                    dstArgb,
+                    surfaceGrid,
+                    floorGrid,
+                    TileRelief.chunkOrigin(localIdx),
+                    TileRelief.SIDE,
+                    relief.floorRowMask(localIdx),
+                    relief.mayHaveHoles(localIdx),
+                    relief.hasGlass(localIdx),
+                    dst,
                     lcx << 4,
                     lcz << 4,
                     TILE_PIXELS,
                     ((snap.tileX << TILE_SHIFT) + lcx) << 4,
                     ((snap.tileZ << TILE_SHIFT) + lcz) << 4,
-                    colorizer);
+                    colorizer,
+                    abgr);
         }
     }
 

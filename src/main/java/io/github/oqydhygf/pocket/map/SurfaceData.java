@@ -139,6 +139,7 @@ public final class SurfaceData {
     // lit). Lower alpha is where an image fades out at the edge of what was explored.
     private static final int LIT_ALPHA = 128;
     private static final float[] LIGHT_GLOW = new float[MAX_LIGHT + 1];
+    private static final int[] LIGHT_ALPHA = new int[MAX_LIGHT + 1];
 
     static {
         for (int level = 0; level <= MAX_LIGHT; level++) {
@@ -147,6 +148,7 @@ public final class SurfaceData {
             float lit = f / (4.0f - 3.0f * f);
             float lifted = 1.0f - (float) Math.pow(1.0f - lit, 4);
             LIGHT_GLOW[level] = 0.5f * lit + 0.5f * lifted;
+            LIGHT_ALPHA[level] = LIT_ALPHA + Math.round((255 - LIT_ALPHA) * LIGHT_GLOW[level]);
         }
     }
 
@@ -176,6 +178,31 @@ public final class SurfaceData {
     private static final int SEA_LEVEL = 63;
     private static final float HEIGHT_PER_BLOCK = 0.0007f;
     private static final int HEIGHT_ABOVE = 128;
+    // Precomputed relief base shade for every (2*around, 2*facing) pair (49×17 = 833 floats,
+    // L1-fit).
+    private static final int AROUND2_MIN = -24;
+    private static final int AROUND2_SPAN = 49;
+    private static final int FACING2_MIN = -8;
+    private static final int FACING2_SPAN = 17;
+    private static final float[] BASE_SHADE_LUT = new float[AROUND2_SPAN * FACING2_SPAN];
+    // Relief brightness of flat ground at each height above sea level, clamped to 0..HEIGHT_ABOVE.
+    private static final int[] FLAT_HEIGHT_LEVEL = new int[HEIGHT_ABOVE + 1];
+
+    static {
+        for (int a2 = AROUND2_MIN; a2 <= -AROUND2_MIN; a2++) {
+            float around = 0.5f * a2;
+            float slopeTerm = (around > 0 ? FOOT_PER_BLOCK : BROW_PER_BLOCK) * around;
+            int row = (a2 - AROUND2_MIN) * FACING2_SPAN;
+            for (int f2 = FACING2_MIN; f2 <= -FACING2_MIN; f2++) {
+                float facing = 0.5f * f2;
+                BASE_SHADE_LUT[row + (f2 - FACING2_MIN)] =
+                        FLAT_SHADE / 255.0f + LIGHT_PER_BLOCK * facing - slopeTerm;
+            }
+        }
+        for (int dy = 0; dy <= HEIGHT_ABOVE; dy++) {
+            FLAT_HEIGHT_LEVEL[dy] = level(FLAT_SHADE / 255.0f + HEIGHT_PER_BLOCK * dy);
+        }
+    }
 
     // Water over what lies under it, per depth: how much of the water color covers that, and how
     // dark
@@ -202,8 +229,33 @@ public final class SurfaceData {
     /** Precomputed 0xAARRGGBB lookup table for all 256 packed color+shade bytes. */
     private static final int[] ARGB_LUT = new int[256];
 
+    // Precomputed classic map colors × relief shade (128..255) and classic water depth shading.
+    private static final int[] SHADED_MAP_LUT = new int[64 * 128];
+    private static final int[] WATER_DEEP_ARGB = new int[MAX_WATER_DEPTH + 1];
+    private static final float[] WATER_COVER_INV = new float[MAX_WATER_DEPTH + 1];
+    private static final float[] WATER_DEEP_R_T = new float[MAX_WATER_DEPTH + 1];
+    private static final float[] WATER_DEEP_G_T = new float[MAX_WATER_DEPTH + 1];
+    private static final float[] WATER_DEEP_B_T = new float[MAX_WATER_DEPTH + 1];
+
     static {
         for (int i = 0; i < 256; i++) ARGB_LUT[i] = MapColor.getColorFromPackedId(i);
+        for (int c = 0; c < 64; c++) {
+            int base = ARGB_LUT[(c << 2) | BRIGHTNESS_HIGH];
+            int row = c << 7;
+            for (int sh = 128; sh <= 255; sh++) {
+                SHADED_MAP_LUT[row | (sh - 128)] = multiply(base, sh);
+            }
+        }
+        int waterBase = ARGB_LUT[(WATER_COLOR << 2) | BRIGHTNESS_HIGH];
+        for (int d = 0; d <= MAX_WATER_DEPTH; d++) {
+            int deep = scale(waterBase, WATER_SHADE[d]);
+            float t = WATER_COVER[d];
+            WATER_DEEP_ARGB[d] = deep;
+            WATER_COVER_INV[d] = 1.0f - t;
+            WATER_DEEP_R_T[d] = ((deep >>> 16) & 0xFF) * t;
+            WATER_DEEP_G_T[d] = ((deep >>> 8) & 0xFF) * t;
+            WATER_DEEP_B_T[d] = (deep & 0xFF) * t;
+        }
     }
 
     /** Per-thread reusable scratch buffers to avoid allocations in hot sampling/encoding paths. */
@@ -338,7 +390,7 @@ public final class SurfaceData {
      * {@value #LIT_ALPHA} when unlit, up to 255 when fully lit.
      */
     public static int lightAlpha(int light) {
-        return LIT_ALPHA + Math.round((255 - LIT_ALPHA) * lightGlow(light));
+        return LIGHT_ALPHA[Math.clamp(light, 0, MAX_LIGHT)];
     }
 
     /** Colors one chunk of surface data; installed by the client to draw with block textures. */
@@ -382,9 +434,30 @@ public final class SurfaceData {
                         int originX,
                         int originZ,
                         int[] out) {
+                    if (columns == null || layers == null || layers.length == 0) {
+                        for (int i = 0; i < COLUMNS; i++) {
+                            byte p = packed[i];
+                            if (p == 0) {
+                                out[i] = 0;
+                                continue;
+                            }
+                            if ((p & 0xFF) >> 2 == WATER_COLOR) {
+                                out[i] = WATER_DEEP_ARGB[MAX_WATER_DEPTH];
+                                continue;
+                            }
+                            int sh = shade[i];
+                            out[i] =
+                                    sh >= 128 && sh <= 255
+                                            ? SHADED_MAP_LUT[((p & 0xFC) << 5) | (sh - 128)]
+                                            : multiply(baseArgb(p), sh);
+                        }
+                        return;
+                    }
+                    short @Nullable [] flags = null;
+                    int @Nullable [] mapColors = null;
                     int at = 0;
                     for (int i = 0; i < COLUMNS; i++) {
-                        int count = columns == null ? 0 : layerCount(columns[blockOff + i]);
+                        int count = layerCount(columns[blockOff + i]);
                         int first = at;
                         at += count;
                         byte p = packed[i];
@@ -392,28 +465,52 @@ public final class SurfaceData {
                             out[i] = 0;
                             continue;
                         }
-                        int color = baseArgb(p);
                         if ((p & 0xFF) >> 2 == WATER_COLOR) {
                             // Water over the first colored thing under it (a plant, the seabed).
                             int under = 0;
                             int depth = MAX_WATER_DEPTH;
-                            for (int k = first; layers != null && k < first + count; k++) {
-                                int ground = stateMapColor(layerState(layers[k]));
+                            for (int k = first; k < first + count; k++) {
+                                int state = layerState(layers[k]);
+                                if (state <= 0) continue;
+                                if (mapColors == null) {
+                                    StateTable table = stateTable();
+                                    flags = table.flags;
+                                    mapColors = table.mapColors;
+                                }
+                                int ground = state < mapColors.length ? mapColors[state] : 0;
                                 if (ground == 0) continue;
-                                under = multiply(ground, floorShade[i]);
+                                int fsh = floorShade[i];
+                                under =
+                                        (fsh & ~0xFF) == 0
+                                                ? multiply255(ground, fsh)
+                                                : multiply(ground, fsh);
                                 depth = layerDepth(layers[k]);
                                 break;
                             }
-                            out[i] = overWater(under, color, depth);
+                            out[i] = overClassicWater(under, depth);
                             continue;
                         }
                         // A clear surface (glass, a torch...) shows the color of what lies under
                         // it, so it shades like that too.
-                        boolean clear =
-                                count > 0
-                                        && blocks != null
-                                        && isClear(blockState(blocks[blockOff + i]));
-                        out[i] = multiply(color, clear ? floorShade[i] : shade[i]);
+                        int sh = shade[i];
+                        if (count > 0 && blocks != null) {
+                            int surfaceState = blockState(blocks[blockOff + i]);
+                            if (surfaceState > 0) {
+                                if (flags == null) {
+                                    StateTable table = stateTable();
+                                    flags = table.flags;
+                                    mapColors = table.mapColors;
+                                }
+                                if (surfaceState < flags.length
+                                        && (flags[surfaceState] & CLEAR) != 0) {
+                                    sh = floorShade[i];
+                                }
+                            }
+                        }
+                        out[i] =
+                                sh >= 128 && sh <= 255
+                                        ? SHADED_MAP_LUT[((p & 0xFC) << 5) | (sh - 128)]
+                                        : multiply(baseArgb(p), sh);
                     }
                 }
 
@@ -428,16 +525,23 @@ public final class SurfaceData {
         return ARGB_LUT[(packedColor & 0xFC) | BRIGHTNESS_HIGH];
     }
 
-    /** The classic map color of a block state (opaque), or 0 when it has none. */
-    private static int stateMapColor(int stateId) {
-        if (stateId <= 0) return 0;
-        try {
-            MapColor color =
-                    Block.stateById(stateId).getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
-            return color == MapColor.NONE ? 0 : 0xFF000000 | color.col;
-        } catch (RuntimeException exception) {
-            return 0;
-        }
+    /** Fast path for {@link #overWater} with classic map water color. */
+    private static int overClassicWater(int floor, int depth) {
+        int d = Math.clamp(depth, 0, MAX_WATER_DEPTH);
+        if (floor == 0) return WATER_DEEP_ARGB[d];
+        float u = WATER_COVER_INV[d];
+        int r = (int) (((floor >>> 16) & 0xFF) * u + WATER_DEEP_R_T[d] + 0.5f);
+        int g = (int) (((floor >>> 8) & 0xFF) * u + WATER_DEEP_G_T[d] + 0.5f);
+        int b = (int) ((floor & 0xFF) * u + WATER_DEEP_B_T[d] + 0.5f);
+        return 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
+    /** Exact {@link #multiply(int, int)} for {@code shade} in {@code 0..255}. */
+    private static int multiply255(int argb, int shade) {
+        int r = (((argb >>> 16) & 0xFF) * shade * 0x8081) >>> 23;
+        int g = (((argb >>> 8) & 0xFF) * shade * 0x8081) >>> 23;
+        int b = ((argb & 0xFF) * shade * 0x8081) >>> 23;
+        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     /**
@@ -1531,15 +1635,166 @@ public final class SurfaceData {
      * neighbors count as level with the column.
      */
     public static void relief(short[] window, int[] out) {
-        int[] steps = new int[8];
+        relief(window, WINDOW + 1, WINDOW, true, out);
+    }
+
+    /**
+     * Like {@link #relief(short[], int[])}, reading a chunk's 16×16 columns starting at {@code
+     * origin} inside a grid of row stride {@code stride}. When {@code mayHaveHoles} is false, every
+     * cell in the chunk's 18×18 neighborhood is known to hold a valid height, allowing a branchless
+     * 3-load sliding stencil.
+     */
+    static void relief(short[] grid, int origin, int stride, boolean mayHaveHoles, int[] out) {
+        if (!mayHaveHoles) {
+            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+                reliefRowNoHoles(grid, origin + lz * stride, stride, out, lz << 4);
+            }
+            return;
+        }
         for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-            for (int lx = 0; lx < CHUNK_SIDE; lx++) {
-                int c = (lz + 1) * WINDOW + lx + 1;
-                int h = window[c];
-                out[(lz << 4) | lx] =
-                        h == NO_HEIGHT ? FLAT_SHADE : level(columnShade(window, c, h, steps));
+            reliefRowWithHoles(grid, origin + lz * stride, stride, out, lz << 4);
+        }
+    }
+
+    /**
+     * Like {@link #relief(short[], int, int, boolean, int[])} for {@code floor}, copying {@code
+     * surfaceShade} on rows whose 3-row neighborhood matches {@code surface} (per {@code
+     * floorRowMask}). Must be called before {@link #levelGlass} alters {@code surfaceShade}.
+     */
+    static void reliefFloor(
+            short[] floor,
+            int origin,
+            int stride,
+            int floorRowMask,
+            boolean mayHaveHoles,
+            int[] surfaceShade,
+            int[] out) {
+        if (floorRowMask == 0) {
+            System.arraycopy(surfaceShade, 0, out, 0, COLUMNS);
+            return;
+        }
+        if (!mayHaveHoles) {
+            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+                int outRow = lz << 4;
+                if ((floorRowMask & (1 << lz)) == 0) {
+                    System.arraycopy(surfaceShade, outRow, out, outRow, CHUNK_SIDE);
+                } else {
+                    reliefRowNoHoles(floor, origin + lz * stride, stride, out, outRow);
+                }
+            }
+            return;
+        }
+        for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+            int outRow = lz << 4;
+            if ((floorRowMask & (1 << lz)) == 0) {
+                System.arraycopy(surfaceShade, outRow, out, outRow, CHUNK_SIDE);
+            } else {
+                reliefRowWithHoles(floor, origin + lz * stride, stride, out, outRow);
             }
         }
+    }
+
+    private static void reliefRowNoHoles(short[] grid, int row, int stride, int[] out, int outRow) {
+        int prev = row - stride;
+        int next = row + stride;
+        int hNW = grid[prev - 1];
+        int hN = grid[prev];
+        int hW = grid[row - 1];
+        int h = grid[row];
+        int hSW = grid[next - 1];
+        int hS = grid[next];
+        float[] lut = BASE_SHADE_LUT;
+        for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+            int hNE = grid[prev + lx + 1];
+            int hE = grid[row + lx + 1];
+            int hSE = grid[next + lx + 1];
+            if (((hN ^ h) | (hS ^ h) | (hW ^ h) | (hE ^ h) | (hNW ^ h) | (hNE ^ h) | (hSW ^ h)
+                            | (hSE ^ h))
+                    == 0) {
+                out[outRow + lx] = flatLevel(h);
+            } else {
+                int n = Math.max(-MAX_STEP, Math.min(MAX_STEP, hN - h));
+                int s = Math.max(-MAX_STEP, Math.min(MAX_STEP, hS - h));
+                int w = Math.max(-MAX_STEP, Math.min(MAX_STEP, hW - h));
+                int e = Math.max(-MAX_STEP, Math.min(MAX_STEP, hE - h));
+                int diagonals =
+                        Math.max(-MAX_STEP, Math.min(MAX_STEP, hNW - h))
+                                + Math.max(-MAX_STEP, Math.min(MAX_STEP, hNE - h))
+                                + Math.max(-MAX_STEP, Math.min(MAX_STEP, hSW - h))
+                                + Math.max(-MAX_STEP, Math.min(MAX_STEP, hSE - h));
+                int around2 = ((n + s + w + e) << 1) + diagonals;
+                int facing2 = s - n + e - w;
+                float shade = lut[(around2 - AROUND2_MIN) * FACING2_SPAN + (facing2 - FACING2_MIN)];
+                if (w * e == -1 || n * s == -1) {
+                    shade += (h & 1) == 0 ? STAIR_BANDING : -STAIR_BANDING;
+                }
+                int dy = Math.max(0, Math.min(HEIGHT_ABOVE, h - SEA_LEVEL));
+                out[outRow + lx] = fastLevel(shade + HEIGHT_PER_BLOCK * dy);
+            }
+            hNW = hN;
+            hN = hNE;
+            hW = h;
+            h = hE;
+            hSW = hS;
+            hS = hSE;
+        }
+    }
+
+    private static void reliefRowWithHoles(
+            short[] grid, int row, int stride, int[] out, int outRow) {
+        int prev = row - stride;
+        int next = row + stride;
+        int hNW = grid[prev - 1];
+        int hN = grid[prev];
+        int hW = grid[row - 1];
+        int h = grid[row];
+        int hSW = grid[next - 1];
+        int hS = grid[next];
+        float[] lut = BASE_SHADE_LUT;
+        for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+            int hNE = grid[prev + lx + 1];
+            int hE = grid[row + lx + 1];
+            int hSE = grid[next + lx + 1];
+            if (h == NO_HEIGHT) {
+                out[outRow + lx] = FLAT_SHADE;
+            } else if (((hN ^ h) | (hS ^ h) | (hW ^ h) | (hE ^ h) | (hNW ^ h) | (hNE ^ h)
+                            | (hSW ^ h) | (hSE ^ h))
+                    == 0) {
+                out[outRow + lx] = flatLevel(h);
+            } else {
+                int n = step(hN, h);
+                int s = step(hS, h);
+                int w = step(hW, h);
+                int e = step(hE, h);
+                int diagonals = step(hNW, h) + step(hNE, h) + step(hSW, h) + step(hSE, h);
+                int around2 = ((n + s + w + e) << 1) + diagonals;
+                int facing2 = s - n + e - w;
+                float shade = lut[(around2 - AROUND2_MIN) * FACING2_SPAN + (facing2 - FACING2_MIN)];
+                if (w * e == -1 || n * s == -1) {
+                    shade += (h & 1) == 0 ? STAIR_BANDING : -STAIR_BANDING;
+                }
+                int dy = Math.max(0, Math.min(HEIGHT_ABOVE, h - SEA_LEVEL));
+                out[outRow + lx] = fastLevel(shade + HEIGHT_PER_BLOCK * dy);
+            }
+            hNW = hN;
+            hN = hNE;
+            hW = h;
+            h = hE;
+            hSW = hS;
+            hS = hSE;
+        }
+    }
+
+    private static int fastLevel(float shade) {
+        float clamped = Math.max(0.5f, Math.min(1.0f, shade));
+        return (int) (clamped * 255.0f + 0.5f);
+    }
+
+    private static int flatLevel(int h) {
+        if (h <= SEA_LEVEL) return FLAT_HEIGHT_LEVEL[0];
+        return h >= SEA_LEVEL + HEIGHT_ABOVE
+                ? FLAT_HEIGHT_LEVEL[HEIGHT_ABOVE]
+                : FLAT_HEIGHT_LEVEL[h - SEA_LEVEL];
     }
 
     // Order of a column's neighbors in its steps (see columnShade).
@@ -1628,11 +1883,26 @@ public final class SurfaceData {
             int blockOff,
             int[] shade,
             int @Nullable [] corners) {
+        levelGlass(window, WINDOW + 1, WINDOW, blocks, blockOff, shade, corners);
+    }
+
+    static void levelGlass(
+            short[] grid,
+            int origin,
+            int stride,
+            int @Nullable [] blocks,
+            int blockOff,
+            int[] shade,
+            int @Nullable [] corners) {
         if (blocks == null) return;
+        short @Nullable [] flags = null;
         for (int i = 0; i < COLUMNS; i++) {
-            if (!isGlassy(blockState(blocks[blockOff + i]))) continue;
-            int h = window[((i >>> 4) + 1) * WINDOW + (i & 15) + 1];
-            int level = h == NO_HEIGHT ? FLAT_SHADE : level(FLAT_SHADE / 255.0f + heightShade(h));
+            int state = blockState(blocks[blockOff + i]);
+            if (state <= 0) continue;
+            if (flags == null) flags = stateTable().flags;
+            if (state >= flags.length || (flags[state] & GLASSY) == 0) continue;
+            int h = grid[origin + (i >>> 4) * stride + (i & 15)];
+            int level = h == NO_HEIGHT ? FLAT_SHADE : flatLevel(h);
             shade[i] = level;
             if (corners != null) Arrays.fill(corners, i * 4, i * 4 + 4, level);
         }
@@ -1660,8 +1930,12 @@ public final class SurfaceData {
             // Covering less than half its block seen from above.
             NARROW = 1024;
 
-    /** What each block state is like, and which run of blocks it belongs to. */
-    private record StateTable(short[] flags, int[] runs) {}
+    static final short FLAG_GLASSY = GLASSY;
+    static final short FLAG_SHADES_AS_GROUND = STANDS | SLIGHT;
+    static final short FLAG_GROUND_BELOW = SLIGHT | NO_HITBOX;
+
+    /** What each block state is like, its run of blocks and its opaque classic map color. */
+    private record StateTable(short[] flags, int[] runs, int[] mapColors) {}
 
     private static volatile @Nullable StateTable states;
 
@@ -1758,6 +2032,10 @@ public final class SurfaceData {
         return (stateFlags(stateId) & GLASSY) != 0;
     }
 
+    static short[] stateFlagsArray() {
+        return stateTable().flags;
+    }
+
     private static int stateFlags(int stateId) {
         if (stateId <= 0) return 0;
         short[] flags = stateTable().flags;
@@ -1804,6 +2082,7 @@ public final class SurfaceData {
     private static StateTable buildStateTable() {
         short[] flags = new short[Block.BLOCK_STATE_REGISTRY.size()];
         int[] runs = new int[flags.length];
+        int[] mapColors = new int[flags.length];
         int waterRun = BuiltInRegistries.BLOCK.getId(Blocks.WATER);
         for (int id = 1; id < flags.length; id++) {
             BlockState state = Block.BLOCK_STATE_REGISTRY.byId(id);
@@ -1819,6 +2098,7 @@ public final class SurfaceData {
                 boolean draws =
                         state.getRenderShape() != RenderShape.INVISIBLE || state.hasBlockEntity();
                 MapColor color = state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+                mapColors[id] = color == MapColor.NONE ? 0 : 0xFF000000 | color.col;
                 if (draws && color == MapColor.NONE) f |= CLEAR;
                 if (draws || color != MapColor.NONE) f |= DRAWN;
                 if (draws && color == MapColor.WATER && !liquid) f |= WATER_PLANT;
@@ -1853,7 +2133,7 @@ public final class SurfaceData {
                 flags[id] = DRAWN | ENDS;
             }
         }
-        return new StateTable(flags, runs);
+        return new StateTable(flags, runs, mapColors);
     }
 
     /** How much of its block a shape covers seen from above: cells of an 8x8 grid, 0 to 64. */
@@ -1876,8 +2156,8 @@ public final class SurfaceData {
         return covered;
     }
 
-    private static int step(short neighbor, int h) {
-        return neighbor == NO_HEIGHT ? 0 : Math.clamp(neighbor - h, -MAX_STEP, MAX_STEP);
+    private static int step(int neighbor, int h) {
+        return neighbor == NO_HEIGHT ? 0 : Math.max(-MAX_STEP, Math.min(MAX_STEP, neighbor - h));
     }
 
     /**
@@ -1937,12 +2217,86 @@ public final class SurfaceData {
             int originX,
             int originZ,
             Colorizer with) {
+        rasterizeChunk(
+                colors,
+                colorOff,
+                blocks,
+                columns,
+                blockOff,
+                layers,
+                surfaceWindow,
+                floorWindow,
+                WINDOW + 1,
+                WINDOW,
+                0xFFFF,
+                true,
+                true,
+                dstArgb,
+                dstX,
+                dstY,
+                dstStride,
+                originX,
+                originZ,
+                with,
+                false);
+    }
+
+    /**
+     * Rasterizes a 16×16 chunk directly from strided relief grids into ARGB (or ABGR when {@code
+     * abgr} is true), skipping floor relief rows and glass leveling when the tile's relief pass
+     * already proved they match.
+     */
+    static void rasterizeChunk(
+            byte[] colors,
+            int colorOff,
+            int @Nullable [] blocks,
+            int @Nullable [] columns,
+            int blockOff,
+            int @Nullable [] layers,
+            short[] surfaceGrid,
+            short[] floorGrid,
+            int gridOrigin,
+            int gridStride,
+            int floorRowMask,
+            boolean mayHaveHoles,
+            boolean hasGlass,
+            int[] dst,
+            int dstX,
+            int dstY,
+            int dstStride,
+            int originX,
+            int originZ,
+            Colorizer with,
+            boolean abgr) {
         Scratch scratch = SCRATCH.get();
+        int[] shade = scratch.shade;
+        int[] floorShade = scratch.floorShade;
+        relief(surfaceGrid, gridOrigin, gridStride, mayHaveHoles, shade);
+        // Compute floorShade from the unleveled surface relief before levelGlass alters shade.
+        reliefFloor(
+                floorGrid, gridOrigin, gridStride, floorRowMask, mayHaveHoles, shade, floorShade);
+        if (hasGlass) {
+            levelGlass(surfaceGrid, gridOrigin, gridStride, blocks, blockOff, shade, null);
+        }
+        if (with == MAP_COLORS) {
+            writeClassicMapChunk(
+                    colors,
+                    colorOff,
+                    blocks,
+                    columns,
+                    blockOff,
+                    layers,
+                    shade,
+                    floorShade,
+                    dst,
+                    dstX,
+                    dstY,
+                    dstStride,
+                    abgr);
+            return;
+        }
         byte[] packed = scratch.packedColors;
         System.arraycopy(colors, colorOff, packed, 0, COLUMNS);
-        relief(surfaceWindow, scratch.shade);
-        levelGlass(surfaceWindow, blocks, blockOff, scratch.shade, null);
-        relief(floorWindow, scratch.floorShade);
         int[] pixels = scratch.chunkPixels;
         with.colorChunk(
                 packed,
@@ -1950,19 +2304,172 @@ public final class SurfaceData {
                 columns,
                 layers,
                 blockOff,
-                scratch.shade,
-                scratch.floorShade,
+                shade,
+                floorShade,
                 originX,
                 originZ,
                 pixels);
-        for (int i = 0; i < COLUMNS; i++) {
-            int p = pixels[i];
-            if ((p & 0xFF000000) == 0) continue;
-            int light = columns == null ? 0 : columnLight(columns[blockOff + i]);
-            pixels[i] = lightAlpha(light) << 24 | (p & 0xFFFFFF);
-        }
+        writeLitChunk(pixels, columns, blockOff, dst, dstX, dstY, dstStride, abgr);
+    }
+
+    /**
+     * Fused classic-palette colorizer + block-light alpha + direct ARGB/ABGR output, skipping the
+     * 256-byte packed copy and intermediate pixel buffer.
+     */
+    private static void writeClassicMapChunk(
+            byte[] colors,
+            int colorOff,
+            int @Nullable [] blocks,
+            int @Nullable [] columns,
+            int blockOff,
+            int @Nullable [] layers,
+            int[] shade,
+            int[] floorShade,
+            int[] dst,
+            int dstX,
+            int dstY,
+            int dstStride,
+            boolean abgr) {
+        boolean hasLayers = columns != null && layers != null && layers.length > 0;
+        short @Nullable [] flags = null;
+        int @Nullable [] mapColors = null;
+        int unlit = LIGHT_ALPHA[0] << 24;
+        int at = 0;
         for (int lz = 0; lz < CHUNK_SIDE; lz++) {
-            System.arraycopy(pixels, lz << 4, dstArgb, (dstY + lz) * dstStride + dstX, CHUNK_SIDE);
+            int row = lz << 4;
+            int out = (dstY + lz) * dstStride + dstX;
+            for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                int i = row | lx;
+                int colWord = columns == null ? 0 : columns[blockOff + i];
+                int count = hasLayers ? layerCount(colWord) : 0;
+                int first = at;
+                at += count;
+                byte p = colors[colorOff + i];
+                if (p == 0) {
+                    dst[out + lx] = 0;
+                    continue;
+                }
+                int rgb;
+                if ((p & 0xFF) >> 2 == WATER_COLOR) {
+                    int under = 0;
+                    int depth = MAX_WATER_DEPTH;
+                    if (count > 0) {
+                        for (int k = first; k < first + count; k++) {
+                            int state = layerState(layers[k]);
+                            if (state <= 0) continue;
+                            if (mapColors == null) {
+                                StateTable table = stateTable();
+                                flags = table.flags;
+                                mapColors = table.mapColors;
+                            }
+                            int ground = state < mapColors.length ? mapColors[state] : 0;
+                            if (ground == 0) continue;
+                            under = multiply255(ground, floorShade[i]);
+                            depth = layerDepth(layers[k]);
+                            break;
+                        }
+                    }
+                    rgb = overClassicWater(under, depth);
+                } else {
+                    int sh = shade[i];
+                    if (count > 0 && blocks != null) {
+                        int surfaceState = blockState(blocks[blockOff + i]);
+                        if (surfaceState > 0) {
+                            if (flags == null) {
+                                StateTable table = stateTable();
+                                flags = table.flags;
+                                mapColors = table.mapColors;
+                            }
+                            if (surfaceState < flags.length && (flags[surfaceState] & CLEAR) != 0) {
+                                sh = floorShade[i];
+                            }
+                        }
+                    }
+                    rgb = SHADED_MAP_LUT[((p & 0xFC) << 5) | (sh - 128)];
+                }
+                int alpha =
+                        columns == null
+                                ? unlit
+                                : LIGHT_ALPHA[(colWord >>> LIGHT_SHIFT) & LIGHT_MASK] << 24;
+                dst[out + lx] =
+                        abgr
+                                ? alpha
+                                        | ((rgb & 0xFF) << 16)
+                                        | (rgb & 0xFF00)
+                                        | ((rgb >>> 16) & 0xFF)
+                                : alpha | (rgb & 0xFFFFFF);
+            }
+        }
+    }
+
+    private static void writeLitChunk(
+            int[] pixels,
+            int @Nullable [] columns,
+            int blockOff,
+            int[] dst,
+            int dstX,
+            int dstY,
+            int dstStride,
+            boolean abgr) {
+        if (!abgr) {
+            if (columns == null) {
+                int unlit = LIGHT_ALPHA[0] << 24;
+                for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+                    int src = lz << 4;
+                    int out = (dstY + lz) * dstStride + dstX;
+                    for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                        int p = pixels[src + lx];
+                        dst[out + lx] = (p & 0xFF000000) == 0 ? p : unlit | (p & 0xFFFFFF);
+                    }
+                }
+            } else {
+                for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+                    int src = lz << 4;
+                    int out = (dstY + lz) * dstStride + dstX;
+                    int colBase = blockOff + src;
+                    for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                        int p = pixels[src + lx];
+                        if ((p & 0xFF000000) == 0) {
+                            dst[out + lx] = p;
+                        } else {
+                            int light = (columns[colBase + lx] >>> LIGHT_SHIFT) & LIGHT_MASK;
+                            dst[out + lx] = (LIGHT_ALPHA[light] << 24) | (p & 0xFFFFFF);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        if (columns == null) {
+            int unlit = LIGHT_ALPHA[0] << 24;
+            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+                int src = lz << 4;
+                int out = (dstY + lz) * dstStride + dstX;
+                for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                    int p = pixels[src + lx];
+                    int swapped = ((p & 0xFF) << 16) | (p & 0xFF00) | ((p >>> 16) & 0xFF);
+                    dst[out + lx] = (p & 0xFF000000) == 0 ? swapped : unlit | swapped;
+                }
+            }
+        } else {
+            for (int lz = 0; lz < CHUNK_SIDE; lz++) {
+                int src = lz << 4;
+                int out = (dstY + lz) * dstStride + dstX;
+                int colBase = blockOff + src;
+                for (int lx = 0; lx < CHUNK_SIDE; lx++) {
+                    int p = pixels[src + lx];
+                    if ((p & 0xFF000000) == 0) {
+                        dst[out + lx] = ((p & 0xFF) << 16) | (p & 0xFF00) | ((p >>> 16) & 0xFF);
+                    } else {
+                        int light = (columns[colBase + lx] >>> LIGHT_SHIFT) & LIGHT_MASK;
+                        dst[out + lx] =
+                                (LIGHT_ALPHA[light] << 24)
+                                        | ((p & 0xFF) << 16)
+                                        | (p & 0xFF00)
+                                        | ((p >>> 16) & 0xFF);
+                    }
+                }
+            }
         }
     }
 
