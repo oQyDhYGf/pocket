@@ -1,10 +1,9 @@
 package io.github.oqydhygf.pocket.text;
 
+import io.github.oqydhygf.pocket.collection.GenerationalCache;
 import java.util.IllegalFormatException;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -12,19 +11,12 @@ import net.minecraft.network.chat.MutableComponent;
 
 /** UI text: the English string is both the fallback and the source of its translation key. */
 public final class UiText {
-    private static final int KEY_CACHE_LIMIT = 2048;
-
     /**
-     * Recently used keys. Least recently used ones make room, so dynamic text passed through here
-     * by mistake cannot crowd out the fixed text drawn every frame.
+     * Recently used keys. A hit is a lock-free read, since text is looked up every frame, and keys
+     * unused for a generation make room, so dynamic text passed through here by mistake cannot
+     * crowd out the fixed text drawn every frame.
      */
-    private static final Map<String, String> KEYS =
-            new LinkedHashMap<>(256, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
-                    return size() > KEY_CACHE_LIMIT;
-                }
-            };
+    private static final GenerationalCache<String, String> KEYS = new GenerationalCache<>(1024);
 
     private UiText() {}
 
@@ -56,26 +48,20 @@ public final class UiText {
 
     /** The catalog key for English text; scripts/update_translations.py computes the same. */
     public static String key(String english) {
-        synchronized (KEYS) {
-            String cached = KEYS.get(english);
-            if (cached != null) return cached;
-        }
+        String cached = KEYS.get(english);
+        if (cached != null) return cached;
         String key =
                 "pocket.text."
                         + slug(english)
                         + "."
                         + Integer.toUnsignedString(english.hashCode(), 16);
-        synchronized (KEYS) {
-            KEYS.put(english, key);
-        }
+        KEYS.put(english, key);
         return key;
     }
 
     /** Whether {@code english}'s key is cached (for tests). */
     static boolean cached(String english) {
-        synchronized (KEYS) {
-            return KEYS.containsKey(english);
-        }
+        return KEYS.contains(english);
     }
 
     /**
