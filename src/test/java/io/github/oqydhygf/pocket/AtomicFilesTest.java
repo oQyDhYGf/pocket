@@ -74,4 +74,33 @@ class AtomicFilesTest {
                 });
         assertEquals(List.of("dimensions.txt"), files());
     }
+
+    @Test
+    void contentMayCloseTheStreamItWritesTo() throws IOException {
+        Path file = directory.resolve("scan.bin");
+        AtomicFiles.write(
+                file,
+                "scan-",
+                ".tmp",
+                out -> {
+                    try (var wrapped = new java.io.BufferedOutputStream(out)) {
+                        wrapped.write("closed early".getBytes(StandardCharsets.UTF_8));
+                    }
+                });
+        assertEquals("closed early", Files.readString(file));
+        assertEquals(List.of("scan.bin"), files());
+    }
+
+    @Test
+    void unsyncedWritesReplaceInPlaceToo() throws IOException {
+        Path file = directory.resolve("tile.umap");
+        Files.writeString(file, "old");
+        AtomicFiles.writeUnsynced(
+                file,
+                "tile-",
+                ".umap.tmp",
+                out -> out.write("new".getBytes(StandardCharsets.UTF_8)));
+        assertEquals("new", Files.readString(file));
+        assertEquals(List.of("tile.umap"), files());
+    }
 }

@@ -2,14 +2,22 @@ package io.github.oqydhygf.pocket;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 
 /**
  * Replaces files in one step: the new content goes to a temporary file beside the target, which is
  * then moved over it, so a crash or full disk never leaves a half-written file behind.
+ *
+ * <p>{@link #write} also forces the new content to disk before the move and the directory entry
+ * after it, so a power cut leaves either the old file or the new one, never an empty or truncated
+ * one. Data that can be rebuilt, such as map tiles, uses {@link #writeUnsynced}, which skips both
+ * (a power cut can then cost the file, but never a process crash).
  */
 public final class AtomicFiles {
     /** Writes content; anything it wraps around the stream must be closed (or finished) by it. */
@@ -29,19 +37,40 @@ public final class AtomicFiles {
     }
 
     /**
-     * Writes {@code path} through {@code content}, creating its directory if needed. The temporary
-     * file is named {@code prefix…suffix}, so leftovers from a crash can be found and cleaned up,
-     * and is removed when anything fails.
+     * Writes {@code path} through {@code content}, creating its directory if needed, and makes the
+     * result durable before returning. The temporary file is named {@code prefix…suffix}, so
+     * leftovers from a crash can be found and cleaned up, and is removed when anything fails.
      */
     public static void write(
             Path path, String prefix, String suffix, IoConsumer<OutputStream> content)
+            throws IOException {
+        write(path, prefix, suffix, true, content);
+    }
+
+    /**
+     * {@link #write(Path, String, String, IoConsumer)} without forcing anything to disk, for data
+     * that is cheap to lose and rebuild, written often enough that the syncs would cost.
+     */
+    public static void writeUnsynced(
+            Path path, String prefix, String suffix, IoConsumer<OutputStream> content)
+            throws IOException {
+        write(path, prefix, suffix, false, content);
+    }
+
+    private static void write(
+            Path path, String prefix, String suffix, boolean sync, IoConsumer<OutputStream> content)
             throws IOException {
         Path parent = path.toAbsolutePath().getParent();
         Files.createDirectories(parent);
         Path temporary = Files.createTempFile(parent, prefix, suffix);
         try {
-            try (OutputStream out = Files.newOutputStream(temporary)) {
+            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
+                // Not closed here: the content closes its own streams, and with them this one,
+                // which would close the channel before it could be forced.
+                OutputStream out = new UnclosableOutput(Channels.newOutputStream(channel));
                 content.accept(out);
+                out.flush();
+                if (sync) channel.force(true);
             }
             try {
                 Files.move(
@@ -52,6 +81,7 @@ public final class AtomicFiles {
             } catch (AtomicMoveNotSupportedException exception) {
                 Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
             }
+            if (sync) syncDirectory(parent);
         } finally {
             try {
                 Files.deleteIfExists(temporary);
@@ -59,6 +89,47 @@ public final class AtomicFiles {
                 // The move already succeeded or the write failed; a stray temporary file is
                 // harmless and the callers that name theirs clean stale ones up.
             }
+        }
+    }
+
+    /**
+     * Forces the directory entry of a renamed file to disk. Not every system can open a directory
+     * (Windows cannot, and its renames need no such step), so failing to is not an error.
+     */
+    private static void syncDirectory(Path directory) {
+        try (FileChannel channel = FileChannel.open(directory, StandardOpenOption.READ)) {
+            channel.force(true);
+        } catch (IOException | UnsupportedOperationException ignored) {
+            // Best effort: the file's own content is already on disk.
+        }
+    }
+
+    /** Passes writes through but ignores close, which the caller handles for the channel. */
+    private static final class UnclosableOutput extends OutputStream {
+        private final OutputStream out;
+
+        UnclosableOutput(OutputStream out) {
+            this.out = out;
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            out.write(b);
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            out.write(b, off, len);
+        }
+
+        @Override
+        public void flush() throws IOException {
+            out.flush();
+        }
+
+        @Override
+        public void close() throws IOException {
+            out.flush();
         }
     }
 }

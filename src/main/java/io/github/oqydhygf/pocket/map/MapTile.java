@@ -857,7 +857,7 @@ public final class MapTile {
         header.writeInt(SurfaceData.FORMAT);
         header.writeInt(snap.tileX());
         header.writeInt(snap.tileZ());
-        AtomicFiles.write(
+        AtomicFiles.writeUnsynced(
                 path,
                 "tile-",
                 ".umap.tmp",
@@ -1170,7 +1170,8 @@ public final class MapTile {
         CRC32 crc = new CRC32();
         crc.update(out.array(), 0, out.size());
         out.writeInt((int) crc.getValue());
-        AtomicFiles.write(path, "lod-", ".ulod.tmp", raw -> raw.write(out.array(), 0, out.size()));
+        AtomicFiles.writeUnsynced(
+                path, "lod-", ".ulod.tmp", raw -> raw.write(out.array(), 0, out.size()));
     }
 
     /** Thrown when a LOD tile was drawn with another palette, or by another version. */
