@@ -100,9 +100,10 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
             // Its own faces take no ambient occlusion (light sources, models that turn it off).
             NO_AO = 128;
 
-    private final BlockStateModelSet models;
-    private final FluidStateModelSet fluids;
-    private final BlockColors blockColors;
+    private final @Nullable BlockStateModelSet models;
+    private final @Nullable FluidStateModelSet fluids;
+    private final @Nullable BlockColors blockColors;
+    private final @Nullable TestTint testTint;
     private final int stateCount;
     // 2D: average ARGB of the top face texture (alpha 255), 0 when the state draws nothing.
     private final int[] topColor;
@@ -158,6 +159,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         this.models = minecraft.getModelManager().getBlockStateModelSet();
         this.fluids = minecraft.getModelManager().getFluidStateModelSet();
         this.blockColors = minecraft.getBlockColors();
+        this.testTint = null;
         this.stateCount = Block.BLOCK_STATE_REGISTRY.size();
         this.topColor = new int[stateCount];
         this.topSprite = new TextureAtlasSprite[stateCount];
@@ -352,6 +354,57 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         return new BlockAppearance(minecraft);
     }
 
+    @FunctionalInterface
+    interface TestTint {
+        int tint(int stateId, int tintIndex, int biomeId, int x, int y, int z);
+    }
+
+    /** Headless 2D-only constructor for unit tests. */
+    BlockAppearance(
+            int stateCount,
+            int[] topColor,
+            byte[] topTintIndex,
+            float[] coverage,
+            float[] faceArea,
+            boolean[] onGround,
+            boolean[] glass,
+            int[] glassColor,
+            float[] glassAlpha,
+            int[] accent,
+            boolean[] petals,
+            boolean[] fluid,
+            int[] requiredGround,
+            @Nullable TestTint testTint) {
+        this.models = null;
+        this.fluids = null;
+        this.blockColors = null;
+        this.testTint = testTint;
+        this.stateCount = stateCount;
+        this.topColor = topColor;
+        this.topSprite = new TextureAtlasSprite[stateCount];
+        this.topTintIndex = topTintIndex;
+        this.coverage = coverage;
+        this.faceArea = faceArea;
+        this.onGround = onGround;
+        this.glass = glass;
+        this.glassColor = glassColor;
+        this.glassAlpha = glassAlpha;
+        this.accent = accent;
+        this.petals = petals;
+        this.fluid = fluid;
+        this.requiredGround = requiredGround;
+        this.topViews = new AtomicReferenceArray<>(0);
+        this.tiltedViews = new AtomicReferenceArray<>(0);
+        this.quads = new AtomicReferenceArray<>(0);
+        this.faceUvs = new AtomicReferenceArray<>(0);
+        this.entityQuads = new AtomicReferenceArray<>(0);
+        this.fluidLooks = new VoxelMeshBuilder.Fluid[0];
+        this.flags = new byte[0];
+        this.fullSides = new byte[0];
+        this.plainUv = new float[8];
+        this.signature = 0x54455354;
+    }
+
     /** Whether this was built from the models currently loaded. */
     public boolean isCurrent(Minecraft minecraft) {
         return minecraft.getModelManager().getBlockStateModelSet() == models;
@@ -365,6 +418,10 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     /** Uses the joined world's biome registry for tints ({@code null} for default colors). */
     public void setBiomes(@Nullable Registry<Biome> registry) {
         this.biomes = registry;
+    }
+
+    int stateCount() {
+        return stateCount;
     }
 
     /** Average color of a state's top face texture, or 0 when it draws nothing. */
@@ -421,6 +478,19 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     /** Whether a state is drawn as a fluid surface. */
     public boolean isFluid(int stateId) {
         return stateId > 0 && stateId < stateCount && fluid[stateId];
+    }
+
+    /**
+     * Whether a state draws as a plain opaque top-face block (not glass, decoration, or fluid),
+     * letting {@link TexturedColorizer} skip layer composition when no layers lie below it.
+     */
+    boolean isSimpleOpaque(int stateId) {
+        return stateId > 0
+                && stateId < stateCount
+                && topColor[stateId] != 0
+                && !glass[stateId]
+                && !onGround[stateId]
+                && !fluid[stateId];
     }
 
     /** Fraction of the block's top area covered by the opaque pixels of its up faces, 0 to 1. */
@@ -954,10 +1024,14 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     /** ARGB tint of a block state's tint layer in a biome, or white when untinted. Thread-safe. */
     public int tintColor(int stateId, int tintIndex, int biomeId, int x, int y, int z) {
         if (tintIndex < 0) return 0xFFFFFFFF;
+        if (testTint != null) return testTint.tint(stateId, tintIndex, biomeId, x, y, z);
         BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
         if (state == null) return 0xFFFFFFFF;
         BlockTintSource source;
-        FluidModel fluid = fluidModel(state);
+        FluidModel fluid =
+                stateId > 0 && stateId < stateCount && this.fluid[stateId]
+                        ? fluidModel(state)
+                        : null;
         if (fluid != null) {
             source = fluid.tintSource();
         } else {
@@ -979,8 +1053,9 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
                 SingleBiomeGetter getter = GETTERS.get();
                 getter.biome = biome;
                 getter.state = state;
+                getter.pos.set(x, y, z);
                 try {
-                    color = source.colorInWorld(state, getter, new BlockPos(x, y, z));
+                    color = source.colorInWorld(state, getter, getter.pos);
                 } finally {
                     // Worker threads outlive the world; don't keep its biomes reachable.
                     getter.biome = null;
@@ -997,6 +1072,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
     private static final class SingleBiomeGetter implements BlockAndTintGetter {
         @Nullable Biome biome;
         BlockState state = Blocks.AIR.defaultBlockState();
+        final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 
         @Override
         public CardinalLighting cardinalLighting() {

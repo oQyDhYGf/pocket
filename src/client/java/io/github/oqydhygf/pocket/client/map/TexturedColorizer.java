@@ -34,6 +34,28 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
 
     private static final int WATER = Block.getId(Blocks.WATER.defaultBlockState());
 
+    private static final int[] WATER_SHADE_LEVEL = new int[SurfaceData.MAX_WATER_DEPTH + 1];
+    private static final float[] WATER_COVER_LUT = new float[SurfaceData.MAX_WATER_DEPTH + 1];
+    // Matches resolve()'s 1.0f - (1.0f - total) / 1.0f when above == 0.0f bit-for-bit.
+    private static final float[] WATER_COVER_TOP = new float[SurfaceData.MAX_WATER_DEPTH + 1];
+
+    static {
+        for (int d = 0; d <= SurfaceData.MAX_WATER_DEPTH; d++) {
+            WATER_SHADE_LEVEL[d] = Math.clamp(Math.round(SurfaceData.waterShade(d) * 255), 0, 255);
+            float cov = d == 0 ? 0.0f : SurfaceData.waterCover(d);
+            WATER_COVER_LUT[d] = cov;
+            WATER_COVER_TOP[d] = d == 0 ? 0.0f : 1.0f - (1.0f - cov);
+        }
+    }
+
+    // Per-state flags precomputed once per TexturedColorizer from BlockAppearance + SurfaceData.
+    private static final byte F_OPAQUE_TOP = 1;
+    private static final byte F_ENDS = 1 << 1;
+    private static final byte F_HOLDS_WATER = 1 << 2;
+    private static final byte F_WATER_PLANT = 1 << 3;
+    private static final byte F_IS_WATER = 1 << 4;
+    private static final byte F_IS_GLASS = 1 << 5;
+
     /** What a column that ends in nothing (the void) shows under its layers. */
     public static final int VOID = 0xFF101215;
 
@@ -126,22 +148,190 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     }
 
     private static final class Scratch {
+        private static final int SMALL_CACHE = 16;
+
         final int[] biomes = new int[SurfaceData.COLUMNS];
+        // Dense per-chunk biome indexing and separable 5×5 uniformity map for mixed-biome chunks.
+        final int[] uniqueBiomes = new int[SurfaceData.COLUMNS];
+        final int[] biomeIdx = new int[SurfaceData.COLUMNS];
+        final int[] rowBiome = new int[SurfaceData.COLUMNS];
+        final int[] boxBiome = new int[SurfaceData.COLUMNS];
+        int uniqueBiomeCount;
+
+        // Per-chunk flat tint caches (avoids clearing/probing Long2IntOpenHashMap on typical
+        // chunks).
+        final int[] uniformKeys = new int[SMALL_CACHE];
+        final int[] uniformVals = new int[SMALL_CACHE];
+        int uniformCount;
+        final int[] mixedKeys = new int[SMALL_CACHE];
+        final int[][] mixedTints = new int[SMALL_CACHE][];
+        final boolean[] mixedAllEqual = new boolean[SMALL_CACHE];
+        int mixedCount;
+        boolean usedFallbackMap;
+
         // One column's states and depths, top first: its surface, then its layers.
         final int[] states = new int[Columns.MAX_STEPS];
         final int[] depths = new int[Columns.MAX_STEPS];
         // Water over each of them, in blocks.
         final int[] waterOver = new int[Columns.MAX_STEPS];
-        // Water over each step, bottom first.
+        // Per-step working arrays for colorChunk without populating Columns.
         final int[] stepWater = new int[Columns.MAX_STEPS];
-        final Columns columns = new Columns();
+        final int[] stepState = new int[Columns.MAX_STEPS];
+        final int[] stepColor = new int[Columns.MAX_STEPS];
+        final float[] stepWeight = new float[Columns.MAX_STEPS];
+        final boolean[] stepSurface = new boolean[Columns.MAX_STEPS];
         final Long2IntOpenHashMap tints = new Long2IntOpenHashMap();
+
+        void resetChunk() {
+            uniformCount = 0;
+            mixedCount = 0;
+            uniqueBiomeCount = 0;
+            if (usedFallbackMap) {
+                tints.clear();
+                usedFallbackMap = false;
+            }
+        }
+
+        void prepareMixedBiomes() {
+            int unique = 0;
+            int lastBiome = Integer.MIN_VALUE;
+            int lastIdx = -1;
+            for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+                int b = biomes[i];
+                if (b < 0) {
+                    biomeIdx[i] = -1;
+                    continue;
+                }
+                if (b == lastBiome) {
+                    biomeIdx[i] = lastIdx;
+                    continue;
+                }
+                int idx = -1;
+                for (int u = 0; u < unique; u++) {
+                    if (uniqueBiomes[u] == b) {
+                        idx = u;
+                        break;
+                    }
+                }
+                if (idx < 0) {
+                    idx = unique++;
+                    uniqueBiomes[idx] = b;
+                }
+                biomeIdx[i] = idx;
+                lastBiome = b;
+                lastIdx = idx;
+            }
+            uniqueBiomeCount = unique;
+
+            // Separable 5×5 box uniformity: >=0 is the unique biome index in the window,
+            // -2 means every cell in the window has no biome, -1 means multiple biomes meet.
+            for (int z = 0; z < 16; z++) {
+                int row = z << 4;
+                for (int x = 0; x < 16; x++) {
+                    int x0 = Math.max(0, x - BLEND_RADIUS);
+                    int x1 = Math.min(15, x + BLEND_RADIUS);
+                    int seen = -2;
+                    for (int xx = x0; xx <= x1; xx++) {
+                        int bi = biomeIdx[row | xx];
+                        if (bi < 0) continue;
+                        if (seen == -2) seen = bi;
+                        else if (seen != bi) {
+                            seen = -1;
+                            break;
+                        }
+                    }
+                    rowBiome[row | x] = seen;
+                }
+            }
+            for (int z = 0; z < 16; z++) {
+                int z0 = Math.max(0, z - BLEND_RADIUS);
+                int z1 = Math.min(15, z + BLEND_RADIUS);
+                int row = z << 4;
+                for (int x = 0; x < 16; x++) {
+                    int seen = -2;
+                    for (int zz = z0; zz <= z1; zz++) {
+                        int rb = rowBiome[(zz << 4) | x];
+                        if (rb == -2) continue;
+                        if (rb == -1) {
+                            seen = -1;
+                            break;
+                        }
+                        if (seen == -2) seen = rb;
+                        else if (seen != rb) {
+                            seen = -1;
+                            break;
+                        }
+                    }
+                    boxBiome[row | x] = seen;
+                }
+            }
+        }
     }
 
     private final BlockAppearance look;
+    private final int stateCount;
+    private final byte[] stateFlags;
+    private final byte[] tintIdx;
+    private final int[] dryColor;
+    private final int[] wetColor;
+    private final float[] dryWeight;
+    private final float[] wetWeight;
+    private final int waterTopColor;
+    private final int waterTintIndex;
 
     public TexturedColorizer(BlockAppearance look) {
         this.look = look;
+        int n = look.stateCount();
+        this.stateCount = n;
+        this.stateFlags = new byte[n];
+        this.tintIdx = new byte[n];
+        this.dryColor = new int[n];
+        this.wetColor = new int[n];
+        this.dryWeight = new float[n];
+        this.wetWeight = new float[n];
+        this.waterTopColor = look.topColor(WATER);
+        this.waterTintIndex = look.topTintIndex(WATER);
+        if (n > 0) this.tintIdx[0] = -1;
+        for (int id = 1; id < n; id++) {
+            boolean ends = SurfaceData.endsColumn(id);
+            boolean holdsWater = SurfaceData.holdsWater(id);
+            boolean waterPlant = SurfaceData.isWaterPlant(id);
+            boolean noHitbox = SurfaceData.hasNoHitbox(id);
+            boolean isWater = look.isFluid(id) && holdsWater;
+            boolean isGlass = look.isGlass(id);
+            boolean onGround = look.onGround(id);
+            int top = look.topColor(id);
+            this.tintIdx[id] = (byte) look.topTintIndex(id);
+            int f = 0;
+            if (ends) f |= F_ENDS;
+            if (holdsWater) f |= F_HOLDS_WATER;
+            if (waterPlant) f |= F_WATER_PLANT;
+            if (isWater) f |= F_IS_WATER;
+            if (isGlass) f |= F_IS_GLASS;
+            if (!isWater
+                    && !isGlass
+                    && !onGround
+                    && !waterPlant
+                    && !(holdsWater && noHitbox)
+                    && top != 0) {
+                f |= F_OPAQUE_TOP;
+            }
+            this.stateFlags[id] = (byte) f;
+
+            byte dryKind = isGlass ? GLASS : (onGround || waterPlant) ? DECORATION : BLOCK;
+            byte wetKind =
+                    isGlass ? GLASS : (onGround || waterPlant || noHitbox) ? SUBMERGED : BLOCK;
+            this.dryWeight[id] = weight(id, dryKind);
+            this.wetWeight[id] = weight(id, wetKind);
+            this.dryColor[id] =
+                    dryKind == GLASS
+                            ? look.glassColor(id)
+                            : dryKind == DECORATION ? look.accentColor(id) : top;
+            this.wetColor[id] =
+                    wetKind == GLASS
+                            ? look.glassColor(id)
+                            : wetKind == SUBMERGED ? look.accentColor(id) : top;
+        }
     }
 
     public BlockAppearance appearance() {
@@ -180,45 +370,246 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                     out);
             return;
         }
-        Columns c = SCRATCH.get().columns;
-        resolve(packed, blocks, columns, layers, blockOff, shade, floorShade, originX, originZ, c);
+        Scratch s = SCRATCH.get();
+        s.resetChunk();
+        int[] biomes = s.biomes;
+        int firstBiome = Integer.MIN_VALUE;
+        boolean mixedBiomes = false;
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            int word = packed[i] == 0 ? 0 : blocks[blockOff + i];
+            int b = word == 0 ? -1 : SurfaceData.blockBiome(word);
+            biomes[i] = b;
+            if (b >= 0) {
+                if (firstBiome == Integer.MIN_VALUE) firstBiome = b;
+                else if (b != firstBiome) mixedBiomes = true;
+            }
+        }
+        if (mixedBiomes) s.prepareMixedBiomes();
+        int cx = originX + 8;
+        int cz = originZ + 8;
+        byte[] sf = this.stateFlags;
+        byte[] tiArr = this.tintIdx;
+        int[] dryCol = this.dryColor;
+        int[] wetCol = this.wetColor;
+        float[] dryW = this.dryWeight;
+        float[] wetW = this.wetWeight;
+        int sc = this.stateCount;
+        int at = 0;
+        for (int i = 0; i < SurfaceData.COLUMNS; i++) {
+            int layerCount =
+                    columns == null || layers == null
+                            ? 0
+                            : SurfaceData.layerCount(columns[blockOff + i]);
+            int first = at;
+            at += layerCount;
             byte p = packed[i];
             if (p == 0) {
                 out[i] = 0;
                 continue;
             }
-            int count = c.count[i];
-            if (c.deepWater[i]) {
-                out[i] = c.waterColor[i];
+            int surface = SurfaceData.blockState(blocks[blockOff + i]);
+            int surfSh = Math.max(0, Math.min(255, shade[i]));
+            if (surface == 0) {
+                out[i] = multiplyGray(SurfaceData.baseArgb(p), surfSh);
                 continue;
+            }
+            int surfFlags = surface < sc ? sf[surface] : 0;
+            // Fast path 1: opaque non-glass, non-water, non-decoration surface (including tree
+            // canopies/leaves and built blocks with layers below them) covers its column at
+            // weight 1.0 with zero water above it, so deeper layers never affect the 2D color.
+            if ((surfFlags & F_OPAQUE_TOP) != 0) {
+                int base = dryCol[surface];
+                int tintIndex = tiArr[surface];
+                if (tintIndex < 0) {
+                    out[i] = multiplyGray(base, surfSh);
+                } else {
+                    int tint = tintAt(s, surface, tintIndex, i, firstBiome, cx, cz, mixedBiomes);
+                    out[i] = multiplyTintedGray(base, tint, surfSh);
+                }
+                continue;
+            }
+            // Fast path 2: water over nothing (deep water) or over a single opaque ending seabed.
+            if ((surfFlags & F_IS_WATER) != 0 && (surfFlags & F_ENDS) == 0) {
+                if (layerCount == 0) {
+                    int waterTint =
+                            waterTintIndex < 0
+                                    ? 0xFFFFFFFF
+                                    : tintAt(
+                                            s,
+                                            WATER,
+                                            waterTintIndex,
+                                            i,
+                                            firstBiome,
+                                            cx,
+                                            cz,
+                                            mixedBiomes);
+                    int ws = WATER_SHADE_LEVEL[SurfaceData.MAX_WATER_DEPTH];
+                    out[i] =
+                            waterTint == 0xFFFFFFFF
+                                    ? multiplyGray(waterTopColor, ws)
+                                    : multiplyTintedGray(waterTopColor, waterTint, ws);
+                    continue;
+                }
+                if (layerCount == 1) {
+                    int layerWord = layers[first];
+                    int floorState = SurfaceData.layerState(layerWord);
+                    int floorFlags = floorState > 0 && floorState < sc ? sf[floorState] : 0;
+                    if ((floorFlags & (F_OPAQUE_TOP | F_ENDS)) == (F_OPAQUE_TOP | F_ENDS)) {
+                        int depth =
+                                Math.min(
+                                        SurfaceData.layerDepth(layerWord),
+                                        SurfaceData.MAX_WATER_DEPTH);
+                        int waterTint =
+                                waterTintIndex < 0
+                                        ? 0xFFFFFFFF
+                                        : tintAt(
+                                                s,
+                                                WATER,
+                                                waterTintIndex,
+                                                i,
+                                                firstBiome,
+                                                cx,
+                                                cz,
+                                                mixedBiomes);
+                        int ws = WATER_SHADE_LEVEL[depth];
+                        int waterColor =
+                                waterTint == 0xFFFFFFFF
+                                        ? multiplyGray(waterTopColor, ws)
+                                        : multiplyTintedGray(waterTopColor, waterTint, ws);
+                        int flrSh = Math.max(0, Math.min(255, floorShade[i]));
+                        int floorBase = dryCol[floorState];
+                        int floorTi = tiArr[floorState];
+                        int floorOwn;
+                        if (floorTi < 0) {
+                            floorOwn = multiplyGray(floorBase, flrSh);
+                        } else {
+                            int ft =
+                                    tintAt(
+                                            s,
+                                            floorState,
+                                            floorTi,
+                                            i,
+                                            firstBiome,
+                                            cx,
+                                            cz,
+                                            mixedBiomes);
+                            floorOwn = multiplyTintedGray(floorBase, ft, flrSh);
+                        }
+                        out[i] = mix(floorOwn, waterColor, WATER_COVER_TOP[depth]);
+                        continue;
+                    }
+                }
+            }
+            int n = 0;
+            s.states[n] = surface;
+            s.depths[n++] = 0;
+            for (int k = first; k < first + layerCount; k++) {
+                s.states[n] = SurfaceData.layerState(layers[k]);
+                s.depths[n++] = SurfaceData.layerDepth(layers[k]);
+            }
+            int deepestState = s.states[n - 1];
+            boolean open =
+                    deepestState <= 0 || deepestState >= sc || (sf[deepestState] & F_ENDS) == 0;
+            int water = 0;
+            for (int k = 0; k < n; k++) {
+                int st = s.states[k];
+                int f = st > 0 && st < sc ? sf[st] : 0;
+                s.waterOver[k] = water == 0 && (f & F_WATER_PLANT) != 0 ? 1 : water;
+                if ((f & F_HOLDS_WATER) != 0 && (k + 1 < n || open)) {
+                    int below =
+                            k + 1 < n ? s.depths[k + 1] : s.depths[k] + SurfaceData.MAX_WATER_DEPTH;
+                    water += below - s.depths[k];
+                }
+            }
+            // Scan top-down and stop at the first weight-1.0 step, since anything deeper is
+            // completely overwritten when mixing bottom-up.
+            int count = 0;
+            boolean needWaterColor = false;
+            for (int k = 0; k < n; k++) {
+                int st = s.states[k];
+                int f = st > 0 && st < sc ? sf[st] : 0;
+                if ((f & F_IS_WATER) != 0) continue;
+                boolean wet = s.waterOver[k] > 0 || (f & F_HOLDS_WATER) != 0;
+                float weight = st > 0 && st < sc ? (wet ? wetW[st] : dryW[st]) : 0.0f;
+                if (weight <= 0.0f) continue;
+                float effWeight = k == n - 1 && !open ? 1.0f : weight;
+                s.stepState[count] = st;
+                s.stepColor[count] = wet ? wetCol[st] : dryCol[st];
+                s.stepWeight[count] = effWeight;
+                s.stepWater[count] = s.waterOver[k];
+                s.stepSurface[count] = k == 0;
+                if (s.waterOver[k] > 0) needWaterColor = true;
+                count++;
+                if (effWeight >= 1.0f) break;
+            }
+            int waterColor = 0;
+            if (water > 0 && (count == 0 || needWaterColor || s.stepWeight[count - 1] < 1.0f)) {
+                int waterTint =
+                        waterTintIndex < 0
+                                ? 0xFFFFFFFF
+                                : tintAt(
+                                        s,
+                                        WATER,
+                                        waterTintIndex,
+                                        i,
+                                        firstBiome,
+                                        cx,
+                                        cz,
+                                        mixedBiomes);
+                int ws = WATER_SHADE_LEVEL[Math.min(water, SurfaceData.MAX_WATER_DEPTH)];
+                waterColor =
+                        waterTint == 0xFFFFFFFF
+                                ? multiplyGray(waterTopColor, ws)
+                                : multiplyTintedGray(waterTopColor, waterTint, ws);
             }
             if (count == 0) {
-                // Nothing known to draw: the classic color.
-                out[i] = multiply(SurfaceData.baseArgb(p), c.shade[i]);
+                out[i] = water > 0 ? waterColor : multiplyGray(SurfaceData.baseArgb(p), surfSh);
                 continue;
             }
-            int color = c.open[i] ? c.under[i] : 0;
-            for (int k = i * Columns.MAX_STEPS, end = k + count; k < end; k++) {
-                int own = stepColor(c, i, k);
-                color = mix(color, own, c.weight[k]);
-                color = mix(color, c.waterColor[i], c.water[k]);
+            int flrSh =
+                    (surfFlags & F_IS_GLASS) != 0
+                            ? Math.max(0, Math.min(255, throughGlass(floorShade[i], shade[i])))
+                            : Math.max(0, Math.min(255, floorShade[i]));
+            int deepestIdx = count - 1;
+            int color = 0;
+            if (s.stepWeight[deepestIdx] < 1.0f) {
+                if (columns != null && SurfaceData.isUnknownBelow(columns[blockOff + i])) {
+                    color = water > 0 ? waterColor : multiplyGray(SurfaceData.baseArgb(p), flrSh);
+                } else {
+                    color = VOID;
+                }
+            }
+            // Mix bottom-up (from deepestIdx down to 0, since steps were collected top-down).
+            for (int j = deepestIdx; j >= 0; j--) {
+                int st = s.stepState[j];
+                int base = s.stepColor[j];
+                int tintIndex = tiArr[st];
+                int stepSh = s.stepSurface[j] ? surfSh : flrSh;
+                int own;
+                if (tintIndex < 0) {
+                    own = multiplyGray(base, stepSh);
+                } else {
+                    int tint = tintAt(s, st, tintIndex, i, firstBiome, cx, cz, mixedBiomes);
+                    own = multiplyTintedGray(base, tint, stepSh);
+                }
+                color = mix(color, own, s.stepWeight[j]);
+                int wDepth = s.stepWater[j];
+                if (wDepth > 0) {
+                    float total = WATER_COVER_LUT[Math.min(wDepth, SurfaceData.MAX_WATER_DEPTH)];
+                    int aboveDepth = j > 0 ? s.stepWater[j - 1] : 0;
+                    float above =
+                            aboveDepth > 0
+                                    ? WATER_COVER_LUT[
+                                            Math.min(aboveDepth, SurfaceData.MAX_WATER_DEPTH)]
+                                    : 0.0f;
+                    if (total > above) {
+                        float w = 1.0f - (1.0f - total) / (1.0f - above);
+                        color = mix(color, waterColor, w);
+                    }
+                }
             }
             out[i] = color;
         }
-    }
-
-    /** A step's own color zoomed out: its texture's (or petals') average, tinted and shaded. */
-    private int stepColor(Columns c, int column, int step) {
-        int state = c.state[step];
-        int shade = c.surface[step] ? c.shade[column] : c.floorShade[column];
-        int base =
-                switch (c.kind[step]) {
-                    case GLASS -> look.glassColor(state);
-                    case DECORATION, SUBMERGED -> look.accentColor(state);
-                    default -> look.topColor(state);
-                };
-        return multiply(base, multiply(c.tint[step], shade));
     }
 
     /**
@@ -238,7 +629,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             int originZ,
             Columns out) {
         Scratch s = SCRATCH.get();
-        s.tints.clear();
+        s.resetChunk();
         int[] biomes = s.biomes;
         int firstBiome = Integer.MIN_VALUE;
         boolean mixedBiomes = false;
@@ -250,6 +641,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 else if (biomes[i] != firstBiome) mixedBiomes = true;
             }
         }
+        if (mixedBiomes) s.prepareMixedBiomes();
         int cx = originX + 8;
         int cz = originZ + 8;
         int at = 0;
@@ -292,7 +684,19 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 }
             }
             if (water > 0) {
-                int waterTint = tintAt(s, WATER, i, cx, cz, mixedBiomes);
+                int waterTintIndex = look.topTintIndex(WATER);
+                int waterTint =
+                        waterTintIndex < 0
+                                ? 0xFFFFFFFF
+                                : tintAt(
+                                        s,
+                                        WATER,
+                                        waterTintIndex,
+                                        i,
+                                        firstBiome,
+                                        cx,
+                                        cz,
+                                        mixedBiomes);
                 out.waterColor[i] =
                         multiply(
                                 look.topColor(WATER),
@@ -316,7 +720,11 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 int step = base + count++;
                 out.state[step] = state;
                 out.kind[step] = kind;
-                out.tint[step] = tintAt(s, state, i, cx, cz, mixedBiomes);
+                int tintIndex = look.topTintIndex(state);
+                out.tint[step] =
+                        tintIndex < 0
+                                ? 0xFFFFFFFF
+                                : tintAt(s, state, tintIndex, i, firstBiome, cx, cz, mixedBiomes);
                 // The block that ends the column hides what lies under it.
                 out.weight[step] = k == n - 1 && !open ? 1.0f : weight;
                 out.surface[step] = k == 0;
@@ -393,12 +801,92 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 && look.requiredGround(state) == 0;
     }
 
-    private int tintAt(Scratch s, int state, int column, int cx, int cz, boolean mixedBiomes) {
-        int tintIndex = look.topTintIndex(state);
-        if (tintIndex < 0) return 0xFFFFFFFF;
-        return mixedBiomes
-                ? blendedTint(s, state, tintIndex, column, cx, cz)
-                : tint(s, state, tintIndex, s.biomes[column], cx, cz);
+    private int tintAt(
+            Scratch s,
+            int state,
+            int tintIndex,
+            int column,
+            int firstBiome,
+            int cx,
+            int cz,
+            boolean mixedBiomes) {
+        if (!mixedBiomes) {
+            int biome = s.biomes[column];
+            if (biome != firstBiome) return tintMap(s, state, tintIndex, biome, cx, cz);
+            int key = (state << 8) | (tintIndex & 0xFF);
+            int[] keys = s.uniformKeys;
+            int count = s.uniformCount;
+            for (int k = 0; k < count; k++) {
+                if (keys[k] == key) return s.uniformVals[k];
+            }
+            int tint = look.tintColor(state, tintIndex, biome, cx, 64, cz) | 0xFF000000;
+            if (count < keys.length) {
+                keys[count] = key;
+                s.uniformVals[count] = tint;
+                s.uniformCount = count + 1;
+            }
+            return tint;
+        }
+        int key = (state << 8) | (tintIndex & 0xFF);
+        int[] keys = s.mixedKeys;
+        int count = s.mixedCount;
+        int slot = -1;
+        for (int k = 0; k < count; k++) {
+            if (keys[k] == key) {
+                slot = k;
+                break;
+            }
+        }
+        if (slot < 0) {
+            if (count >= keys.length) return blendedTint(s, state, tintIndex, column, cx, cz);
+            slot = count;
+            int unique = s.uniqueBiomeCount;
+            int[] tints = s.mixedTints[slot];
+            if (tints == null || tints.length < unique) {
+                tints = new int[Math.max(unique, 4)];
+                s.mixedTints[slot] = tints;
+            }
+            int first =
+                    look.tintColor(state, tintIndex, s.uniqueBiomes[0], cx, 64, cz) | 0xFF000000;
+            tints[0] = first;
+            boolean allEqual = true;
+            for (int u = 1; u < unique; u++) {
+                int t =
+                        look.tintColor(state, tintIndex, s.uniqueBiomes[u], cx, 64, cz)
+                                | 0xFF000000;
+                tints[u] = t;
+                if (t != first) allEqual = false;
+            }
+            keys[slot] = key;
+            s.mixedAllEqual[slot] = allEqual;
+            s.mixedCount = count + 1;
+        }
+        int[] tints = s.mixedTints[slot];
+        int box = s.boxBiome[column];
+        if (box >= 0) return tints[box];
+        if (box == -2) return tintMap(s, state, tintIndex, s.biomes[column], cx, cz);
+        if (s.mixedAllEqual[slot]) return tints[0];
+        int lx = column & 15;
+        int lz = column >>> 4;
+        int z0 = Math.max(0, lz - BLEND_RADIUS);
+        int z1 = Math.min(15, lz + BLEND_RADIUS);
+        int x0 = Math.max(0, lx - BLEND_RADIUS);
+        int x1 = Math.min(15, lx + BLEND_RADIUS);
+        int[] biomeIdx = s.biomeIdx;
+        int r = 0, g = 0, b = 0, n = 0;
+        for (int z = z0; z <= z1; z++) {
+            int row = z << 4;
+            for (int x = x0; x <= x1; x++) {
+                int bi = biomeIdx[row | x];
+                if (bi < 0) continue;
+                int c = tints[bi];
+                r += (c >>> 16) & 0xFF;
+                g += (c >>> 8) & 0xFF;
+                b += c & 0xFF;
+                n++;
+            }
+        }
+        return 0xFF000000 | (r / n) << 16 | (g / n) << 8 | (b / n);
     }
 
     private int blendedTint(Scratch s, int state, int tintIndex, int column, int cx, int cz) {
@@ -411,24 +899,42 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                     x++) {
                 int biome = s.biomes[(z << 4) | x];
                 if (biome < 0) continue;
-                int c = tint(s, state, tintIndex, biome, cx, cz);
+                int c = tintMap(s, state, tintIndex, biome, cx, cz);
                 r += (c >>> 16) & 0xFF;
                 g += (c >>> 8) & 0xFF;
                 b += c & 0xFF;
                 n++;
             }
         }
-        if (n == 0) return tint(s, state, tintIndex, s.biomes[column], cx, cz);
+        if (n == 0) return tintMap(s, state, tintIndex, s.biomes[column], cx, cz);
         return 0xFF000000 | (r / n) << 16 | (g / n) << 8 | (b / n);
     }
 
-    private int tint(Scratch s, int state, int tintIndex, int biome, int x, int z) {
+    private int tintMap(Scratch s, int state, int tintIndex, int biome, int x, int z) {
         long key = ((long) state << 32) | ((long) ((biome + 1) & 0xFFFF) << 8) | (tintIndex & 0xFF);
-        int cached = s.tints.getOrDefault(key, 0);
+        int cached = s.usedFallbackMap ? s.tints.getOrDefault(key, 0) : 0;
         if (cached != 0) return cached;
         int tint = look.tintColor(state, tintIndex, biome, x, 64, z) | 0xFF000000;
+        s.usedFallbackMap = true;
         s.tints.put(key, tint);
         return tint;
+    }
+
+    private static int multiplyGray(int base, int s) {
+        int r = (((base >>> 16) & 0xFF) * s * 0x8081) >>> 23;
+        int g = (((base >>> 8) & 0xFF) * s * 0x8081) >>> 23;
+        int b = ((base & 0xFF) * s * 0x8081) >>> 23;
+        return 0xFF000000 | r << 16 | g << 8 | b;
+    }
+
+    private static int multiplyTintedGray(int base, int tint, int s) {
+        int tr = (((tint >>> 16) & 0xFF) * s * 0x8081) >>> 23;
+        int tg = (((tint >>> 8) & 0xFF) * s * 0x8081) >>> 23;
+        int tb = ((tint & 0xFF) * s * 0x8081) >>> 23;
+        int r = (((base >>> 16) & 0xFF) * tr * 0x8081) >>> 23;
+        int g = (((base >>> 8) & 0xFF) * tg * 0x8081) >>> 23;
+        int b = ((base & 0xFF) * tb * 0x8081) >>> 23;
+        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     /** Multiplies two opaque ARGB colors channel by channel. */
