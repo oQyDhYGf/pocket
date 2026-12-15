@@ -1124,15 +1124,12 @@ final class TileFormat {
         }
 
         byte[] stateFixedCode = new byte[named + 1];
-        byte[] stateKind = new byte[named + 1];
         int[] modeCount = new int[named + 1];
         int[] modeLight = new int[named + 1];
         int[] modeBot = new int[named + 1];
         boolean[] fixedDepthOne = new boolean[named + 1];
         boolean[] flatTop = new boolean[named + 1];
         boolean[] fixedBot = new boolean[named + 1];
-        int[] instantLayerWord = new int[named + 1];
-        int[] instantColor = new int[named + 1];
         char[] modeColChar = new char[named + 1];
 
         for (int i = 0; i <= named; i++) {
@@ -1154,18 +1151,6 @@ final class TileFormat {
             }
             modeBot[i] = mb > 0 ? mb - 1 : 0;
             modeColChar[i] = (char) (modeLight[i] << 4);
-            if (fc && mc == 0) {
-                stateKind[i] = 0;
-            } else if (fc && mc == 1 && fixedDepthOne[i] && fixedBot[i]) {
-                stateKind[i] = 1;
-                instantLayerWord[i] = SurfaceData.packLayer(1, stateIds[modeBot[i]]);
-                instantColor[i] =
-                        paletteColors[i] != 0 ? paletteColors[i] : paletteColors[modeBot[i]];
-            } else if (fc && mc == 1 && !flatTop[i] && !fixedDepthOne[i] && !fixedBot[i]) {
-                stateKind[i] = 2;
-            } else {
-                stateKind[i] = 3;
-            }
         }
 
         int biomeCount = meta.readVarInt();
@@ -1517,7 +1502,6 @@ final class TileFormat {
                                         sc.cLayers,
                                         stateIds,
                                         paletteColors,
-                                        stateKind,
                                         stateFixedCode,
                                         modeCount,
                                         modeBot,
@@ -1525,8 +1509,6 @@ final class TileFormat {
                                         fixedDepthOne,
                                         flatTop,
                                         fixedBot,
-                                        instantLayerWord,
-                                        instantColor,
                                         sc.dec,
                                         ptrs,
                                         decLen,
@@ -2148,7 +2130,6 @@ final class TileFormat {
             int[] cLayers,
             int[] stateIds,
             int[] paletteColors,
-            byte[] stateKind,
             byte[] stateFixedCode,
             int[] modeCount,
             int[] modeBot,
@@ -2156,8 +2137,6 @@ final class TileFormat {
             boolean[] fixedDepthOne,
             boolean[] flatTop,
             boolean[] fixedBot,
-            int[] instantLayerWord,
-            int[] instantColor,
             byte[][] dec,
             int[] ptrs,
             int[] decLen,
@@ -2189,49 +2168,11 @@ final class TileFormat {
         int wD = regs[4];
         int wMid = regs[5];
         int lc = 0;
-        boolean noEsc = escIn == null;
-        int maxBotTok = Math.min(named + 3, 254);
 
         for (int c = 0; c < COLUMNS; c++) {
             int ci = 16 + c;
             int s = cState[ci];
             int idx = off + c;
-            int kind = stateKind[s];
-            if (kind == 0) {
-                heights[idx] = (short) cFloor[ci];
-                cBase[c] = paletteColors[s];
-                cBot[ci] = wBot = s;
-                columns[idx] = modeColChar[s];
-                continue;
-            }
-            if (kind == 1) {
-                heights[idx] = (short) (cFloor[ci] + 1);
-                cLayers[lc++] = instantLayerWord[s];
-                cBase[c] = instantColor[s];
-                cBot[ci] = wBot = modeBot[s];
-                columns[idx] = (char) (1 | modeColChar[s]);
-                continue;
-            }
-            if (kind == 2 && !unifH && noEsc) {
-                if (pLD >= lenLD || pBS >= lenBS) throw new EOFException("Truncated layer stream");
-                int dz = lastDStr[pLD++] & 0xFF;
-                if (dz >= 254) throw new IOException("Unexpected layer depth escape");
-                wD += unzigzag(dz);
-                if (wD < 1 || wD > SurfaceData.MAX_DEPTH) {
-                    throw new IOException("Invalid layer depth: " + wD);
-                }
-                heights[idx] = (short) (cFloor[ci] + wD);
-                int tok = botStr[pBS++] & 0xFF;
-                if (tok > maxBotTok) throw new IOException("Invalid bot state token: " + tok);
-                int botState =
-                        tok == 0 ? wBot : (tok == 1 ? cBot[c] : (tok == 2 ? modeBot[s] : tok - 3));
-                cBot[ci] = wBot = botState;
-                cLayers[lc++] = SurfaceData.packLayer(wD, stateIds[botState]);
-                int base = paletteColors[s];
-                cBase[c] = base != 0 ? base : paletteColors[botState];
-                columns[idx] = (char) (1 | modeColChar[s]);
-                continue;
-            }
             int fc = stateFixedCode[s];
             int code;
             if (fc >= 0) {
