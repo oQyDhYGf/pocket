@@ -66,6 +66,8 @@ public final class MapClientService {
     private static final int MAX_BACKOFF_MEMORY = 8_192;
     private static final long REQUEST_TIMEOUT_NANOS = 20_000_000_000L;
     private static final long UNAVAILABLE_RETRY_MILLIS = 60_000L;
+    // How long a measured disk usage is shown before it is measured again.
+    private static final long DISK_USAGE_MAX_AGE_NANOS = 2_000_000_000L;
 
     /** {@code unseen} when it asked for chunks the client has never seen. */
     private record SentRequest(String dimension, long[] chunks, boolean unseen, long sentNanos) {}
@@ -117,6 +119,15 @@ public final class MapClientService {
     private int autosaveTicks;
     // Whether recording was on at the last tick, to catch up on loaded chunks when it turns on.
     private boolean recordingApplied = true;
+
+    /** A world's measured disk usage, and when it was measured. */
+    private record MeasuredUsage(String worldKey, MapTileStore.DiskUsage usage, long atNanos) {}
+
+    private volatile @Nullable MeasuredUsage measuredUsage;
+    private @Nullable CompletableFuture<Void> measuring;
+    // Bumped by each clear, so a measurement begun before it is not shown after it.
+    private volatile int usageGeneration;
+    private CompletableFuture<Void> clearing = CompletableFuture.completedFuture(null);
 
     // Server sync state (surface requests + capabilities).
     private MapPayloads.Capabilities serverCaps;
@@ -1124,6 +1135,87 @@ public final class MapClientService {
         } else if (store != null && level != null) {
             recordCurrentlyLoadedChunks(client, level);
         }
+    }
+
+    /**
+     * Whether a world is open, whose map {@link #diskUsage} measures and {@link #clearMap} clears.
+     */
+    public boolean inWorld() {
+        return worldKey != null;
+    }
+
+    /**
+     * How much disk space the current world's map takes, measured in the background now and then:
+     * {@code null} outside a world and until the first measurement is done.
+     */
+    public MapTileStore.@Nullable DiskUsage diskUsage() {
+        String key = worldKey;
+        if (key == null) return null;
+        MeasuredUsage measured = measuredUsage;
+        boolean current = measured != null && measured.worldKey().equals(key);
+        if ((!current || System.nanoTime() - measured.atNanos() > DISK_USAGE_MAX_AGE_NANOS)
+                && (measuring == null || measuring.isDone())) {
+            Path folder = MapTileStore.worldDirectory(storageRoot, key);
+            int generation = usageGeneration;
+            // After a cleared map is deleted, so it never counts what is about to go.
+            measuring =
+                    pendingClose
+                            .handle((ignored, error) -> null)
+                            .thenRunAsync(
+                                    () -> {
+                                        try {
+                                            var usage = MapTileStore.diskUsage(folder);
+                                            if (generation == usageGeneration)
+                                                measuredUsage =
+                                                        new MeasuredUsage(
+                                                                key, usage, System.nanoTime());
+                                        } catch (IOException | RuntimeException exception) {
+                                            Pocket.LOGGER.warn(
+                                                    "Could not measure the map in {}",
+                                                    folder,
+                                                    exception);
+                                        }
+                                    });
+        }
+        return current ? measured.usage() : null;
+    }
+
+    /**
+     * Deletes the current world's saved map, every dimension of it: the map closes, its folder is
+     * deleted in the background, and it opens again empty (recording the chunks around the player
+     * again while {@link #recording()}).
+     *
+     * @return whether there was a world to clear the map of
+     */
+    public boolean clearMap() {
+        String key = worldKey;
+        if (key == null) return false;
+        leaveWorld();
+        Path folder = MapTileStore.worldDirectory(storageRoot, key);
+        usageGeneration++;
+        measuredUsage = null;
+        // The store reopens once this is done: its opener waits for pendingClose, so this must
+        // not run on the opener itself.
+        pendingClose =
+                pendingClose
+                        .handle((ignored, error) -> null)
+                        .thenRunAsync(
+                                () -> {
+                                    int failed =
+                                            MapTileStore.deleteWorld(folder, Pocket.LOGGER::warn);
+                                    if (failed > 0)
+                                        Pocket.LOGGER.warn(
+                                                "{} map files in {} could not be deleted",
+                                                failed,
+                                                folder);
+                                });
+        clearing = pendingClose;
+        return true;
+    }
+
+    /** Whether a cleared map is still being deleted. */
+    public boolean clearing() {
+        return !clearing.isDone();
     }
 
     public void chunkLoaded(ClientLevel source, LevelChunk chunk) {

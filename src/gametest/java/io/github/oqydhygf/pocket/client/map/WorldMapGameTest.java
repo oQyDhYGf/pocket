@@ -11,6 +11,7 @@ import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.screen.CreateScanScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
+import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
 import io.github.oqydhygf.pocket.client.screen.SavedScansScreen;
 import io.github.oqydhygf.pocket.client.screen.WaypointEditScreen;
 import io.github.oqydhygf.pocket.client.screen.WaypointsScreen;
@@ -109,7 +110,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
                 testSharedWaypointInChat(context);
-                testRecordingOff(context, game);
+                testRecordingOffAndClearingTheMap(context, game);
             } finally {
                 context.setScreen(() -> null);
                 TestProbe.hostIsOperator = true;
@@ -960,7 +961,16 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         return SurfaceData.blockState(tile.blockAt(MapTile.localIndex(0, 0), x, z));
     }
 
-    private static void testRecordingOff(
+    private static long savedTiles(Path dir) {
+        if (!Files.exists(dir)) return 0;
+        try (var walk = Files.walk(dir)) {
+            return walk.filter(p -> p.getFileName().toString().endsWith(".umap")).count();
+        } catch (java.io.IOException exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    private static void testRecordingOffAndClearingTheMap(
             ClientGameTestContext context, TestSingleplayerContext game) {
         int iron = Block.getId(Blocks.IRON_BLOCK.defaultBlockState());
         int diamond = Block.getId(Blocks.DIAMOND_BLOCK.defaultBlockState());
@@ -987,7 +997,54 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         // On again: the chunks loaded meanwhile are recorded at once.
         context.runOnClient(client -> PocketClient.settings().mapRecord.edit("true"));
         context.waitFor(client -> recordedState(13, 13) == diamond, 100);
+
+        // The world's saved map is measured, then cleared; with recording off it stays empty.
+        context.runOnClient(client -> PocketClient.map().flush());
+        context.waitFor(
+                client -> {
+                    var usage = PocketClient.map().diskUsage();
+                    return usage != null && usage.files() > 0 && usage.bytes() > 0;
+                },
+                200);
+        Path dir = context.computeOnClient(client -> PocketClient.map().store().worldDirectory());
+        long before = context.computeOnClient(client -> PocketClient.map().diskUsage().bytes());
+        check(savedTiles(dir) > 0, "The map must have saved tiles before it is cleared");
+        context.runOnClient(client -> PocketClient.settings().mapRecord.edit("false"));
+        // Through the settings: Map → Recording shows the size and clears it after asking.
+        context.setScreen(() -> new PocketSettingsScreen(null, PocketClient.settings()));
+        clickButton(context, "Map");
+        context.waitFor(
+                client ->
+                        controls(client.gui.screen()).stream()
+                                .anyMatch(
+                                        widget ->
+                                                widget.active
+                                                        && widget.getMessage()
+                                                                .getString()
+                                                                .equals("Clear…")),
+                100);
+        context.runOnClient(client -> checkLayout(client.gui.screen()));
+        context.takeScreenshot("map-storage-settings");
+        clickButton(context, "Clear…");
+        context.takeScreenshot("map-storage-clear-confirm");
+        clickBelowTabs(context, "Clear map");
+        context.setScreen(() -> null);
+        context.waitFor(
+                client -> !PocketClient.map().clearing() && PocketClient.map().ready(), 300);
+        check(savedTiles(dir) == 0, "Clearing must delete every saved tile");
+        check(
+                context.computeOnClient(client -> recordedState(13, 13)) == -1,
+                "The reopened map must not hold the cleared tiles");
+        context.waitFor(
+                client -> {
+                    var usage = PocketClient.map().diskUsage();
+                    return usage != null && usage.bytes() < before;
+                },
+                200);
+
+        // Recording on again records the area around the player into the empty map.
         context.runOnClient(client -> PocketClient.settings().mapRecord.reset());
+        context.waitFor(client -> recordedState(13, 13) == diamond, 100);
     }
 
     private static void testRecordingAndByteIdentity(

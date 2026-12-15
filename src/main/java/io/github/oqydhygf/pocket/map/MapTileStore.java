@@ -6,8 +6,12 @@ import io.github.oqydhygf.pocket.Pocket;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -609,6 +613,88 @@ public final class MapTileStore implements AutoCloseable {
 
     public static Path worldDirectory(Path rootDirectory, String worldKey) {
         return rootDirectory.resolve(Pocket.sha256Hex(worldKey));
+    }
+
+    /** How much disk space a world's map takes: every file under its folder. */
+    public record DiskUsage(long bytes, int files) {
+        public static final DiskUsage NONE = new DiskUsage(0, 0);
+    }
+
+    /**
+     * Measures a world's map folder. Files that vanish or cannot be read while it is walked (the
+     * store may be writing) are skipped.
+     */
+    public static DiskUsage diskUsage(Path worldDirectory) throws IOException {
+        if (!Files.isDirectory(worldDirectory)) return DiskUsage.NONE;
+        long[] totals = new long[2];
+        Files.walkFileTree(
+                worldDirectory,
+                new SimpleFileVisitor<>() {
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                        if (attributes.isRegularFile()) {
+                            totals[0] += attributes.size();
+                            totals[1]++;
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFileFailed(Path file, IOException exception) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
+        return new DiskUsage(totals[0], (int) Math.min(Integer.MAX_VALUE, totals[1]));
+    }
+
+    /**
+     * Deletes a world's map folder and everything in it. Run it only while no store has that world
+     * open. Deletes as much as it can.
+     *
+     * @return how many files or folders could not be deleted
+     */
+    public static int deleteWorld(Path worldDirectory, Consumer<String> warning) {
+        if (!Files.exists(worldDirectory, LinkOption.NOFOLLOW_LINKS)) return 0;
+        int[] failed = new int[1];
+        try {
+            Files.walkFileTree(
+                    worldDirectory,
+                    new SimpleFileVisitor<>() {
+                        @Override
+                        public FileVisitResult visitFile(
+                                Path file, BasicFileAttributes attributes) {
+                            delete(file);
+                            return FileVisitResult.CONTINUE;
+                        }
+
+                        @Override
+                        public FileVisitResult visitFileFailed(Path file, IOException exception) {
+                            delete(file);
+                            return FileVisitResult.CONTINUE;
+                        }
+
+                        @Override
+                        public FileVisitResult postVisitDirectory(
+                                Path directory, @Nullable IOException exception) {
+                            delete(directory);
+                            return FileVisitResult.CONTINUE;
+                        }
+
+                        private void delete(Path path) {
+                            try {
+                                Files.deleteIfExists(path);
+                            } catch (IOException exception) {
+                                failed[0]++;
+                                warning.accept(
+                                        "Could not delete map file " + path + ": " + exception);
+                            }
+                        }
+                    });
+        } catch (IOException exception) {
+            failed[0]++;
+            warning.accept("Could not delete the map in " + worldDirectory + ": " + exception);
+        }
+        return failed[0];
     }
 
     /**

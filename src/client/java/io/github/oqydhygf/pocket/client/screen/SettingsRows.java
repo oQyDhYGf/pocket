@@ -6,6 +6,7 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -50,6 +51,14 @@ final class SettingsRows {
 
     Row setting(Setting<?> setting) {
         return new Row(setting);
+    }
+
+    /**
+     * A row that does something rather than hold a setting: a label, a line of status worked out as
+     * it is drawn, and a button.
+     */
+    Row action(Object key, String label, Supplier<String> status, AbstractWidget button) {
+        return new Row(key, label, status, button);
     }
 
     private AbstractWidget colorControl(Setting<?> color, int width, boolean showHex) {
@@ -152,6 +161,9 @@ final class SettingsRows {
         private final int indent;
         private final int unitWidth;
         private final int rangeGap;
+        // An action row's status line and focus key; null for other rows.
+        private final @Nullable Supplier<String> status;
+        private final @Nullable Object actionKey;
         private boolean valid = true;
         private boolean endValid = true;
         // The tooltip last given to the row's fields; null until the first frame sets it.
@@ -239,10 +251,34 @@ final class SettingsRows {
             description = List.of();
             unitWidth = 0;
             rangeGap = 0;
+            status = null;
+            actionKey = null;
+        }
+
+        Row(Object key, String label, Supplier<String> status, AbstractWidget button) {
+            setting = null;
+            heading = null;
+            headingKey = null;
+            actionKey = key;
+            this.status = status;
+            indent = 0;
+            control = button;
+            endControl = null;
+            controls = List.of(button);
+            stacked = false;
+            unitWidth = 0;
+            rangeGap = 0;
+            description = List.of();
+            this.label =
+                    font.split(
+                            UiText.component(label),
+                            screen.rowWidth() - 4 - button.getWidth() - 22 - 12);
         }
 
         Row(Setting<?> setting) {
             this.setting = setting;
+            status = null;
+            actionKey = null;
             heading = null;
             headingKey = null;
             indent = setting.subsection().isEmpty() ? 0 : SUBSECTION_INDENT;
@@ -385,16 +421,17 @@ final class SettingsRows {
         }
 
         private boolean controlBelow() {
-            return setting.kind() == Setting.Kind.TEXT || stacked;
+            return setting != null && setting.kind() == Setting.Kind.TEXT || stacked;
         }
 
         /** Label and summary, as one block of text. */
         private int textHeight() {
+            int descriptionLines = status != null ? 1 : description.size();
             return TEXT_TOP
                     + label.size() * LINE_HEIGHT
-                    + (description.isEmpty()
+                    + (descriptionLines == 0
                             ? 0
-                            : DESCRIPTION_GAP + description.size() * LINE_HEIGHT);
+                            : DESCRIPTION_GAP + descriptionLines * LINE_HEIGHT);
         }
 
         /**
@@ -402,7 +439,7 @@ final class SettingsRows {
          * the row reads as one line.
          */
         private int labelTop() {
-            return !controlBelow() && description.isEmpty() && label.size() == 1
+            return !controlBelow() && description.isEmpty() && status == null && label.size() == 1
                     ? CONTROL_TOP + (PocketStyle.CONTROL_HEIGHT - 8) / 2
                     : TEXT_TOP;
         }
@@ -414,7 +451,7 @@ final class SettingsRows {
         }
 
         Object focusKey() {
-            return setting == null ? headingKey : setting.key();
+            return actionKey != null ? actionKey : setting == null ? headingKey : setting.key();
         }
 
         int rowHeight() {
@@ -442,7 +479,7 @@ final class SettingsRows {
                             + unitWidth
                             + (endControl == null ? 0 : rangeGap);
             int x =
-                    setting.kind() == Setting.Kind.TEXT
+                    setting != null && setting.kind() == Setting.Kind.TEXT
                             ? getContentX() + 6 + indent
                             : getContentRight() - groupWidth - 6;
             int y =
@@ -471,6 +508,27 @@ final class SettingsRows {
                 return;
             }
             PocketStyle.row(graphics, getX(), getY(), getWidth(), getHeight(), hovered, false);
+            if (status != null) {
+                int y = getContentY() + labelTop();
+                for (FormattedCharSequence line : label) {
+                    graphics.text(font, line, getContentX() + 6 + indent, y, TEXT, false);
+                    y += LINE_HEIGHT;
+                }
+                graphics.text(
+                        font,
+                        font.substrByWidth(
+                                        Component.literal(status.get()),
+                                        getContentWidth() - control.getWidth() - 28)
+                                .getString(),
+                        getContentX() + 6 + indent,
+                        y + DESCRIPTION_GAP,
+                        MUTED,
+                        false);
+                separator(graphics);
+                position();
+                control.extractRenderState(graphics, mouseX, mouseY, delta);
+                return;
+            }
             String prerequisite = setting.prerequisite();
             boolean applies = prerequisite.isEmpty();
             // Name in full white, its summary clearly quieter; a setting waiting on another one
@@ -501,12 +559,7 @@ final class SettingsRows {
                         false);
                 y += LINE_HEIGHT;
             }
-            graphics.fill(
-                    getX() + 4,
-                    getY() + getHeight() - 1,
-                    getX() + getWidth() - 4,
-                    getY() + getHeight(),
-                    PocketStyle.LINE);
+            separator(graphics);
             position();
             if (endControl != null)
                 graphics.text(font, "–", control.getRight() + 4, control.getY() + 5, MUTED, false);
@@ -571,6 +624,15 @@ final class SettingsRows {
                         mouseX,
                         mouseY);
             }
+        }
+
+        private void separator(GuiGraphicsExtractor graphics) {
+            graphics.fill(
+                    getX() + 4,
+                    getY() + getHeight() - 1,
+                    getX() + getWidth() - 4,
+                    getY() + getHeight(),
+                    PocketStyle.LINE);
         }
 
         @Override

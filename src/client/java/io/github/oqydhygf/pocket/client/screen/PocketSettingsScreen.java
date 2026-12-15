@@ -1,9 +1,11 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
+import io.github.oqydhygf.pocket.client.map.MapClientService;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.config.Setting;
 import io.github.oqydhygf.pocket.config.SettingsUndo;
+import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -23,6 +25,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 /** Sidebar, sections, and controls are generated from registered setting metadata. */
 public final class PocketSettingsScreen extends Screen {
@@ -455,6 +458,77 @@ public final class PocketSettingsScreen extends Screen {
 
     record SectionKey(String category, String section, String subsection) {}
 
+    /** Rows a section shows after its settings: Map → Recording ends with the saved map. */
+    private List<SettingsRows.Row> extraRows(SectionKey group) {
+        if (!group.category().equals("Map") || !group.section().equals("Recording"))
+            return List.of();
+        Button clear =
+                PocketStyle.button(UiText.component("Clear…"), button -> confirmClearMap())
+                        .tooltip(
+                                Tooltip.create(
+                                        UiText.component(
+                                                "Delete the map saved for this world, in every dimension.")))
+                        .bounds(0, 0, 64, PocketStyle.CONTROL_HEIGHT)
+                        .build();
+        return List.of(
+                rowBuilder.action(
+                        "map storage",
+                        UiText.mark("Saved map for this world"),
+                        () -> {
+                            // Worked out as the row is drawn, so the button follows it.
+                            MapTileStore.DiskUsage usage = mapUsage();
+                            clear.active = usage != null && usage.files() > 0;
+                            return mapUsageStatus(usage);
+                        },
+                        clear));
+    }
+
+    /** The current world's map size on disk, or null when it is unknown or being cleared. */
+    private static MapTileStore.@Nullable DiskUsage mapUsage() {
+        MapClientService map = PocketClient.map();
+        if (map == null || !map.inWorld() || map.clearing()) return null;
+        return map.diskUsage();
+    }
+
+    private static String mapUsageStatus(MapTileStore.@Nullable DiskUsage usage) {
+        MapClientService map = PocketClient.map();
+        if (map == null || !map.inWorld())
+            return UiText.text("Join a world to see the space its map takes.");
+        if (map.clearing()) return UiText.text("Clearing…");
+        if (usage == null) return UiText.text("Measuring…");
+        if (usage.files() == 0) return UiText.text("Nothing saved yet.");
+        return UiText.format("%s on disk", diskSize(usage.bytes()));
+    }
+
+    /** A size in KiB, MiB or GiB, matching the units of the cache settings. */
+    static String diskSize(long bytes) {
+        double kib = bytes / 1024.0;
+        if (kib < 1024) return UiText.format("%s KiB", (long) Math.ceil(kib));
+        double mib = kib / 1024;
+        if (mib < 1024) return UiText.format("%s MiB", String.format(Locale.ROOT, "%.1f", mib));
+        return UiText.format("%s GiB", String.format(Locale.ROOT, "%.2f", mib / 1024));
+    }
+
+    private void confirmClearMap() {
+        MapClientService map = PocketClient.map();
+        MapTileStore.DiskUsage usage = mapUsage();
+        if (map == null || usage == null) return;
+        String size = diskSize(usage.bytes());
+        minecraft.gui.setScreen(
+                new ConfirmPopupScreen(
+                        this,
+                        UiText.component("Clear this world's map?"),
+                        map.recording()
+                                ? UiText.component(
+                                        "Deletes the map saved for this world (%s), in every dimension. Waypoints and scans stay. This can't be undone, and while Record map is on, the chunks around you are recorded again right away.",
+                                        size)
+                                : UiText.component(
+                                        "Deletes the map saved for this world (%s), in every dimension. Waypoints and scans stay. This can't be undone.",
+                                        size),
+                        UiText.component("Clear map"),
+                        map::clearMap));
+    }
+
     String query() {
         return query;
     }
@@ -549,6 +623,7 @@ public final class PocketSettingsScreen extends Screen {
                                         || !term.isEmpty())) rows.add(rowBuilder.setting(setting));
                         previousSubsection = subsection;
                     }
+                    rows.addAll(extraRows(group));
                 });
         list.populate(rows);
         list.setScrollAmount(restoreScroll ? scrollPositions.getOrDefault(category, 0.0) : 0);
