@@ -1262,11 +1262,7 @@ final class TileFormat {
             char[] columns = new char[maxCols];
             int[][] outLayers = new int[present][];
 
-            boolean useRefTable = (long) (biomeCount + 1) * (named + 1) <= 16384;
-            char[][] refTable = useRefTable ? new char[biomeCount + 1][named + 1] : null;
-            int[] stLastBiome = useRefTable ? null : new int[named + 1];
-            char[] stLastRef = useRefTable ? null : new char[named + 1];
-            if (stLastBiome != null) Arrays.fill(stLastBiome, -1);
+            BlockRefs blockRefs = new BlockRefs(pal, refs, stateIds, biomeIds);
 
             int[] ptrs = sc.ptrs;
             Arrays.fill(ptrs, 0);
@@ -1364,35 +1360,11 @@ final class TileFormat {
                     // Pass C: biomes & palette references.
                     if (unifBiome || biomeCount == 0) {
                         if (unifState) {
-                            fillUniformRef(
-                                    off,
-                                    unifS,
-                                    unifB,
-                                    useRefTable ? refTable[unifB] : null,
-                                    stateIds[unifS],
-                                    biomeIds[unifB],
-                                    refs,
-                                    pal);
-                        } else if (useRefTable) {
-                            fillRefsUniformBiome(
-                                    off,
-                                    cState,
-                                    refTable[unifB],
-                                    stateIds,
-                                    biomeIds[unifB],
-                                    refs,
-                                    pal);
+                            blockRefs.fill(off, unifS, unifB);
                         } else {
-                            fillRefsFallbackUniform(
-                                    off,
-                                    cState,
-                                    unifB,
-                                    stLastBiome,
-                                    stLastRef,
-                                    stateIds,
-                                    biomeIds[unifB],
-                                    refs,
-                                    pal);
+                            for (int c = 0; c < COLUMNS; c++) {
+                                blockRefs.put(off + c, cState[16 + c], unifB);
+                            }
                         }
                     } else {
                         ptrs[STR_BIOMES] =
@@ -1404,40 +1376,8 @@ final class TileFormat {
                                         cQBiome,
                                         cBiome,
                                         escIn);
-                        if (useRefTable) {
-                            for (int c = 0; c < COLUMNS; c++) {
-                                int s = cState[16 + c];
-                                int bi = cBiome[c];
-                                char[] bRef = refTable[bi];
-                                char r = bRef[s];
-                                if (r == 0) {
-                                    r =
-                                            internCold(
-                                                    bRef,
-                                                    s,
-                                                    stateIds[s],
-                                                    biomeIds[bi],
-                                                    pal,
-                                                    off + c);
-                                }
-                                refs[off + c] = r;
-                            }
-                        } else {
-                            for (int c = 0; c < COLUMNS; c++) {
-                                int s = cState[16 + c];
-                                int bi = cBiome[c];
-                                if (stLastBiome[s] != bi) {
-                                    int word = SurfaceData.packBlock(stateIds[s], biomeIds[bi]);
-                                    char r = pal.intern(word);
-                                    if (r == TileBlockPalette.OVERFLOW) {
-                                        pal.set(off + c, word);
-                                        continue;
-                                    }
-                                    stLastBiome[s] = bi;
-                                    stLastRef[s] = r;
-                                }
-                                refs[off + c] = stLastRef[s];
-                            }
+                        for (int c = 0; c < COLUMNS; c++) {
+                            blockRefs.put(off + c, cState[16 + c], cBiome[c]);
                         }
                     }
 
@@ -1747,84 +1687,69 @@ final class TileFormat {
         return pB;
     }
 
-    private static void fillUniformRef(
-            int off,
-            int unifS,
-            int unifB,
-            char @Nullable [] bRef,
-            int stateId,
-            int biomeId,
-            char[] refs,
-            TileBlockPalette pal) {
-        if (stateId == 0) {
-            Arrays.fill(refs, off, off + COLUMNS, (char) 0);
-            return;
-        }
-        char r = bRef != null ? bRef[unifS] : 0;
-        if (r == 0) {
-            int word = SurfaceData.packBlock(stateId, biomeId);
-            r = pal.intern(word);
-            if (r == TileBlockPalette.OVERFLOW) {
-                for (int c = 0; c < COLUMNS; c++) pal.set(off + c, word);
-                return;
-            }
-            if (bRef != null) bRef[unifS] = r;
-        }
-        Arrays.fill(refs, off, off + COLUMNS, r);
-    }
+    /**
+     * Gives each column its reference into the tile's block palette from its state and biome (as
+     * indices into the file's palettes), adding each pair to the palette when first met.
+     */
+    private static final class BlockRefs {
+        private final TileBlockPalette pal;
+        private final char[] refs;
+        private final int[] stateIds;
+        private final int[] biomeIds;
+        // References met so far: by biome and state while that table stays small (about 3% of
+        // reading real tiles), else the biome each state was last met in and its reference there.
+        private static final int MAX_TABLE = 1 << 14;
+        private final char @Nullable [][] byBiome;
+        private final int[] lastBiome;
+        private final char[] lastRef;
 
-    private static char internCold(
-            char[] bRef, int s, int stateId, int biomeId, TileBlockPalette pal, int off) {
-        if (stateId == 0) return 0;
-        int word = SurfaceData.packBlock(stateId, biomeId);
-        char r = pal.intern(word);
-        if (r == TileBlockPalette.OVERFLOW) {
-            pal.set(off, word);
-            return TileBlockPalette.OVERFLOW;
+        BlockRefs(TileBlockPalette pal, char[] refs, int[] stateIds, int[] biomeIds) {
+            this.pal = pal;
+            this.refs = refs;
+            this.stateIds = stateIds;
+            this.biomeIds = biomeIds;
+            boolean small = (long) biomeIds.length * stateIds.length <= MAX_TABLE;
+            this.byBiome = small ? new char[biomeIds.length][stateIds.length] : null;
+            this.lastBiome = new int[small ? 0 : stateIds.length];
+            this.lastRef = new char[small ? 0 : stateIds.length];
+            Arrays.fill(lastBiome, -1);
         }
-        bRef[s] = r;
-        return r;
-    }
 
-    private static void fillRefsUniformBiome(
-            int off,
-            int[] cState,
-            char[] bRef,
-            int[] stateIds,
-            int biomeId,
-            char[] refs,
-            TileBlockPalette pal) {
-        for (int c = 0; c < COLUMNS; c++) {
-            int s = cState[16 + c];
-            char r = bRef[s];
-            if (r == 0) r = internCold(bRef, s, stateIds[s], biomeId, pal, off + c);
-            refs[off + c] = r;
-        }
-    }
-
-    private static void fillRefsFallbackUniform(
-            int off,
-            int[] cState,
-            int unifB,
-            int[] stLastBiome,
-            char[] stLastRef,
-            int[] stateIds,
-            int biomeId,
-            char[] refs,
-            TileBlockPalette pal) {
-        for (int c = 0; c < COLUMNS; c++) {
-            int s = cState[16 + c];
-            if (stLastBiome[s] != unifB) {
-                int word = SurfaceData.packBlock(stateIds[s], biomeId);
-                char r = pal.intern(word);
-                if (r == TileBlockPalette.OVERFLOW) {
-                    pal.set(off + c, word);
-                    continue;
+        /**
+         * Sets the block of the column at offset {@code at} to state {@code s} in {@code biome}.
+         */
+        void put(int at, int s, int biome) {
+            char ref = byBiome != null ? byBiome[biome][s] : lastBiome[s] == biome ? lastRef[s] : 0;
+            if (ref == 0) {
+                // A state no longer known is the unknown block (reference 0), whatever its biome.
+                int stateId = stateIds[s];
+                if (stateId != 0) {
+                    int word = SurfaceData.packBlock(stateId, biomeIds[biome]);
+                    ref = pal.intern(word);
+                    if (ref == TileBlockPalette.OVERFLOW) {
+                        // The palette is full: the column keeps its word aside.
+                        pal.set(at, word);
+                        return;
+                    }
+                    if (byBiome != null) {
+                        byBiome[biome][s] = ref;
+                    } else {
+                        lastBiome[s] = biome;
+                        lastRef[s] = ref;
+                    }
                 }
-                stLastBiome[s] = unifB;
-                stLastRef[s] = r;
             }
-            refs[off + c] = stLastRef[s];
+            refs[at] = ref;
+        }
+
+        /** Sets the blocks of a whole chunk from offset {@code off}, all of one state and biome. */
+        void fill(int off, int s, int biome) {
+            put(off, s, biome);
+            if (refs[off] == TileBlockPalette.OVERFLOW) {
+                for (int c = 1; c < COLUMNS; c++) put(off + c, s, biome);
+            } else {
+                Arrays.fill(refs, off + 1, off + COLUMNS, refs[off]);
+            }
         }
     }
 
