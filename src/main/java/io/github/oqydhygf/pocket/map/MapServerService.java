@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.map;
 
 import io.github.oqydhygf.pocket.Operators;
 import io.github.oqydhygf.pocket.Pocket;
+import io.github.oqydhygf.pocket.collection.GenerationalCache;
 import io.github.oqydhygf.pocket.mixin.ChunkMapMapAccessor;
 import io.github.oqydhygf.pocket.mixin.SimpleRegionStorageAccessor;
 import java.io.ByteArrayOutputStream;
@@ -181,9 +182,10 @@ public final class MapServerService {
             new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Identifier, StorageContext> storageContexts =
             new ConcurrentHashMap<>();
-    // Cache of section palette CompoundTags to resolved BlockStates (bounded to 4096 entries).
-    private static final ConcurrentHashMap<CompoundTag, BlockState> paletteBlockStates =
-            new ConcurrentHashMap<>();
+    // Section palette CompoundTags resolved to BlockStates. Bounded against junk palettes, but
+    // states still in use stay cached however many others a world has.
+    private static final GenerationalCache<CompoundTag, BlockState> paletteBlockStates =
+            new GenerationalCache<>(4096, CompoundTag::copy);
 
     // Worker pool (bounded by queuedTasks backpressure), I/O read limiter (bounds IOWorker's
     // BACKGROUND queue), and outgoing response queue. Each server session gets fresh counters and
@@ -2535,15 +2537,13 @@ public final class MapServerService {
 
     /**
      * Resolves a section palette entry to its {@link BlockState}, caching resolved entries (both
-     * with and without {@code Properties}) in a bounded map.
+     * with and without {@code Properties}) in a bounded cache that keeps the states in use.
      */
     private static BlockState readPaletteState(CompoundTag entry) {
         BlockState cached = paletteBlockStates.get(entry);
         if (cached != null) return cached;
         BlockState state = NbtUtils.readBlockState(BuiltInRegistries.BLOCK, entry);
-        if (paletteBlockStates.size() < 4096) {
-            paletteBlockStates.putIfAbsent(entry.copy(), state);
-        }
+        paletteBlockStates.put(entry, state);
         return state;
     }
 }
