@@ -993,7 +993,7 @@ public final class MapTile {
         if (data.length < 2 || (data[0] & 0xFF) != 0x1F || (data[1] & 0xFF) != 0x8B) {
             return TileFormat.read(data, FILE_MAGIC, expectedTileX, expectedTileZ, blocks, biomes);
         }
-        MapBytes in = MapBytes.gunzip(path);
+        MapBytes in = MapBytes.gunzip(data);
         int magic = in.readInt();
         int layout = in.readInt();
         if (magic != FILE_MAGIC

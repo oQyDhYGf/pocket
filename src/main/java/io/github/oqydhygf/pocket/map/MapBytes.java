@@ -1,11 +1,9 @@
 package io.github.oqydhygf.pocket.map;
 
+import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.zip.GZIPInputStream;
 
@@ -39,15 +37,14 @@ final class MapBytes {
     }
 
     /**
-     * Decompresses a GZIP file into this thread's buffer, checking every member's checksum. The
-     * cursor is valid until the thread reads another file.
+     * Decompresses a GZIP file, read whole into {@code file}, into this thread's buffer, checking
+     * every member's checksum. The cursor is valid until the thread decompresses another file.
      */
-    static MapBytes gunzip(Path path) throws IOException {
+    static MapBytes gunzip(byte[] file) throws IOException {
         byte[][] holder = BUFFER.get();
         byte[] buf = holder[0];
         int len = 0;
-        try (InputStream file = Files.newInputStream(path);
-                GZIPInputStream in = new GZIPInputStream(file, 1 << 16)) {
+        try (GZIPInputStream in = new GZIPInputStream(new ByteArrayInputStream(file), 1 << 16)) {
             while (true) {
                 if (len == buf.length) {
                     if (buf.length >= MAX_FILE_BYTES) {
