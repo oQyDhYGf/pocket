@@ -164,6 +164,25 @@ final class TileFormat {
         }
     }
 
+    /**
+     * What a file says of each state in its palette (index 0 is "no state"): its block state and
+     * map color, and how its columns are coded: the layer count and unknown-below bit they share
+     * ({@code fixedCode}, -1 when they differ) or mostly have ({@code modeCount}), their usual
+     * bottom layer's state, their column word without layers at their usual light, and whether
+     * their one layer always lies one block down, their tops lie level, their bottom never varies.
+     */
+    private record States(
+            int named,
+            int[] ids,
+            int[] colors,
+            byte[] fixedCode,
+            int[] modeCount,
+            int[] modeBot,
+            char[] column,
+            boolean[] fixedDepthOne,
+            boolean[] flatTop,
+            boolean[] fixedBot) {}
+
     private static final ThreadLocal<EncodeScratch> ENCODE_SCRATCH =
             ThreadLocal.withInitial(EncodeScratch::new);
     private static final ThreadLocal<DecodeScratch> DECODE_SCRATCH =
@@ -1053,6 +1072,19 @@ final class TileFormat {
             modeColChar[i] = (char) SurfaceData.packColumn(0, modeLight[i]);
         }
 
+        States states =
+                new States(
+                        named,
+                        stateIds,
+                        paletteColors,
+                        stateFixedCode,
+                        modeCount,
+                        modeBot,
+                        modeColChar,
+                        fixedDepthOne,
+                        flatTop,
+                        fixedBot);
+
         int biomeCount = meta.readVarInt();
         if (biomeCount < 0 || biomeCount > MAX_PALETTE || biomeCount > meta.remaining() / 2) {
             throw new IOException("Invalid biome palette size: " + biomeCount);
@@ -1286,27 +1318,7 @@ final class TileFormat {
                         else Arrays.fill(cBot, 0, 16, regs[3]);
                         int lc =
                                 decodeFlatWaterLayers(
-                                        off,
-                                        unifS,
-                                        unifHVal,
-                                        named,
-                                        cFloor,
-                                        cBot,
-                                        sc.cLayers,
-                                        stateIds,
-                                        paletteColors,
-                                        stateFixedCode,
-                                        modeCount,
-                                        modeBot,
-                                        modeColChar,
-                                        fixedBot,
-                                        sc.dec,
-                                        ptrs,
-                                        decLen,
-                                        regs,
-                                        escIn,
-                                        heights,
-                                        columns,
+                                        states, sc, escIn, off, unifS, unifHVal, heights, columns,
                                         colors);
                         outLayers[p] =
                                 lc == 0 ? SurfaceData.NO_LAYERS : Arrays.copyOf(sc.cLayers, lc);
@@ -1316,31 +1328,7 @@ final class TileFormat {
                         else Arrays.fill(cBot, 0, 16, regs[3]);
                         int lc =
                                 decodeLayeredBody(
-                                        off,
-                                        unifH,
-                                        unifHVal,
-                                        named,
-                                        cState,
-                                        cFloor,
-                                        cBot,
-                                        cBase,
-                                        sc.cLayers,
-                                        stateIds,
-                                        paletteColors,
-                                        stateFixedCode,
-                                        modeCount,
-                                        modeBot,
-                                        modeColChar,
-                                        fixedDepthOne,
-                                        flatTop,
-                                        fixedBot,
-                                        sc.dec,
-                                        ptrs,
-                                        decLen,
-                                        regs,
-                                        escIn,
-                                        heights,
-                                        columns);
+                                        states, sc, escIn, off, unifH, unifHVal, heights, columns);
                         outLayers[p] =
                                 lc == 0 ? SurfaceData.NO_LAYERS : Arrays.copyOf(sc.cLayers, lc);
                         System.arraycopy(cBot, COLUMNS, nextSouthBot, xBase, 16);
@@ -1680,29 +1668,26 @@ final class TileFormat {
     }
 
     private static int decodeFlatWaterLayers(
+            States st,
+            DecodeScratch sc,
+            @Nullable MapBytes escIn,
             int off,
             int unifS,
             int unifHVal,
-            int named,
-            int[] cFloor,
-            int[] cBot,
-            int[] cLayers,
-            int[] stateIds,
-            int[] paletteColors,
-            byte[] stateFixedCode,
-            int[] modeCount,
-            int[] modeBot,
-            char[] modeColChar,
-            boolean[] fixedBot,
-            byte[][] dec,
-            int[] ptrs,
-            int[] decLen,
-            int[] regs,
-            @Nullable MapBytes escIn,
             short[] heights,
             char[] columns,
             byte[] colors)
             throws IOException {
+        int named = st.named;
+        int[] stateIds = st.ids;
+        int[] paletteColors = st.colors;
+        int[] cFloor = sc.cFloor;
+        int[] cBot = sc.cBot;
+        int[] cLayers = sc.cLayers;
+        byte[][] dec = sc.dec;
+        int[] ptrs = sc.ptrs;
+        int[] decLen = sc.decLen;
+        int[] regs = sc.regs;
         Arrays.fill(heights, off, off + COLUMNS, (short) unifHVal);
         int surfBase = paletteColors[unifS];
         boolean surfColored = surfBase != 0;
@@ -1723,11 +1708,11 @@ final class TileFormat {
         int lenMD = decLen[STR_MID_D];
         int wBot = regs[3];
         int wMid = regs[5];
-        int fc = stateFixedCode[unifS];
-        int mc = modeCount[unifS];
-        int mb = modeBot[unifS];
-        char ltChar = modeColChar[unifS];
-        boolean fb = fixedBot[unifS];
+        int fc = st.fixedCode[unifS];
+        int mc = st.modeCount[unifS];
+        int mb = st.modeBot[unifS];
+        char ltChar = st.column[unifS];
+        boolean fb = st.fixedBot[unifS];
         int lc = 0;
 
         for (int c = 0; c < COLUMNS; c++) {
@@ -1835,32 +1820,34 @@ final class TileFormat {
     }
 
     private static int decodeLayeredBody(
+            States st,
+            DecodeScratch sc,
+            @Nullable MapBytes escIn,
             int off,
             boolean unifH,
             int unifHVal,
-            int named,
-            int[] cState,
-            int[] cFloor,
-            int[] cBot,
-            int[] cBase,
-            int[] cLayers,
-            int[] stateIds,
-            int[] paletteColors,
-            byte[] stateFixedCode,
-            int[] modeCount,
-            int[] modeBot,
-            char[] modeColChar,
-            boolean[] fixedDepthOne,
-            boolean[] flatTop,
-            boolean[] fixedBot,
-            byte[][] dec,
-            int[] ptrs,
-            int[] decLen,
-            int[] regs,
-            @Nullable MapBytes escIn,
             short[] heights,
             char[] columns)
             throws IOException {
+        int named = st.named;
+        int[] stateIds = st.ids;
+        int[] paletteColors = st.colors;
+        byte[] stateFixedCode = st.fixedCode;
+        int[] modeCount = st.modeCount;
+        int[] modeBot = st.modeBot;
+        char[] modeColChar = st.column;
+        boolean[] fixedDepthOne = st.fixedDepthOne;
+        boolean[] flatTop = st.flatTop;
+        boolean[] fixedBot = st.fixedBot;
+        int[] cState = sc.cState;
+        int[] cFloor = sc.cFloor;
+        int[] cBot = sc.cBot;
+        int[] cBase = sc.cBase;
+        int[] cLayers = sc.cLayers;
+        byte[][] dec = sc.dec;
+        int[] ptrs = sc.ptrs;
+        int[] decLen = sc.decLen;
+        int[] regs = sc.regs;
         byte[] waterHStr = dec[STR_WATER_H];
         byte[] countsStr = dec[STR_COUNTS];
         byte[] botStr = dec[STR_BOT_ST];
