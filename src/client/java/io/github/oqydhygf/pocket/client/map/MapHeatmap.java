@@ -16,16 +16,31 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A density image of the blocks found by saved scans, drawn over the dimmed 2D map. Counts are
- * binned into 4×4-block cells (coarser for huge areas), softened with a blur, scaled
- * logarithmically and colored like something glowing hot: a faint deep red where few blocks were
- * found, through orange and amber, to a pale yellow where the most were. Lightness rises steadily
- * along the ramp, so the order reads at a glance (and for colorblind players too). Rebuilt when
- * scan results change, at most once a second.
+ * binned into 4×4-block cells (coarser the farther the map is zoomed out), softened with a blur,
+ * scaled logarithmically and colored like something glowing hot: a faint deep red where few blocks
+ * were found, through orange and amber, to a pale yellow where the most were. Lightness rises
+ * steadily along the ramp, so the order reads at a glance (and for colorblind players too).
+ *
+ * <p>The image covers the part of the map on screen and a margin around it, not every scan there
+ * is: scans far apart would otherwise share one image too coarse to show any of them. It is drawn
+ * again when the view leaves it, and recounted when scan results change, at most once a second.
  */
 public final class MapHeatmap {
     private static final int BASE_CELL_SHIFT = 2;
     static final int MAX_SIZE = 1024;
     private static final int PAD = 5;
+
+    /** How far past the view the image reaches on each side, as a share of the view's size. */
+    private static final double MARGIN = 0.25;
+
+    /** The blur's weights along one axis: three 3-wide box passes. */
+    private static final float[] BLUR = {
+        1 / 27f, 3 / 27f, 6 / 27f, 7 / 27f, 6 / 27f, 3 / 27f, 1 / 27f
+    };
+
+    /** The most cells {@link #peak} blurs to find the highest value. */
+    private static final int PEAK_CELLS = 50_000;
+
     private static final long MIN_REBUILD_NANOS = 1_000_000_000L;
 
     /**
@@ -45,44 +60,74 @@ public final class MapHeatmap {
     private String builtScan;
     private long builtRevision = Long.MIN_VALUE;
     private long builtAtNanos;
-    private long total;
     private @Nullable BlockScanner source;
+    // The counts last taken, the cells they come to at the view's coarseness, and the blocks the
+    // image drawn from them covers.
+    private @Nullable Long2IntMap counted;
+    private @Nullable Level level;
+    private double coveredMinX;
+    private double coveredMinZ;
+    private double coveredMaxX;
+    private double coveredMaxZ;
 
-    /** Brings the image up to date with the scans of {@code dimension} ({@code scanId} or all). */
-    public void update(BlockScanner scans, String dimension, @Nullable String scanId) {
+    /** The part of the map on screen, in blocks. */
+    public record View(double minX, double minZ, double maxX, double maxZ) {}
+
+    /**
+     * Brings the image up to date with the scans of {@code dimension} ({@code scanId} or all) and
+     * with the part of the map shown.
+     */
+    public void update(BlockScanner scans, String dimension, @Nullable String scanId, View view) {
         source = scans;
         update(
                 scans.revision(),
                 dimension,
                 scanId,
                 System.nanoTime(),
+                view,
                 () -> scans.heatCells(dimension, scanId, BASE_CELL_SHIFT));
     }
 
     /**
-     * Rebuilds from {@code cells} when the scans changed since the last build, at most once a
-     * second for the same source; returns whether it did.
+     * Counts {@code cells} again when the scans changed since the last count, at most once a second
+     * for the same source, and draws the image when they were counted or {@code view} left the part
+     * it covers; returns whether it drew.
      */
     boolean update(
             long revision,
             String dimension,
             @Nullable String scanId,
             long now,
+            View view,
             Supplier<Long2IntMap> cells) {
         boolean sameSource =
                 Objects.equals(dimension, builtDimension) && Objects.equals(scanId, builtScan);
-        if (sameSource && revision == builtRevision) return false;
-        if (sameSource
-                && builtRevision != Long.MIN_VALUE
-                && now - builtAtNanos < MIN_REBUILD_NANOS) {
-            return false;
+        boolean recount =
+                !sameSource
+                        || revision != builtRevision
+                                && (builtRevision == Long.MIN_VALUE
+                                        || now - builtAtNanos >= MIN_REBUILD_NANOS);
+        if (recount) {
+            builtDimension = dimension;
+            builtScan = scanId;
+            builtRevision = revision;
+            builtAtNanos = now;
+            counted = cells.get();
+            level = null;
         }
-        builtDimension = dimension;
-        builtScan = scanId;
-        builtRevision = revision;
-        builtAtNanos = now;
-        rebuild(cells.get());
+        if (counted == null) return false;
+        int coarsening = coarsening(view);
+        if (level != null && level.coarsening() == coarsening && covers(view)) return false;
+        if (level == null || level.coarsening() != coarsening) level = level(counted, coarsening);
+        draw(level, view);
         return true;
+    }
+
+    private boolean covers(View view) {
+        return view.minX() >= coveredMinX
+                && view.maxX() <= coveredMaxX
+                && view.minZ() >= coveredMinZ
+                && view.maxZ() <= coveredMaxZ;
     }
 
     /** Forces the next {@link #update} to rebuild. */
@@ -94,8 +139,9 @@ public final class MapHeatmap {
         return view == null || view.isClosed() ? null : view;
     }
 
+    /** Blocks counted in the dimension, on screen or not. */
     public long total() {
-        return total;
+        return level == null ? 0 : level.total();
     }
 
     public double minWorldX() {
@@ -139,31 +185,43 @@ public final class MapHeatmap {
         return 0xFF000000 | r << 16 | g << 8 | bl;
     }
 
-    private void rebuild(Long2IntMap cells) {
-        total = 0;
-        if (cells.isEmpty()) {
-            // Only the image goes: the build stays current, so an empty result is throttled too.
+    private void draw(Level level, View view) {
+        double marginX = (view.maxX() - view.minX()) * MARGIN;
+        double marginZ = (view.maxZ() - view.minZ()) * MARGIN;
+        coveredMinX = view.minX() - marginX;
+        coveredMaxX = view.maxX() + marginX;
+        coveredMinZ = view.minZ() - marginZ;
+        coveredMaxZ = view.maxZ() + marginZ;
+        Window window = window(view, level);
+        if (window == null) {
+            // No blocks counted there: no image until the view leaves that part or scans change.
             freeTexture();
             return;
         }
-        Layout layout = layout(cells);
-        int w = layout.width();
-        int h = layout.height();
+        int w = window.width();
+        int h = window.height();
         float[] grid = new float[w * h];
-        for (Long2IntMap.Entry entry : Long2IntMaps.fastIterable(layout.cells())) {
-            long key = entry.getLongKey();
-            int gx = ChunkPos.getX(key) - layout.originX();
-            int gz = ChunkPos.getZ(key) - layout.originZ();
-            int count = entry.getIntValue();
-            grid[gz * w + gx] = count;
-            total += count;
+        Long2IntMap cells = level.cells();
+        if (cells.size() <= grid.length) {
+            for (Long2IntMap.Entry entry : Long2IntMaps.fastIterable(cells)) {
+                long key = entry.getLongKey();
+                int gx = ChunkPos.getX(key) - window.originX();
+                int gz = ChunkPos.getZ(key) - window.originZ();
+                if (gx >= 0 && gx < w && gz >= 0 && gz < h) grid[gz * w + gx] = entry.getIntValue();
+            }
+        } else {
+            for (int gz = 0; gz < h; gz++) {
+                for (int gx = 0; gx < w; gx++) {
+                    grid[gz * w + gx] =
+                            cells.get(ChunkPos.pack(window.originX() + gx, window.originZ() + gz));
+                }
+            }
         }
         // Three 3×3 box passes approximate a Gaussian: soft round glow, clusters still distinct.
         float[] scratch = new float[grid.length];
         for (int pass = 0; pass < 3; pass++) blur(grid, scratch, w, h);
-        float max = 0;
-        for (float v : grid) max = Math.max(max, v);
-        double logMax = Math.log1p(max);
+        // Against the highest value anywhere, so the colors hold still as the view moves.
+        double logMax = Math.log1p(level.peak());
         NativeImage image = new NativeImage(w, h, false);
         try {
             for (int z = 0; z < h; z++) {
@@ -173,7 +231,7 @@ public final class MapHeatmap {
                         image.setPixel(x, z, 0);
                         continue;
                     }
-                    double t = Math.log1p(v) / logMax;
+                    double t = Math.min(1.0, Math.log1p(v) / logMax);
                     // Fades in from transparent, so the area's edge never shows a hard border.
                     int alpha = (int) Math.round(255 * alpha(t));
                     image.setPixel(x, z, (alpha << 24) | (rampColor(t) & 0xFFFFFF));
@@ -184,55 +242,131 @@ public final class MapHeatmap {
         } finally {
             image.close();
         }
-        cellShift = BASE_CELL_SHIFT + layout.coarsening();
-        originCellX = layout.originX();
-        originCellZ = layout.originZ();
+        cellShift = BASE_CELL_SHIFT + level.coarsening();
+        originCellX = window.originX();
+        originCellZ = window.originZ();
     }
 
     /**
-     * Where the counted cells go in the image: merged into 2×2 cells {@code coarsening} times, as
-     * often as it takes to fit {@link #MAX_SIZE} on both axes, with {@link #PAD} empty cells around
-     * them for the glow. {@code originX}/{@code originZ} is the image's first cell.
+     * How often the counted cells are merged into 2×2 cells for {@code view}: as often as it takes
+     * for the view and its margin to fit {@link #MAX_SIZE} on both axes. Zoomed out, a cell stays a
+     * few pixels wide whatever the scale.
      */
-    record Layout(
-            int coarsening, int originX, int originZ, int width, int height, Long2IntMap cells) {}
+    static int coarsening(View view) {
+        double span =
+                Math.max(view.maxX() - view.minX(), view.maxZ() - view.minZ()) * (1 + 2 * MARGIN);
+        int k = 0;
+        while (k < 30 && span / (1L << (BASE_CELL_SHIFT + k)) + 2 * PAD + 2 > MAX_SIZE) k++;
+        return k;
+    }
 
-    static Layout layout(Long2IntMap cells) {
+    /**
+     * The counted cells merged {@code coarsening} times, with the cells they span ({@code minX} to
+     * {@code maxZ}), the blocks they hold and the highest value their blur comes to.
+     */
+    record Level(
+            int coarsening,
+            Long2IntMap cells,
+            int minX,
+            int minZ,
+            int maxX,
+            int maxZ,
+            long total,
+            float peak) {}
+
+    static Level level(Long2IntMap counted, int coarsening) {
+        Long2IntMap cells = counted;
+        if (coarsening > 0) {
+            Long2IntOpenHashMap coarser = new Long2IntOpenHashMap();
+            for (Long2IntMap.Entry entry : Long2IntMaps.fastIterable(counted)) {
+                long key = entry.getLongKey();
+                coarser.addTo(
+                        ChunkPos.pack(
+                                ChunkPos.getX(key) >> coarsening, ChunkPos.getZ(key) >> coarsening),
+                        entry.getIntValue());
+            }
+            cells = coarser;
+        }
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
         int maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
-        for (long key : cells.keySet()) {
+        long total = 0;
+        for (Long2IntMap.Entry entry : Long2IntMaps.fastIterable(cells)) {
+            long key = entry.getLongKey();
             int x = ChunkPos.getX(key);
             int z = ChunkPos.getZ(key);
             minX = Math.min(minX, x);
             maxX = Math.max(maxX, x);
             minZ = Math.min(minZ, z);
             maxZ = Math.max(maxZ, z);
+            total += entry.getIntValue();
         }
-        // Merging halves the bounds as well, so how often to merge follows from them alone.
-        int k = 0;
-        while (span(minX, maxX, k) > MAX_SIZE || span(minZ, maxZ, k) > MAX_SIZE) k++;
-        if (k > 0) {
-            Long2IntOpenHashMap coarser = new Long2IntOpenHashMap();
-            for (Long2IntMap.Entry entry : Long2IntMaps.fastIterable(cells)) {
-                long key = entry.getLongKey();
-                coarser.addTo(
-                        ChunkPos.pack(ChunkPos.getX(key) >> k, ChunkPos.getZ(key) >> k),
-                        entry.getIntValue());
-            }
-            cells = coarser;
-        }
-        return new Layout(
-                k,
-                (minX >> k) - PAD,
-                (minZ >> k) - PAD,
-                (int) span(minX, maxX, k),
-                (int) span(minZ, maxZ, k),
-                cells);
+        return new Level(coarsening, cells, minX, minZ, maxX, maxZ, total, peak(cells));
     }
 
-    /** Image size along one axis for cells {@code min..max} merged {@code k} times, padded. */
-    private static long span(int min, int max, int k) {
-        return (long) (max >> k) - (min >> k) + 1 + PAD * 2;
+    /**
+     * The highest value the blur of {@code cells} comes to, looked for at the fullest cells: the
+     * fullest cell keeps 49/729 of its own count, and no cell with less than that is where the blur
+     * is highest. Where more than {@link #PEAK_CELLS} cells are that full, only the fullest of them
+     * are tried. The image clamps what may come out a little higher, between cells or among those
+     * left out.
+     */
+    static float peak(Long2IntMap cells) {
+        int max = 0;
+        int[] sizes = new int[32];
+        for (int count : cells.values()) {
+            max = Math.max(max, count);
+            if (count > 0) sizes[31 - Integer.numberOfLeadingZeros(count)]++;
+        }
+        if (max <= 0) return 0;
+        int least = Math.max(1, (int) Math.ceil(max * (double) BLUR[3] * BLUR[3]));
+        int size = 31 - Integer.numberOfLeadingZeros(max);
+        int within = sizes[size];
+        while (size > 0 && (1 << size) > least && within + sizes[size - 1] <= PEAK_CELLS)
+            within += sizes[--size];
+        // Cells of that size and fuller are tried, though none under the least that can matter.
+        least = Math.max(least, 1 << size);
+        float peak = 0;
+        int tried = 0;
+        for (Long2IntMap.Entry entry : Long2IntMaps.fastIterable(cells)) {
+            if (entry.getIntValue() < least) continue;
+            if (tried++ >= PEAK_CELLS) break;
+            long key = entry.getLongKey();
+            int x = ChunkPos.getX(key);
+            int z = ChunkPos.getZ(key);
+            float sum = 0;
+            for (int dz = -3; dz <= 3; dz++) {
+                for (int dx = -3; dx <= 3; dx++) {
+                    int count = cells.get(ChunkPos.pack(x + dx, z + dz));
+                    if (count != 0) sum += count * BLUR[dz + 3] * BLUR[dx + 3];
+                }
+            }
+            peak = Math.max(peak, sum);
+        }
+        return peak;
+    }
+
+    /**
+     * The cells an image for {@code view} holds: those within the view and its margin that hold
+     * blocks, with {@link #PAD} cells around them for the glow. {@code originX}/{@code originZ} is
+     * the image's first cell. Null when no blocks are counted there.
+     */
+    record Window(int originX, int originZ, int width, int height) {}
+
+    static @Nullable Window window(View view, Level level) {
+        if (level.total() == 0) return null;
+        double cell = 1L << (BASE_CELL_SHIFT + level.coarsening());
+        double marginX = (view.maxX() - view.minX()) * MARGIN;
+        double marginZ = (view.maxZ() - view.minZ()) * MARGIN;
+        long minX = Math.max(level.minX(), (long) Math.floor((view.minX() - marginX) / cell));
+        long maxX = Math.min(level.maxX(), (long) Math.floor((view.maxX() + marginX) / cell));
+        long minZ = Math.max(level.minZ(), (long) Math.floor((view.minZ() - marginZ) / cell));
+        long maxZ = Math.min(level.maxZ(), (long) Math.floor((view.maxZ() + marginZ) / cell));
+        if (minX > maxX || minZ > maxZ) return null;
+        return new Window(
+                (int) (minX - PAD),
+                (int) (minZ - PAD),
+                (int) (maxX - minX + 1 + PAD * 2),
+                (int) (maxZ - minZ + 1 + PAD * 2));
     }
 
     /** One 3×3 box blur pass over {@code grid}, in place ({@code scratch} is working space). */
@@ -280,6 +414,8 @@ public final class MapHeatmap {
     /** Frees the GPU image and the scans' kept counts; the next {@link #update} draws it again. */
     public void close() {
         builtRevision = Long.MIN_VALUE;
+        counted = null;
+        level = null;
         freeTexture();
         if (source != null) source.releaseHeatCells();
         source = null;

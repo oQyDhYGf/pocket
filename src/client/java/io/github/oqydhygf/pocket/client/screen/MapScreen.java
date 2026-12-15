@@ -4047,13 +4047,25 @@ public final class MapScreen extends Screen {
                 chosen != null && heatScans.stream().anyMatch(scan -> scan.id().equals(chosen));
         // Built only while the map is the screen shown: under a screen drawn over it, the map keeps
         // what it has, so one that is never returned to cannot build a GPU image again.
-        if (minecraft.gui.screen() == this) heatmap.update(scans, dimension, known ? chosen : null);
-        GpuTextureView view = heatmap.view();
-        if (view == null) return;
-        // The map steps back so the scan results read clearly over any terrain.
-        graphics.fill(0, top, width, height, fade(HEAT_DIM));
         double cxScreen = mapCenterScreenX();
         double cyScreen = mapCenterScreenY();
+        if (minecraft.gui.screen() == this) {
+            heatmap.update(
+                    scans,
+                    dimension,
+                    known ? chosen : null,
+                    new MapHeatmap.View(
+                            viewCenterX - cxScreen / ppb,
+                            viewCenterZ + (top - cyScreen) / ppb,
+                            viewCenterX + (width - cxScreen) / ppb,
+                            viewCenterZ + (height - cyScreen) / ppb));
+        }
+        if (heatmap.total() == 0) return;
+        // The map steps back so the scan results read clearly over any terrain.
+        graphics.fill(0, top, width, height, fade(HEAT_DIM));
+        // No image where the part shown holds none of the blocks.
+        GpuTextureView view = heatmap.view();
+        if (view == null) return;
         float sx0 = (float) (cxScreen + (heatmap.minWorldX() - viewCenterX) * ppb);
         float sy0 = (float) (cyScreen + (heatmap.minWorldZ() - viewCenterZ) * ppb);
         float sx1 = (float) (cxScreen + (heatmap.maxWorldX() - viewCenterX) * ppb);
@@ -4078,7 +4090,7 @@ public final class MapScreen extends Screen {
 
     /** The legend's box: x, y, width, height (bottom left, above the coordinates). */
     private int[] legendBounds() {
-        boolean empty = heatmap.view() == null && !legendHasPicker;
+        boolean empty = heatmap.total() == 0 && !legendHasPicker;
         int w = Math.min(LEGEND_WIDTH, width - 16);
         // Empty, it grows to fit its message however many lines it wraps to.
         int h =
@@ -4107,7 +4119,7 @@ public final class MapScreen extends Screen {
         PocketStyle.glass(graphics, x, y, w, h);
         graphics.text(
                 font, UiText.text("Scan heatmap"), x + LEGEND_PAD, y + 5, PocketStyle.TEXT, false);
-        if (heatmap.view() == null && !legendHasPicker) {
+        if (heatmap.total() == 0 && !legendHasPicker) {
             int lineY = y + 18;
             for (var line : emptyLegendLines(w)) {
                 graphics.text(font, line, x + LEGEND_PAD, lineY, PocketStyle.MUTED, false);
