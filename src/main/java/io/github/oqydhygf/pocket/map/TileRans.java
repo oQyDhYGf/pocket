@@ -24,6 +24,7 @@ final class TileRans {
     private static final int PROB_MASK = PROB_SCALE - 1;
     private static final int RANS_L = 1 << 15;
     private static final int MAX_RETAINED = 1 << 20;
+    private static final int MIN_SCRATCH = 1 << 16;
 
     private static final int MODE_CONST = 0;
     private static final int MODE_RANS = 1;
@@ -42,8 +43,9 @@ final class TileRans {
         final long[] rcp = new long[256];
         final int[] shift = new int[256];
         final int[] decTable = new int[PROB_SCALE];
-        byte[] rev = new byte[1 << 19];
-        byte[] rleTmp = new byte[1 << 18];
+        // Made on first use: only writing needs the first, and few streams the second.
+        byte[] rev = new byte[0];
+        byte[] rleTmp = new byte[0];
     }
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
@@ -80,7 +82,7 @@ final class TileRans {
         if ((long) counts[0] * 5 > (long) len * 4 && counts[255] == 0) {
             byte[] rle = sc.rleTmp;
             if (rle.length < len) {
-                rle = new byte[Math.max(rle.length * 2, len)];
+                rle = new byte[Math.max(Math.max(rle.length * 2, len), MIN_SCRATCH)];
                 if (rle.length <= MAX_RETAINED) sc.rleTmp = rle;
             }
             int rLen = 0;
@@ -186,7 +188,7 @@ final class TileRans {
         byte[] rev = sc.rev;
         int need = len * 2 + 32;
         if (rev.length < need) {
-            rev = new byte[Math.max(rev.length * 2, need)];
+            rev = new byte[Math.max(Math.max(rev.length * 2, need), MIN_SCRATCH)];
             if (rev.length <= MAX_RETAINED) sc.rev = rev;
         }
         int pos = rev.length;
@@ -364,7 +366,7 @@ final class TileRans {
         if (len < 0 || len > maxLen) throw new IOException("Invalid nested stream length: " + len);
         byte[] out = dstHolder[0];
         if (out.length < len) {
-            out = new byte[Math.max(out.length * 2, len)];
+            out = new byte[Math.max(Math.max(out.length * 2, len), MIN_SCRATCH)];
             dstHolder[0] = out;
         }
         if (mode == MODE_CONST) {

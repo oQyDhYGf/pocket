@@ -60,23 +60,12 @@ final class TileFormat {
     private static final int STATE_FLAT_TOP = 4;
     private static final int STATE_FIXED_BOT = 8;
 
-    private static final class Scratch {
-        final byte[][] dec = new byte[NUM_STREAMS][];
-        final byte[][] enc = new byte[NUM_STREAMS][];
-        final int[] encLen = new int[NUM_STREAMS];
-        final int[] colState = new int[CHUNKS * COLUMNS];
-        final int[] colBiome = new int[CHUNKS * COLUMNS];
-        final int[] cState = new int[COLUMNS + 16];
+    /** What both directions keep per thread: one chunk's rows and the rows around it. */
+    private static class Rows {
         final int[] cFloor = new int[COLUMNS + 16];
         final int[] cBot = new int[COLUMNS + 16];
-        final int[] cBiome = new int[COLUMNS];
-        final int[] cBase = new int[COLUMNS];
         final int[] cLight = new int[COLUMNS];
-        final int[] cLayers = new int[SurfaceData.MAX_CHUNK_LAYERS];
         final int[] cQBiome = new int[16];
-        final Deflater metaDeflater = new Deflater(3);
-        final Inflater metaInflater = new Inflater();
-        final byte[] metaTmp = new byte[16384];
         final int[] southState = new int[MapTile.TILE_PIXELS];
         final int[] nextSouthState = new int[MapTile.TILE_PIXELS];
         final int[] southFloor = new int[MapTile.TILE_PIXELS];
@@ -85,21 +74,28 @@ final class TileFormat {
         final int[] nextSouthBot = new int[MapTile.TILE_PIXELS];
         final boolean[] prevRowPres = new boolean[SIDE];
         final boolean[] curRowPres = new boolean[SIDE];
+        final int[] posOfLocal = new int[CHUNKS];
+    }
+
+    /**
+     * A writing thread's buffers. Kept apart from {@link DecodeScratch}, so that a thread that only
+     * reads tiles (or only writes them) holds the megabytes of one direction, not of both.
+     */
+    private static final class EncodeScratch extends Rows {
+        final byte[][] enc = new byte[NUM_STREAMS][];
+        final int[] encLen = new int[NUM_STREAMS];
+        final int[] colState = new int[CHUNKS * COLUMNS];
+        final int[] colBiome = new int[CHUNKS * COLUMNS];
+        final Deflater metaDeflater = new Deflater(3);
+        final byte[] metaTmp = new byte[16384];
         final int[] stCacheKey = new int[256];
         final int[] stCacheVal = new int[256];
         final int[] wCacheKey = new int[256];
         final int[] wCacheS = new int[256];
         final int[] wCacheB = new int[256];
-        final int[] posOfLocal = new int[CHUNKS];
-        final int[] ptrs = new int[NUM_STREAMS];
-        final int[] decLen = new int[NUM_STREAMS];
-        final int[] regs = new int[6]; // wS, wF, wH, wBot, wD, wMid
 
-        Scratch() {
-            for (int i = 0; i < NUM_STREAMS; i++) {
-                dec[i] = new byte[CHUNKS * COLUMNS];
-                enc[i] = new byte[CHUNKS * COLUMNS];
-            }
+        EncodeScratch() {
+            for (int i = 0; i < NUM_STREAMS; i++) enc[i] = new byte[CHUNKS * COLUMNS];
         }
 
         byte[] ensureEnc(int stream, int extra) {
@@ -115,12 +111,37 @@ final class TileFormat {
         void trimOversized() {
             for (int i = 0; i < NUM_STREAMS; i++) {
                 if (enc[i].length > MAX_RETAINED_STREAM) enc[i] = new byte[CHUNKS * COLUMNS];
+            }
+        }
+    }
+
+    /** A reading thread's buffers (see {@link EncodeScratch}). */
+    private static final class DecodeScratch extends Rows {
+        final byte[][] dec = new byte[NUM_STREAMS][];
+        final int[] cState = new int[COLUMNS + 16];
+        final int[] cBiome = new int[COLUMNS];
+        final int[] cBase = new int[COLUMNS];
+        final int[] cLayers = new int[SurfaceData.MAX_CHUNK_LAYERS];
+        final Inflater metaInflater = new Inflater();
+        final int[] ptrs = new int[NUM_STREAMS];
+        final int[] decLen = new int[NUM_STREAMS];
+        final int[] regs = new int[6]; // wS, wF, wH, wBot, wD, wMid
+
+        DecodeScratch() {
+            for (int i = 0; i < NUM_STREAMS; i++) dec[i] = new byte[CHUNKS * COLUMNS];
+        }
+
+        void trimOversized() {
+            for (int i = 0; i < NUM_STREAMS; i++) {
                 if (dec[i].length > MAX_RETAINED_STREAM) dec[i] = new byte[CHUNKS * COLUMNS];
             }
         }
     }
 
-    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
+    private static final ThreadLocal<EncodeScratch> ENCODE_SCRATCH =
+            ThreadLocal.withInitial(EncodeScratch::new);
+    private static final ThreadLocal<DecodeScratch> DECODE_SCRATCH =
+            ThreadLocal.withInitial(DecodeScratch::new);
 
     private TileFormat() {}
 
@@ -130,7 +151,7 @@ final class TileFormat {
             MapTile.Snapshot snap,
             SurfaceNames.Blocks names,
             SurfaceNames.Biomes biomeNames) {
-        Scratch sc = SCRATCH.get();
+        EncodeScratch sc = ENCODE_SCRATCH.get();
         Arrays.fill(sc.encLen, 0);
         int present = snap.presentIndices().length;
         int[] posOfLocal = sc.posOfLocal;
@@ -953,7 +974,8 @@ final class TileFormat {
         return out;
     }
 
-    private static void writeCompressedMeta(MapBytes.Sink out, byte[] raw, int rawLen, Scratch sc) {
+    private static void writeCompressedMeta(
+            MapBytes.Sink out, byte[] raw, int rawLen, EncodeScratch sc) {
         if (rawLen < 64) {
             out.writeByte(0);
             out.writeVarInt(rawLen);
@@ -982,7 +1004,7 @@ final class TileFormat {
         }
     }
 
-    private static MapBytes readCompressedMeta(MapBytes in, byte[] rawFile, Scratch sc)
+    private static MapBytes readCompressedMeta(MapBytes in, byte[] rawFile, DecodeScratch sc)
             throws IOException {
         int mode = in.readUnsignedByte();
         int rawLen = in.readVarInt();
@@ -1068,7 +1090,7 @@ final class TileFormat {
         if ((tileFlags & ~1) != 0) throw new IOException("Invalid tile flags: " + tileFlags);
         boolean hasNoHeight = (tileFlags & 1) != 0;
 
-        Scratch sc = SCRATCH.get();
+        DecodeScratch sc = DECODE_SCRATCH.get();
         MapBytes meta = readCompressedMeta(in, data, sc);
 
         int named = meta.readVarInt();
