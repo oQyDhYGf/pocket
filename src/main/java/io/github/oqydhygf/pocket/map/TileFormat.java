@@ -1337,40 +1337,6 @@ final class TileFormat {
                         unifHVal = regs[2] + unzigzag(chunkMeta.readVarInt());
                     }
 
-                    // Instant uniform flat opaque chunk.
-                    if (!hasLayers
-                            && !customLight
-                            && (unifBiome || biomeCount == 0)
-                            && unifState
-                            && unifH) {
-                        Arrays.fill(heights, off, off + COLUMNS, (short) unifHVal);
-                        fillUniformRef(
-                                off,
-                                unifS,
-                                unifB,
-                                useRefTable ? refTable[unifB] : null,
-                                stateIds[unifS],
-                                biomeIds[unifB],
-                                refs,
-                                pal);
-                        Arrays.fill(columns, off, off + COLUMNS, modeColChar[unifS]);
-                        int base = paletteColors[unifS];
-                        Arrays.fill(
-                                colors,
-                                off,
-                                off + COLUMNS,
-                                base == 0 ? 0 : (byte) ((base << 2) | 1));
-                        regs[0] = unifS;
-                        regs[1] = unifHVal;
-                        regs[2] = unifHVal;
-                        regs[3] = unifS;
-                        Arrays.fill(nextSouthState, xBase, xBase + 16, unifS);
-                        Arrays.fill(nextSouthFloor, xBase, xBase + 16, unifHVal);
-                        Arrays.fill(nextSouthBot, xBase, xBase + 16, unifS);
-                        outLayers[p] = SurfaceData.NO_LAYERS;
-                        continue;
-                    }
-
                     // Pass A: states (north row pre-loaded in cState[0..15]).
                     if (unifState) {
                         Arrays.fill(cState, 16, COLUMNS + 16, unifS);
