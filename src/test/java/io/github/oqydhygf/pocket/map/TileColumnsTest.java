@@ -336,8 +336,8 @@ final class TileColumnsTest {
         colors[200] = MapColor.FIRE.getPackedId(MapColor.Brightness.HIGH);
         MapTile tile = new MapTile(0, 0);
         tile.putChunk(3, colors, 0, heights, 0, blocks, columns, 0, layers.toIntArray(), 5L, true);
-        TileColumns.Streams streams = new TileColumns.Streams(SurfaceData.COLUMNS);
-        TileColumns.write(streams, tile.snapshot(), SurfaceNames.CURRENT, BIOMES);
+        Layout8Writer.Streams streams = new Layout8Writer.Streams(SurfaceData.COLUMNS);
+        Layout8Writer.write(streams, tile.snapshot(), SurfaceNames.CURRENT, BIOMES);
         assertEquals(2, streams.colorValues.size(), "Only the odd colors are stored");
         assertSameTile(tile, roundTrip(tile));
 
@@ -517,9 +517,9 @@ final class TileColumnsTest {
             SurfaceNames.Blocks blocks,
             SurfaceNames.Biomes biomes)
             throws IOException {
-        TileColumns.Streams streams =
-                new TileColumns.Streams(snap.presentIndices().length * SurfaceData.COLUMNS);
-        TileColumns.write(streams, snap, blocks, biomes);
+        Layout8Writer.Streams streams =
+                new Layout8Writer.Streams(snap.presentIndices().length * SurfaceData.COLUMNS);
+        Layout8Writer.write(streams, snap, blocks, biomes);
         MapBytes.Sink header = new MapBytes.Sink(20);
         header.writeInt(0x554D4150);
         header.writeInt(TileColumns.LAYOUT);
