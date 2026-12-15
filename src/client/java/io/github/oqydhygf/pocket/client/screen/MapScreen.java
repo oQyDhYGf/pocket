@@ -4049,6 +4049,9 @@ public final class MapScreen extends Screen {
         // what it has, so one that is never returned to cannot build a GPU image again.
         double cxScreen = mapCenterScreenX();
         double cyScreen = mapCenterScreenY();
+        heatmap.colors(
+                PocketSettings.MAP_HEAT_SPECTRUM.equals(
+                        PocketClient.settings().mapHeatColors.get()));
         if (minecraft.gui.screen() == this) {
             heatmap.update(
                     scans,
@@ -4141,7 +4144,7 @@ public final class MapScreen extends Screen {
         // Over the same dimmed dark the map gets, so the ramp matches what the map shows.
         graphics.fill(rx, ry, rx + rw, ry + 5, HEAT_DIM | 0xFF000000);
         for (int i = 0; i < rw; i++) {
-            graphics.fill(rx + i, ry, rx + i + 1, ry + 5, MapHeatmap.displayColor(i / (rw - 1.0)));
+            graphics.fill(rx + i, ry, rx + i + 1, ry + 5, heatmap.displayColor(i / (rw - 1.0)));
         }
         graphics.text(font, UiText.text("Fewer"), rx, ry + 8, PocketStyle.MUTED, false);
         String more = UiText.text("More");

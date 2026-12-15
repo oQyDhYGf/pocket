@@ -19,7 +19,8 @@ import org.jspecify.annotations.Nullable;
  * binned into 4×4-block cells (coarser the farther the map is zoomed out), softened with a blur,
  * scaled logarithmically and colored like something glowing hot: a faint deep red where few blocks
  * were found, through orange and amber, to a pale yellow where the most were. Lightness rises
- * steadily along the ramp, so the order reads at a glance (and for colorblind players too).
+ * steadily along the ramp, so the order reads at a glance (and for colorblind players too). The
+ * player may choose a ramp from blue through green and yellow to red instead.
  *
  * <p>The image covers the part of the map on screen and a margin around it, not every scan there
  * is: scans far apart would otherwise share one image too coarse to show any of them. It is drawn
@@ -47,7 +48,12 @@ public final class MapHeatmap {
      * Sequential "hot" ramp for the dimmed map, low to high density: OKLab lightness 36, 48, 61,
      * 73, 85, 96, so each step is as much brighter as the last.
      */
-    private static final int[] RAMP = {0x6E1423, 0xA8261F, 0xDE4B12, 0xF7880F, 0xFFC43D, 0xFFF1B3};
+    private static final int[] HEAT = {0x6E1423, 0xA8261F, 0xDE4B12, 0xF7880F, 0xFFC43D, 0xFFF1B3};
+
+    /** The other ramp, low to high density: blue, cyan, green, yellow, orange, red. */
+    private static final int[] SPECTRUM = {
+        0x3B6FE0, 0x2CB7D9, 0x4FD66B, 0xE6D93A, 0xF58A1F, 0xD92B1E
+    };
 
     private GpuTexture texture;
     private GpuTextureView view;
@@ -61,6 +67,8 @@ public final class MapHeatmap {
     private long builtRevision = Long.MIN_VALUE;
     private long builtAtNanos;
     private @Nullable BlockScanner source;
+    private int[] ramp = HEAT;
+    private boolean recolor;
     // The counts last taken, the cells they come to at the view's coarseness, and the blocks the
     // image drawn from them covers.
     private @Nullable Long2IntMap counted;
@@ -117,7 +125,10 @@ public final class MapHeatmap {
         }
         if (counted == null) return false;
         int coarsening = coarsening(view);
-        if (level != null && level.coarsening() == coarsening && covers(view)) return false;
+        if (!recolor && level != null && level.coarsening() == coarsening && covers(view)) {
+            return false;
+        }
+        recolor = false;
         if (level == null || level.coarsening() != coarsening) level = level(counted, coarsening);
         draw(level, view);
         return true;
@@ -128,6 +139,17 @@ public final class MapHeatmap {
                 && view.maxX() <= coveredMaxX
                 && view.minZ() >= coveredMinZ
                 && view.maxZ() <= coveredMaxZ;
+    }
+
+    /**
+     * Chooses the ramp, from blue to red ({@code spectrum}) or the one glowing hot; the next {@link
+     * #update} draws the image in it.
+     */
+    public void colors(boolean spectrum) {
+        int[] chosen = spectrum ? SPECTRUM : HEAT;
+        if (chosen == ramp) return;
+        ramp = chosen;
+        recolor = true;
     }
 
     /** Forces the next {@link #update} to rebuild. */
@@ -167,18 +189,18 @@ public final class MapHeatmap {
     }
 
     /** The ramp color with its opacity at {@code t}, as drawn on the map (for the legend). */
-    public static int displayColor(double t) {
+    public int displayColor(double t) {
         int a = (int) Math.round(255 * alpha(Math.max(t, 0.2)));
         return (a << 24) | (rampColor(t) & 0xFFFFFF);
     }
 
     /** Ramp color (opaque RGB) at {@code t} in [0, 1]. */
-    public static int rampColor(double t) {
-        double scaled = Math.clamp(t, 0.0, 1.0) * (RAMP.length - 1);
-        int i = Math.min(RAMP.length - 2, (int) Math.floor(scaled));
+    public int rampColor(double t) {
+        double scaled = Math.clamp(t, 0.0, 1.0) * (ramp.length - 1);
+        int i = Math.min(ramp.length - 2, (int) Math.floor(scaled));
         double f = scaled - i;
-        int a = RAMP[i];
-        int b = RAMP[i + 1];
+        int a = ramp[i];
+        int b = ramp[i + 1];
         int r = (int) Math.round(((a >> 16) & 0xFF) * (1 - f) + ((b >> 16) & 0xFF) * f);
         int g = (int) Math.round(((a >> 8) & 0xFF) * (1 - f) + ((b >> 8) & 0xFF) * f);
         int bl = (int) Math.round((a & 0xFF) * (1 - f) + (b & 0xFF) * f);

@@ -32,6 +32,8 @@ public final class PocketSettings {
     public static final String MAP_TIME_WORLD = UiText.mark("World time");
     public static final String MAP_TIME_DAY = UiText.mark("Day");
     public static final String MAP_TIME_NIGHT = UiText.mark("Night");
+    public static final String MAP_HEAT_GLOW = UiText.mark("Heat");
+    public static final String MAP_HEAT_SPECTRUM = UiText.mark("Blue to red");
 
     public final ConfigStore store;
     public final Setting<Boolean> overlays;
@@ -142,6 +144,7 @@ public final class PocketSettings {
     public final Setting<Boolean> mapFastSync;
     public final Setting<String> map2dStyle;
     public final Setting<String> mapTime;
+    public final Setting<String> mapHeatColors;
     public final Setting<Boolean> map3dTextures;
     public final Setting<Boolean> mapCaverns;
     public final Setting<Double> mapMinZoom;
@@ -1157,6 +1160,16 @@ public final class PocketSettings {
                                         "World time follows the time of day and weather where you are. Night makes torches, lava and other lights stand out.",
                                         MAP_TIME_WORLD,
                                         List.of(MAP_TIME_WORLD, MAP_TIME_DAY, MAP_TIME_NIGHT)))
+                        .inSection("Appearance", -5);
+        mapHeatColors =
+                store.register(
+                                Setting.choice(
+                                        "map.heatColors",
+                                        "Map",
+                                        "Scan heatmap colors",
+                                        "Heat runs from deep red where few blocks were found to pale yellow where the most were, and gets steadily lighter. Blue to red runs through green and yellow.",
+                                        MAP_HEAT_GLOW,
+                                        List.of(MAP_HEAT_GLOW, MAP_HEAT_SPECTRUM)))
                         .inSection("Appearance", -5);
         map3dTextures =
                 toggle(

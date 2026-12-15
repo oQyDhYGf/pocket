@@ -114,6 +114,22 @@ final class MapHeatmapTest {
     }
 
     @Test
+    void theChosenRampColorsTheImageAgain() {
+        MapHeatmap heatmap = new MapHeatmap();
+        Supplier<Long2IntMap> empty = () -> Long2IntMaps.EMPTY_MAP;
+        assertEquals(0xFF6E1423, heatmap.rampColor(0));
+        assertEquals(0xFFFFF1B3, heatmap.rampColor(1));
+        assertTrue(heatmap.update(1, "overworld", null, 5 * SECOND, SCREEN, empty));
+        heatmap.colors(false);
+        assertFalse(heatmap.update(1, "overworld", null, 5 * SECOND + 1, SCREEN, empty));
+        heatmap.colors(true);
+        assertEquals(0xFF3B6FE0, heatmap.rampColor(0));
+        assertEquals(0xFFD92B1E, heatmap.rampColor(1));
+        assertTrue(heatmap.update(1, "overworld", null, 5 * SECOND + 2, SCREEN, empty));
+        assertFalse(heatmap.update(1, "overworld", null, 5 * SECOND + 3, SCREEN, empty));
+    }
+
+    @Test
     void emptyResultsAreThrottledLikeAnyOther() {
         MapHeatmap heatmap = new MapHeatmap();
         AtomicInteger counts = new AtomicInteger();
