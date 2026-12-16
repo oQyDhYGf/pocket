@@ -41,6 +41,7 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
             game.getConnection().waitForClientboundPackets();
             entityIcons(context);
             giveItem(context, game);
+            countFollowsStackSize(context);
             summonEntities(context, game);
             commandBlockCoordinates(context, game);
         }
@@ -233,6 +234,33 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
                                 menu(client).command().contains("item_model=\"diamond\"")
                                         || menu(client).command().contains("item_model"),
                                 "Icon sets the item's model: " + menu(client).command()));
+        context.clickScreenButton("Reset");
+    }
+
+    /** /give allows 100 stacks of the item as configured, so its stack size sets the limit. */
+    private static void countFollowsStackSize(ClientGameTestContext context) {
+        searchAndPick(context, "ender pearl", "minecraft:ender_pearl");
+        openSection(context, "Behavior", "Stack size");
+        context.runOnClient(
+                client -> {
+                    field(client.gui.screen(), "Stack size").setValue("64");
+                    field(client.gui.screen(), "Count").setValue("3200");
+                });
+        context.runOnClient(
+                client -> {
+                    var screen = menu(client);
+                    check(
+                            screen.command().endsWith(" 3200") && screen.canRun(),
+                            "A larger stack size allows more at once: " + screen.command());
+                });
+        context.runOnClient(client -> field(client.gui.screen(), "Stack size").setValue("1"));
+        context.runOnClient(
+                client ->
+                        check(
+                                !menu(client).canRun(),
+                                "A smaller stack size allows fewer at once: "
+                                        + menu(client).command()));
+        context.runOnClient(client -> field(client.gui.screen(), "Count").setValue("1"));
         context.clickScreenButton("Reset");
     }
 

@@ -32,6 +32,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.BlockHitResult;
@@ -709,7 +710,8 @@ public final class GiveSummonScreen extends Screen {
                             TARGETS.get(s.target),
                             ItemCommandText.argument(result, registries()),
                             s.count);
-            int max = selected.stack().getMaxStackSize() * 100;
+            // Like /give, count stacks of the item as given, whose stack size may be changed.
+            int max = result.getMaxStackSize() * 100;
             problem =
                     s.count > max
                             ? UiText.component("At most %s at once (100 stacks).", max)
@@ -868,7 +870,9 @@ public final class GiveSummonScreen extends Screen {
                             s.eggEntity = true;
                             rebuildLater(false);
                         });
-                int stack = selected.stack().getMaxStackSize();
+                // The stack size can change without rebuilding this row, so allow the most any
+                // stack size allows and let the command's check report the actual limit.
+                int stack = Item.ABSOLUTE_MAX_STACK_SIZE;
                 if (pick == null)
                     body.add(
                             1,
