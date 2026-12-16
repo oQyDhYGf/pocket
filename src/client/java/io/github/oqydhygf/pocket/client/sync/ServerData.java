@@ -144,19 +144,24 @@ public final class ServerData {
 
     private void reset(ClientLevel level) {
         world = level;
-        snapshots.clear();
-        awaitingFullReport = true;
+        forgetSnapshots();
         watched = Set.of();
         historyWatched = Set.of();
-        boxes.clear();
         explosions.clear();
-        sent = null;
-        sentTracked = sentInspected = null;
         sentPistons = null;
         sentShulkers = null;
         pistons.clear();
         shulkers.clear();
         gameTime = 0;
+    }
+
+    /** Forgets every entity snapshot; the next watch asks the server to send them all again. */
+    private void forgetSnapshots() {
+        snapshots.clear();
+        awaitingFullReport = true;
+        boxes.clear();
+        sent = null;
+        sentTracked = sentInspected = null;
     }
 
     public void requestPistons(Minecraft client, Collection<BlockPos> positions) {
@@ -325,6 +330,11 @@ public final class ServerData {
 
     private void receive(SyncPayloads.Entities payload) {
         if (world == null || world != Minecraft.getInstance().level) return;
+        apply(payload);
+    }
+
+    /** Brings the held snapshots to what the server reports. */
+    void apply(SyncPayloads.Entities payload) {
         if (payload.full()) {
             snapshots.clear();
             awaitingFullReport = false;
@@ -337,6 +347,12 @@ public final class ServerData {
         }
         gameTime = payload.gameTime();
         for (EntitySnapshot snapshot : payload.changed()) snapshots.put(snapshot.uuid(), snapshot);
+        // A server following the watch never leaves more than its lists name. One that does could
+        // keep adding entities forever, so drop them all and ask it to start over.
+        if (snapshots.size() > SyncPayloads.MAX_SNAPSHOTS) {
+            forgetSnapshots();
+            return;
+        }
         for (UUID id : historyWatched) {
             EntitySnapshot snapshot = snapshots.get(id);
             if (snapshot == null) continue;
@@ -346,6 +362,11 @@ public final class ServerData {
             while (queue.size() > MAX_PENDING_BOXES) queue.removeFirst();
         }
         boxes.keySet().retainAll(snapshots.keySet());
+    }
+
+    /** How many entity snapshots are held (for tests). */
+    int heldSnapshots() {
+        return snapshots.size();
     }
 
     /** Game time of the latest server report; it advances only while the server ticks. */

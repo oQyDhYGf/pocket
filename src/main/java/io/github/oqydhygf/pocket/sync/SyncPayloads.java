@@ -32,7 +32,10 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SyncPayloads {
     public static final int MAX_WATCHED = 1024;
-    private static final int MAX_SNAPSHOTS = MAX_WATCHED * 2;
+
+    /** Most snapshots in a report, and so the most a client holds: one per entity of each list. */
+    public static final int MAX_SNAPSHOTS = MAX_WATCHED * 2;
+
     private static final int MAX_EXPOSED = 256;
 
     /** The Looting levels a loot report covers, in order: none and the highest, III. */
