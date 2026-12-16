@@ -19,7 +19,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * {@code /pocketserver}: shows and changes the server's map settings ({@code
+ * {@code /pocketserver}: shows and changes Pocket's server settings ({@code
  * config/pocket/server.json}) in game. Changes are saved to the file and apply at once, like edits
  * of the file. Admins (and the host of a singleplayer or LAN world, who owns it) may use it, and
  * the server console. Its own name, since {@code /pocket} is a client command of players with

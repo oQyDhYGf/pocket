@@ -63,4 +63,18 @@ class ServerDataTest {
         data.apply(full(4, boxes(0, 2)));
         assertEquals(2, data.heldSnapshots());
     }
+
+    @Test
+    void losingEntityAccessDropsSnapshotsUntilAFreshFullReport() {
+        var data = new ServerData();
+        data.apply(full(1, boxes(0, 3)));
+        data.receive(new SyncPayloads.Access(false, true, true));
+        assertEquals(0, data.heldSnapshots());
+        assertEquals(new SyncPayloads.Access(false, true, true), data.access());
+        data.apply(changes(2, boxes(3, 1), List.of()));
+        assertEquals(0, data.heldSnapshots(), "Changes wait for a full report");
+        data.receive(SyncPayloads.Access.ALL);
+        data.apply(full(3, boxes(0, 2)));
+        assertEquals(2, data.heldSnapshots());
+    }
 }

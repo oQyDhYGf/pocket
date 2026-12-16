@@ -679,7 +679,7 @@
         </ul>
 
         <h3 id="server-config"><a class="anchor" href="#server-config">Settings</a></h3>
-        <p>On first start, the server creates <code>config/pocket/server.json</code>. Edits to it apply while the server runs. The map features are for operators only by default; the host of a singleplayer or LAN world counts as one.</p>
+        <p>On first start, the server creates <code>config/pocket/server.json</code>. Edits to it apply while the server runs. The map features are for operators only by default; the host of a singleplayer or LAN world counts as one. Entity, explosion and drop data go to every player unless you limit them.</p>
         <div class="table-scroll">
           <table class="config stack">
             <thead>
@@ -694,13 +694,19 @@
               <tr><th scope="row"><code>fastMapSyncOperatorsOnly</code></th><td data-label="Default"><code>true</code></td><td>Limit fast sync to operators.</td></tr>
               <tr><th scope="row"><code>allow3DView</code></th><td data-label="Default"><code>true</code></td><td>Stream blocks for the 3D view, underground included. Works like X-ray.</td></tr>
               <tr><th scope="row"><code>view3DOperatorsOnly</code></th><td data-label="Default"><code>true</code></td><td>Limit the 3D view to operators.</td></tr>
+              <tr><th scope="row"><code>allowEntitySync</code></th><td data-label="Default"><code>true</code></td><td>Send exact entity data, and piston and shulker box shapes, for what a player can already see. Who lit TNT or fired a projectile goes to operators only either way.</td></tr>
+              <tr><th scope="row"><code>entitySyncOperatorsOnly</code></th><td data-label="Default"><code>false</code></td><td>Limit exact entity data to operators.</td></tr>
+              <tr><th scope="row"><code>allowExplosionSync</code></th><td data-label="Default"><code>true</code></td><td>Send what caused each explosion and which of its rays reach nearby entities.</td></tr>
+              <tr><th scope="row"><code>explosionSyncOperatorsOnly</code></th><td data-label="Default"><code>false</code></td><td>Limit explosion data to operators.</td></tr>
+              <tr><th scope="row"><code>allowLootSync</code></th><td data-label="Default"><code>true</code></td><td>Send mob drop chances from the loot tables, data packs included.</td></tr>
+              <tr><th scope="row"><code>lootSyncOperatorsOnly</code></th><td data-label="Default"><code>false</code></td><td>Limit mob drop chances to operators.</td></tr>
               <tr><th scope="row"><code>max3DAreaChunks</code></th><td data-label="Default"><code>256</code></td><td>The largest area, in chunks, the 3D view may show at once (1–1024).</td></tr>
               <tr><th scope="row"><code>mapFillChunksPerSecond</code></th><td data-label="Default"><code>64</code></td><td>Map chunks per second for each player, shared with map sync, which gets what the map view leaves (1–2048). Checking an unchanged chunk costs ⅛; reading a region's header for a sync costs 1. A fast sync skips this rate.</td></tr>
               <tr><th scope="row"><code>view3DChunksPerSecond</code></th><td data-label="Default"><code>16</code></td><td>3D chunks per second for each player (1–512).</td></tr>
             </tbody>
           </table>
         </div>
-        <p class="note">If <code>server.json</code> can't be read when the server starts, the map features stay off until the file is fixed. A broken edit while the server runs keeps the settings already in use.</p>
+        <p class="note">If <code>server.json</code> can't be read when the server starts, every server feature stays off until the file is fixed. A broken edit while the server runs keeps the settings already in use.</p>
 
         <h3 id="pocketserver"><a class="anchor" href="#pocketserver">Changing them in game</a></h3>
         <p>Admins, and the host of a singleplayer or LAN world, can change settings in game or from the server console. Changes are saved to the file and apply at once.</p>

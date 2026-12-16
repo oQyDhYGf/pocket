@@ -6,6 +6,7 @@ import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.screen.EntityEncyclopediaScreen;
 import io.github.oqydhygf.pocket.loot.LootCalculator;
+import io.github.oqydhygf.pocket.map.MapServerService;
 import io.github.oqydhygf.pocket.sync.SyncPayloads;
 import io.github.oqydhygf.pocket.sync.SyncPayloads.LootCondition.Kind;
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.gui.components.AbstractScrollArea;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -101,7 +103,37 @@ public final class LootDropsGameTest implements FabricClientGameTest {
             context.waitTick();
             context.takeScreenshot("zombie-spawning");
             context.runOnClient(client -> client.gui.setScreen(null));
+            checkLootCanBeWithheld(context, game);
         }
+    }
+
+    /** A server that stops sharing drops tells the client, which asks again once it resumes. */
+    private static void checkLootCanBeWithheld(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            var cfg = MapServerService.config().copy();
+                            cfg.allowLootSync = false;
+                            MapServerService.applyConfig(server, cfg);
+                        });
+        context.waitFor(client -> !PocketClient.serverData().access().loot());
+        context.runOnClient(
+                client ->
+                        check(
+                                !PocketClient.serverData().lootAvailable()
+                                        && PocketClient.serverData().loot(EntityTypes.SKELETON)
+                                                == null,
+                                "A client the server keeps drops from does not wait for them"));
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            var cfg = MapServerService.config().copy();
+                            cfg.allowLootSync = true;
+                            MapServerService.applyConfig(server, cfg);
+                        });
+        context.waitFor(client -> PocketClient.serverData().access().loot());
+        context.waitFor(client -> PocketClient.serverData().loot(EntityTypes.SKELETON) != null);
     }
 
     private static AbstractScrollArea details(Screen screen) {

@@ -245,8 +245,9 @@ public final class OverlayRenderer {
         if (!recordsExplosions()) {
             explosions.clear();
             explosionSources.clear();
-        } else if (!server.active()) {
-            // Servers with this mod name the source; only estimates need the snapshots.
+        } else if (!server.active() || !server.access().explosions()) {
+            // Servers with this mod name the source, unless their settings keep it from this
+            // player; only estimates need the snapshots.
             explosionSources.tick(world, explosionTicks);
         }
         double lifetime = settings.explosionHold.get() + settings.explosionFade.get();

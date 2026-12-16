@@ -64,6 +64,34 @@ public final class SyncPayloads {
     }
 
     /**
+     * What the server's settings let this player get, sent when they join and whenever it changes.
+     * A client that never gets one may assume everything: servers from before these settings send
+     * it all.
+     */
+    public record Access(boolean entities, boolean explosions, boolean loot)
+            implements CustomPacketPayload {
+        public static final Access ALL = new Access(true, true, true);
+        public static final Type<Access> TYPE = new Type<>(channel("access"));
+        static final StreamCodec<FriendlyByteBuf, Access> CODEC =
+                StreamCodec.of(
+                        (buffer, access) -> {
+                            buffer.writeBoolean(access.entities());
+                            buffer.writeBoolean(access.explosions());
+                            buffer.writeBoolean(access.loot());
+                        },
+                        buffer ->
+                                new Access(
+                                        buffer.readBoolean(),
+                                        buffer.readBoolean(),
+                                        buffer.readBoolean()));
+
+        @Override
+        public Type<Access> type() {
+            return TYPE;
+        }
+    }
+
+    /**
      * The client's display needs: whether to sample exposure, and which entities to report, each
      * list in priority order (the server may report only the first ones). {@code fresh} when the
      * client forgot every report it had, so the server must send all of them again.
@@ -465,5 +493,6 @@ public final class SyncPayloads {
         PayloadTypeRegistry.serverboundPlay().register(LootRequest.TYPE, LootRequest.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(LootReport.TYPE, LootReport.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(LootReset.TYPE, LootReset.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Access.TYPE, Access.CODEC);
     }
 }

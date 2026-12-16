@@ -72,6 +72,8 @@ public final class ServerData {
     // Loot tables are the same in every dimension, so reports last until a reload or disconnecting.
     private final Map<EntityType<?>, SyncPayloads.LootReport> loot = new HashMap<>();
     private final Set<EntityType<?>> lootRequested = new HashSet<>();
+    // What the server's settings let this player get; servers that never say allow everything.
+    private SyncPayloads.Access access = SyncPayloads.Access.ALL;
 
     public void register() {
         ClientPlayNetworking.registerGlobalReceiver(
@@ -95,6 +97,8 @@ public final class ServerData {
                     loot.clear();
                     lootRequested.clear();
                 });
+        ClientPlayNetworking.registerGlobalReceiver(
+                SyncPayloads.Access.TYPE, (payload, context) -> receive(payload));
         // Fabric may fire this on the network thread, while the client thread reads these maps.
         ClientPlayConnectionEvents.DISCONNECT.register(
                 (handler, client) ->
@@ -103,7 +107,36 @@ public final class ServerData {
                                     reset(null);
                                     loot.clear();
                                     lootRequested.clear();
+                                    access = SyncPayloads.Access.ALL;
                                 }));
+    }
+
+    /** Applies what the server now lets this player get, dropping data it no longer may. */
+    void receive(SyncPayloads.Access next) {
+        SyncPayloads.Access before = access;
+        access = next;
+        if (before.entities() != next.entities()) {
+            // Watch again from scratch: with nothing while denied, with everything once allowed.
+            forgetSnapshots();
+            watched = Set.of();
+            historyWatched = Set.of();
+            sentPistons = null;
+            sentShulkers = null;
+            pistons.clear();
+            shulkers.clear();
+        }
+        if (before.explosions() != next.explosions()) {
+            explosions.clear();
+            // The watch carries whether to sample exposure.
+            sent = null;
+        }
+        // Requests made while denied went unanswered; ask again once allowed.
+        if (!before.loot() && next.loot()) lootRequested.clear();
+    }
+
+    /** What the server's settings let this player get. */
+    public SyncPayloads.Access access() {
+        return access;
     }
 
     /** True while connected to a server that accepts this mod's requests. */
@@ -116,14 +149,19 @@ public final class ServerData {
         }
     }
 
-    /** True while connected to a server that answers drop requests. */
-    public boolean lootAvailable() {
+    /** True while connected to a server that answers drop requests, its settings aside. */
+    public boolean lootServer() {
         if (this == INACTIVE || Minecraft.getInstance().getConnection() == null) return false;
         try {
             return ClientPlayNetworking.canSend(SyncPayloads.LootRequest.TYPE);
         } catch (IllegalStateException exception) {
             return false;
         }
+    }
+
+    /** True while connected to a server that answers this player's drop requests. */
+    public boolean lootAvailable() {
+        return access.loot() && lootServer();
     }
 
     /** The server's drops for a type, asking for them the first time; null until they arrive. */
@@ -178,7 +216,10 @@ public final class ServerData {
     private @Nullable List<BlockPos> prepareBlockWatch(
             Minecraft client, Collection<BlockPos> positions, CustomPacketPayload.Type<?> channel) {
         if (world != client.level) reset(client.level);
-        if (world == null || !active() || !ClientPlayNetworking.canSend(channel)) return null;
+        if (world == null
+                || !access.entities()
+                || !active()
+                || !ClientPlayNetworking.canSend(channel)) return null;
         return positions.stream().distinct().sorted().limit(SyncPayloads.MAX_WATCHED).toList();
     }
 
@@ -274,6 +315,8 @@ public final class ServerData {
             Collection<Entity> moreInspected) {
         if (world != client.level) reset(client.level);
         if (world == null || !active()) return;
+        if (!access.entities()) tracked = inspected = moreInspected = List.of();
+        if (!access.explosions()) exposure = false;
         int[] trackedOrder = ids(tracked, List.of());
         int[] inspectedOrder = ids(inspected, moreInspected);
         int[] trackedIds = sorted(trackedOrder);

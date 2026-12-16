@@ -62,9 +62,28 @@ final class MapServerConfigTest {
         assertFalse(cfg.allowMapFill);
         assertFalse(cfg.allowMapSync);
         assertFalse(cfg.allow3DView);
+        assertFalse(cfg.entitySync(true));
+        assertFalse(cfg.explosionSync(true));
+        assertFalse(cfg.lootSync(true));
         assertEquals(2, warnings.size());
         assertTrue(warnings.get(1).contains("disabled"), warnings.get(1));
         assertEquals(broken, Files.readString(file));
+    }
+
+    @Test
+    void entityExplosionAndLootSyncGoToEveryoneUntilLimited() {
+        MapServerConfig cfg = new MapServerConfig();
+        assertTrue(cfg.entitySync(false));
+        assertTrue(cfg.explosionSync(false));
+        assertTrue(cfg.lootSync(false));
+
+        cfg.lootSyncOperatorsOnly = true;
+        assertFalse(cfg.lootSync(false));
+        assertTrue(cfg.lootSync(true));
+
+        cfg.allowExplosionSync = false;
+        assertFalse(cfg.explosionSync(true));
+        assertTrue(cfg.entitySync(false));
     }
 
     @ParameterizedTest

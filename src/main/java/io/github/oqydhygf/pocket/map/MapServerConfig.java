@@ -25,7 +25,8 @@ import java.util.function.ToIntFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Server-side configuration for world map features, saved in {@code config/pocket/server.json}.
+ * Server-side configuration for Pocket's server features, saved in {@code
+ * config/pocket/server.json}.
  *
  * <p>Security notes for server administrators:
  *
@@ -39,13 +40,19 @@ import org.jspecify.annotations.Nullable;
  *       the chunks, past {@code mapFillChunksPerSecond}, which keeps the server's disk and map
  *       threads busy while it runs.
  *   <li>{@code allow3DView}: streams underground blocks as simplified voxels and works like x-ray.
+ *   <li>{@code allowEntitySync}: sends exact entity data, piston and shulker box shapes for
+ *       entities and blocks the player can already see; operators also get who owns them.
+ *   <li>{@code allowExplosionSync}: sends what caused each explosion and which rays reach the
+ *       entities around it.
+ *   <li>{@code allowLootSync}: sends mob drop chances worked out from the loot tables, data-pack
+ *       changes included.
  * </ul>
  *
- * All four are limited to operators by default; the host of a singleplayer or LAN world counts as
- * one.
+ * The map features are limited to operators by default; the host of a singleplayer or LAN world
+ * counts as one. Entity, explosion and loot data go to every player by default.
  *
  * <p>A file that cannot be parsed, or holds a value of the wrong type, never falls back to the
- * defaults: at startup every map feature is disabled, and on a live reload the current settings are
+ * defaults: at startup every feature is disabled, and on a live reload the current settings are
  * kept, until the file is fixed.
  *
  * <p>Every setting is listed in {@link #OPTIONS}, which the file and the {@code /pocketserver}
@@ -141,6 +148,39 @@ public final class MapServerConfig implements Cloneable {
                             "Only operators may use the 3D view.",
                             cfg -> cfg.view3DOperatorsOnly,
                             (cfg, on) -> cfg.view3DOperatorsOnly = on),
+                    new Toggle(
+                            "allowEntitySync",
+                            "Send exact entity data, and piston and shulker box shapes, for what a"
+                                    + " player can already see.",
+                            cfg -> cfg.allowEntitySync,
+                            (cfg, on) -> cfg.allowEntitySync = on),
+                    new Toggle(
+                            "entitySyncOperatorsOnly",
+                            "Only operators get exact entity data.",
+                            cfg -> cfg.entitySyncOperatorsOnly,
+                            (cfg, on) -> cfg.entitySyncOperatorsOnly = on),
+                    new Toggle(
+                            "allowExplosionSync",
+                            "Send what caused each explosion and which of its rays reach nearby"
+                                    + " entities.",
+                            cfg -> cfg.allowExplosionSync,
+                            (cfg, on) -> cfg.allowExplosionSync = on),
+                    new Toggle(
+                            "explosionSyncOperatorsOnly",
+                            "Only operators get explosion data.",
+                            cfg -> cfg.explosionSyncOperatorsOnly,
+                            (cfg, on) -> cfg.explosionSyncOperatorsOnly = on),
+                    new Toggle(
+                            "allowLootSync",
+                            "Send mob drop chances from the loot tables, data-pack changes"
+                                    + " included.",
+                            cfg -> cfg.allowLootSync,
+                            (cfg, on) -> cfg.allowLootSync = on),
+                    new Toggle(
+                            "lootSyncOperatorsOnly",
+                            "Only operators get mob drop chances.",
+                            cfg -> cfg.lootSyncOperatorsOnly,
+                            (cfg, on) -> cfg.lootSyncOperatorsOnly = on),
                     new Amount(
                             "max3DAreaChunks",
                             "Largest area, in chunks, the 3D view may show at once.",
@@ -171,6 +211,12 @@ public final class MapServerConfig implements Cloneable {
     public boolean fastMapSyncOperatorsOnly = true;
     public boolean allow3DView = true;
     public boolean view3DOperatorsOnly = true;
+    public boolean allowEntitySync = true;
+    public boolean entitySyncOperatorsOnly = false;
+    public boolean allowExplosionSync = true;
+    public boolean explosionSyncOperatorsOnly = false;
+    public boolean allowLootSync = true;
+    public boolean lootSyncOperatorsOnly = false;
 
     /** Maximum visible area (in chunks) permitted for 3D view (default 256 = 16×16 chunks). */
     public int max3DAreaChunks = 256;
@@ -206,14 +252,32 @@ public final class MapServerConfig implements Cloneable {
         return null;
     }
 
-    /** Defaults with every map feature switched off, used when the config file is broken. */
+    /** Defaults with every feature switched off, used when the config file is broken. */
     public static MapServerConfig disabled() {
         MapServerConfig cfg = new MapServerConfig();
         cfg.allowMapFill = false;
         cfg.allowMapSync = false;
         cfg.allowFastMapSync = false;
         cfg.allow3DView = false;
+        cfg.allowEntitySync = false;
+        cfg.allowExplosionSync = false;
+        cfg.allowLootSync = false;
         return cfg;
+    }
+
+    /** Whether a player gets exact entity data. */
+    public boolean entitySync(boolean operator) {
+        return allowEntitySync && (operator || !entitySyncOperatorsOnly);
+    }
+
+    /** Whether a player gets explosion data. */
+    public boolean explosionSync(boolean operator) {
+        return allowExplosionSync && (operator || !explosionSyncOperatorsOnly);
+    }
+
+    /** Whether a player gets mob drop chances. */
+    public boolean lootSync(boolean operator) {
+        return allowLootSync && (operator || !lootSyncOperatorsOnly);
     }
 
     /**
@@ -327,7 +391,9 @@ public final class MapServerConfig implements Cloneable {
         /** Startup read. A broken file fails closed and is left as is for the admin to fix. */
         synchronized MapServerConfig loadInitial() {
             MapServerConfig cfg =
-                    read(mtime(path), "all world map features stay disabled until it is fixed");
+                    read(
+                            mtime(path),
+                            "every Pocket server feature stays disabled until it is fixed");
             return cfg != null ? cfg : disabled();
         }
 

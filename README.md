@@ -64,7 +64,7 @@ Keybinds can be changed under **Controls → Pocket**.
 | Block scans | `/pocket scan <blocks\|preset> [x1 y1 z1 x2 y2 z2]` |
 | Add waypoint | `/pocket waypoint add [x y z] [name]` |
 | Nether portal preview | `/pocket portal [clear]` |
-| Server map settings | `/pocketserver [key] [value]` (admins, on a server with Pocket) |
+| Server settings | `/pocketserver [key] [value]` (admins, on a server with Pocket) |
 | Encyclopedias | `/pocket blocks`, `/pocket entities` |
 
 ## Optional Server Install
@@ -75,7 +75,7 @@ Pocket works client-side on vanilla servers using client estimates and local 2D 
 - Server-streamed unseen and updated map chunks, a **map sync** that downloads every chunk the server has saved in a dimension in the background (with **Fast map sync** on, as fast as the server can read them), and the **3D map view**.
 - Mob drop chances in the entity encyclopedia, read from the server's loot tables (including data-pack changes).
 
-On first start, the server creates `config/pocket/server.json`, and edits apply live. If the file cannot be read when the server starts, the map features stay off until it is fixed; a broken edit while the server runs keeps the settings in use. The map features are limited to operators by default (the host of a singleplayer or LAN world counts as one):
+On first start, the server creates `config/pocket/server.json`, and edits apply live. If the file cannot be read when the server starts, every server feature stays off until it is fixed; a broken edit while the server runs keeps the settings in use. The map features are limited to operators by default (the host of a singleplayer or LAN world counts as one); entity, explosion and drop data go to every player unless limited:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -83,6 +83,9 @@ On first start, the server creates `config/pocket/server.json`, and edits apply 
 | `allowMapSync` / `mapSyncOperatorsOnly` | `true` / `true` | Let players who may fill the map sync a whole dimension at once. Reveals how far the world was explored and, from save times, roughly where players were recently. |
 | `allowFastMapSync` / `fastMapSyncOperatorsOnly` | `true` / `true` | Let players who may sync do it as fast as the server can read the chunks (the client's **Fast map sync** setting), past `mapFillChunksPerSecond`. Keeps the server's disk busy while it runs. |
 | `allow3DView` / `view3DOperatorsOnly` | `true` / `true` | Stream blocks for the 3D view, underground included (works like x-ray). |
+| `allowEntitySync` / `entitySyncOperatorsOnly` | `true` / `false` | Send exact entity data, and piston and shulker box shapes, for what a player can already see. Who lit TNT or fired a projectile goes to operators only either way. |
+| `allowExplosionSync` / `explosionSyncOperatorsOnly` | `true` / `false` | Send what caused each explosion and which of its rays reach nearby entities. |
+| `allowLootSync` / `lootSyncOperatorsOnly` | `true` / `false` | Send mob drop chances from the loot tables, data-pack changes included. |
 | `max3DAreaChunks` | `256` | Largest area, in chunks, the 3D view may show at once (1–1024). |
 | `mapFillChunksPerSecond` | `64` | Per-player rate for map chunks, shared with map sync, which only gets what the map view leaves (a fast sync skips the rate and goes ahead while the map view waits for it); checking an unchanged chunk costs ⅛, reading a region's header for a sync costs 1 (1–2048). |
 | `view3DChunksPerSecond` | `16` | Per-player rate for 3D chunks (1–512). |

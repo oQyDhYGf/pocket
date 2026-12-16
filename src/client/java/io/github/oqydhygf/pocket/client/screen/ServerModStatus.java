@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
+import io.github.oqydhygf.pocket.sync.SyncPayloads;
 import io.github.oqydhygf.pocket.text.UiText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -24,6 +25,12 @@ class ServerModStatus extends ReadableText {
                 UiText.mark(
                         "The built-in server supplies explosion sources, exposure rays, tracker hitboxes, entity data and mob follow ranges."),
                 PocketStyle.GREEN),
+        LIMITED(
+                UiText.mark("Server mod: limited"),
+                UiText.mark("Server: limited"),
+                UiText.mark(
+                        "The server's settings keep some of its data from you: explosions, entity data or mob drops may use client estimates or be missing."),
+                PocketStyle.AMBER),
         MISSING(
                 UiText.mark("Server mod: no"),
                 UiText.mark("Server: no"),
@@ -50,8 +57,9 @@ class ServerModStatus extends ReadableText {
 
         static State current(Minecraft client) {
             if (client.level == null || client.getConnection() == null) return DISCONNECTED;
-            if (PocketClient.serverData() == null || !PocketClient.serverData().active())
-                return MISSING;
+            var data = PocketClient.serverData();
+            if (data == null || !data.active()) return MISSING;
+            if (!data.access().equals(SyncPayloads.Access.ALL)) return LIMITED;
             return client.hasSingleplayerServer() ? SINGLEPLAYER : INSTALLED;
         }
     }

@@ -45,12 +45,17 @@ final class EncyclopediaDrops {
     private EncyclopediaDrops() {}
 
     /** The state to show; the screen rebuilds the rows whenever it changes. */
-    record State(boolean inWorld, boolean available, SyncPayloads.@Nullable LootReport report) {
+    record State(
+            boolean inWorld,
+            boolean server,
+            boolean available,
+            SyncPayloads.@Nullable LootReport report) {
         static State of(Minecraft minecraft, net.minecraft.world.entity.EntityType<?> type) {
             var data = PocketClient.serverData();
             boolean inWorld = minecraft.level != null && minecraft.getConnection() != null;
-            boolean available = inWorld && data != null && data.lootAvailable();
-            return new State(inWorld, available, available ? data.loot(type) : null);
+            boolean server = inWorld && data != null && data.lootServer();
+            boolean available = server && data.lootAvailable();
+            return new State(inWorld, server, available, available ? data.loot(type) : null);
         }
     }
 
@@ -62,16 +67,19 @@ final class EncyclopediaDrops {
         String message =
                 !state.inWorld()
                         ? UiText.mark("Join a world to see drops.")
-                        : !state.available()
+                        : !state.server()
                                 ? UiText.mark("Drop chances need Pocket on the server.")
-                                : state.report() == null
-                                        ? UiText.mark("Working out drops…")
-                                        : !state.report().hasTable()
-                                                ? UiText.mark("No loot table.")
-                                                : state.report().drops().isEmpty()
-                                                        ? UiText.mark(
-                                                                "Its loot table drops nothing. Some mobs drop items from their own code instead, such as the wither's nether star, or drop only what they carry.")
-                                                        : null;
+                                : !state.available()
+                                        ? UiText.mark(
+                                                "This server does not share drop chances with you.")
+                                        : state.report() == null
+                                                ? UiText.mark("Working out drops…")
+                                                : !state.report().hasTable()
+                                                        ? UiText.mark("No loot table.")
+                                                        : state.report().drops().isEmpty()
+                                                                ? UiText.mark(
+                                                                        "Its loot table drops nothing. Some mobs drop items from their own code instead, such as the wither's nether star, or drop only what they carry.")
+                                                                : null;
         if (message != null) {
             rows.add(EncyclopediaRows.text(font, list, message, MUTED));
             return;

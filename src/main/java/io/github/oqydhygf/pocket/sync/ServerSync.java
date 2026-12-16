@@ -2,6 +2,8 @@ package io.github.oqydhygf.pocket.sync;
 
 import io.github.oqydhygf.pocket.Operators;
 import io.github.oqydhygf.pocket.Pocket;
+import io.github.oqydhygf.pocket.map.MapServerConfig;
+import io.github.oqydhygf.pocket.map.MapServerService;
 import io.github.oqydhygf.pocket.visualization.ExplosionKind;
 import io.github.oqydhygf.pocket.visualization.ExposureSamples;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -72,11 +74,15 @@ public final class ServerSync {
             pistonWatchers = new HashMap<>();
     private static final Map<ServerGamePacketListenerImpl, BlockWatch<SyncPayloads.Shulkers>>
             shulkerWatchers = new HashMap<>();
+    // What each player may get this tick, and whether their client was told.
+    private static final Map<ServerGamePacketListenerImpl, Granted> granted = new HashMap<>();
     private static boolean windCharged;
     private static int exposureBudget = MAX_EXPOSURE_POINTS_PER_TICK;
     private static boolean explosionFailureReported;
 
     private ServerSync() {}
+
+    private record Granted(SyncPayloads.Access access, boolean told) {}
 
     /**
      * A client's entity watch, prepared once when it arrives: repeats are dropped (each would cost
@@ -185,6 +191,7 @@ public final class ServerSync {
                                     sentEntities.remove(handler);
                                     pistonWatchers.remove(handler);
                                     shulkerWatchers.remove(handler);
+                                    granted.remove(handler);
                                 }));
         ServerLifecycleEvents.SERVER_STOPPED.register(
                 server -> {
@@ -192,12 +199,57 @@ public final class ServerSync {
                     sentEntities.clear();
                     pistonWatchers.clear();
                     shulkerWatchers.clear();
+                    granted.clear();
                 });
         ServerTickEvents.START_SERVER_TICK.register(
                 server -> exposureBudget = MAX_EXPOSURE_POINTS_PER_TICK);
+        ServerTickEvents.END_SERVER_TICK.register(ServerSync::updateAccess);
         ServerTickEvents.END_SERVER_TICK.register(ServerSync::sendEntities);
         ServerTickEvents.END_SERVER_TICK.register(ServerSync::sendPistons);
         ServerTickEvents.END_SERVER_TICK.register(ServerSync::sendShulkers);
+    }
+
+    /** What the server's settings let this player get now. */
+    static SyncPayloads.Access accessOf(MapServerConfig cfg, boolean operator) {
+        return new SyncPayloads.Access(
+                cfg.entitySync(operator), cfg.explosionSync(operator), cfg.lootSync(operator));
+    }
+
+    /**
+     * What this player may get, as worked out at the end of the last tick, so every feature and the
+     * client's notice agree.
+     */
+    public static SyncPayloads.Access access(ServerPlayer player) {
+        Granted known = granted.get(player.connection);
+        return known != null
+                ? known.access()
+                : accessOf(MapServerService.config(), Operators.isOperator(player));
+    }
+
+    /**
+     * Works out each player's access, which the config and operator status decide, and tells
+     * clients when it changes. A client that loses entity data is sent a report that empties it, so
+     * it never shows what it held as current.
+     */
+    private static void updateAccess(MinecraftServer server) {
+        MapServerConfig cfg = MapServerService.config();
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            var connection = player.connection;
+            SyncPayloads.Access now = accessOf(cfg, Operators.isOperator(player));
+            Granted before = granted.get(connection);
+            // Channels finish negotiating after joining, so a client may only now be reachable.
+            boolean tell = ServerPlayNetworking.canSend(player, SyncPayloads.Access.TYPE);
+            if (before != null && before.access().equals(now) && (before.told() || !tell)) continue;
+            if (before != null && before.access().entities() && !now.entities()) {
+                SentEntities sent = sentEntities.get(connection);
+                if (sent != null
+                        && ServerPlayNetworking.canSend(player, SyncPayloads.Entities.TYPE))
+                    ServerPlayNetworking.send(
+                            player, sent.report(player.level().getGameTime(), List.of()));
+            }
+            if (tell) ServerPlayNetworking.send(player, now);
+            granted.put(connection, new Granted(now, tell));
+        }
     }
 
     /**
@@ -236,6 +288,11 @@ public final class ServerSync {
                     ServerLevel level = player.level();
                     if (!level.dimension().identifier().equals(watch.dimension)
                             || !ServerPlayNetworking.canSend(player, type)) return;
+                    // Empties what the client holds once, then sends nothing more.
+                    if (!access(player).entities()) {
+                        sendChanged(player, watch, packet.apply(watch.dimension, List.of()));
+                        return;
+                    }
                     var snapshots = new ArrayList<S>();
                     forVisible(
                             player,
@@ -284,6 +341,7 @@ public final class ServerSync {
                 (connection, watch) -> {
                     ServerPlayer player = connection.player;
                     if (!watch.wantsEntities()
+                            || !access(player).entities()
                             || !ServerPlayNetworking.canSend(player, SyncPayloads.Entities.TYPE))
                         return;
                     ServerLevel level = player.level();
@@ -347,7 +405,8 @@ public final class ServerSync {
         }
 
         private void send(ServerPlayer player) {
-            if (!ServerPlayNetworking.canSend(player, SyncPayloads.Explosion.TYPE)) return;
+            if (!ServerPlayNetworking.canSend(player, SyncPayloads.Explosion.TYPE)
+                    || !access(player).explosions()) return;
             EntityWatch watch = watchers.get(player.connection);
             var exposure = new ArrayList<SyncPayloads.Exposed>();
             if (watch != null && watch.exposure())
@@ -398,7 +457,8 @@ public final class ServerSync {
         var exposureViewers = new ArrayList<ServerPlayer>();
         for (ServerPlayer player : level.players()) {
             if (player.distanceToSqr(center) >= EXPLOSION_PACKET_DISTANCE_SQUARED
-                    || !ServerPlayNetworking.canSend(player, SyncPayloads.Explosion.TYPE)) continue;
+                    || !ServerPlayNetworking.canSend(player, SyncPayloads.Explosion.TYPE)
+                    || !access(player).explosions()) continue;
             any = true;
             EntityWatch watch = watchers.get(player.connection);
             if (watch != null && watch.exposure()) exposureViewers.add(player);

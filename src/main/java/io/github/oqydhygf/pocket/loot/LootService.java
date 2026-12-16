@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.loot;
 
 import io.github.oqydhygf.pocket.Pocket;
+import io.github.oqydhygf.pocket.sync.ServerSync;
 import io.github.oqydhygf.pocket.sync.SyncPayloads;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -37,7 +38,8 @@ public final class LootService {
                 SyncPayloads.LootRequest.TYPE,
                 (request, context) -> {
                     var player = context.player();
-                    if (!ServerPlayNetworking.canSend(player, SyncPayloads.LootReport.TYPE)) return;
+                    if (!ServerPlayNetworking.canSend(player, SyncPayloads.LootReport.TYPE)
+                            || !ServerSync.access(player).loot()) return;
                     var report = reports.get(request.entityType());
                     if (report != null) ServerPlayNetworking.send(player, report);
                     else
@@ -68,7 +70,9 @@ public final class LootService {
             reports.put(next.getKey(), report);
             for (UUID id : next.getValue()) {
                 ServerPlayer player = server.getPlayerList().getPlayer(id);
-                if (player != null && ServerPlayNetworking.canSend(player, report.type()))
+                if (player != null
+                        && ServerPlayNetworking.canSend(player, report.type())
+                        && ServerSync.access(player).loot())
                     ServerPlayNetworking.send(player, report);
             }
         }
