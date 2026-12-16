@@ -57,6 +57,7 @@ import net.minecraft.gizmos.SimpleGizmoCollector;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -94,6 +95,9 @@ public final class BlockScanner {
 
     private final WorldLoad<ScanWorld.Loaded> loads = new WorldLoad<>();
     private final Set<Geometry> geometry = new LinkedHashSet<>();
+    // Meshes of the saved scans, rebuilt after joining a world: those in this dimension nearest
+    // the player first, taking turns with scanning so a large library never holds a scan up.
+    private final Set<Geometry> restoring = new LinkedHashSet<>();
     private final Set<Verification> verification = new LinkedHashSet<>();
     private ClientLevel level;
     private ScanWorld active;
@@ -389,18 +393,35 @@ public final class BlockScanner {
             }
             loads.clear();
             worlds.put(key, active);
-            ScanWorld restored = active;
-            active.data.forEach(
-                    (dim, sections) ->
-                            sections.keySet()
-                                    .forEach(
-                                            section ->
-                                                    geometry.add(
-                                                            new Geometry(restored, dim, section))));
+            restore(active, level.dimension().identifier().toString(), client.player);
         }
         dimension = level.dimension().identifier().toString();
         // Chunk packets may have arrived before the first tick (including on a relog).
         forLoadedChunks(client, null, chunk -> loadedChunk(level, chunk));
+    }
+
+    /** Queues the meshes of a world's saved scans; see {@link #restoring}. */
+    private void restore(ScanWorld world, String here, @Nullable Entity player) {
+        SectionPos at = player == null ? null : SectionPos.of(player);
+        record Saved(Geometry task, boolean elsewhere, long distance) {}
+        List<Saved> saved = new ArrayList<>();
+        world.data.forEach(
+                (scan, sections) -> {
+                    boolean elsewhere = !world.inDimension(scan, here);
+                    for (long section : sections.keySet()) {
+                        long distance = 0;
+                        if (at != null) {
+                            long dx = SectionPos.x(section) - at.x(),
+                                    dy = SectionPos.y(section) - at.y(),
+                                    dz = SectionPos.z(section) - at.z();
+                            distance = dx * dx + dy * dy + dz * dz;
+                        }
+                        saved.add(
+                                new Saved(new Geometry(world, scan, section), elsewhere, distance));
+                    }
+                });
+        saved.sort(Comparator.comparing(Saved::elsewhere).thenComparingLong(Saved::distance));
+        for (Saved entry : saved) restoring.add(entry.task());
     }
 
     private CompletableFuture<ScanWorld.Loaded> load(String key) {
@@ -756,6 +777,7 @@ public final class BlockScanner {
         scans.removeIf(work -> work.world == world && work.scanId.equals(scan));
         captures.removeIf(task -> task.scan.world == world && task.scan.scanId.equals(scan));
         geometry.removeIf(task -> task.world == world && task.scanId.equals(scan));
+        restoring.removeIf(task -> task.world == world && task.scanId.equals(scan));
         verification.removeIf(task -> task.world == world && task.scanId.equals(scan));
         Map<Long, BitSet> sections = world.data.remove(scan);
         world.types.remove(scan);
@@ -851,6 +873,11 @@ public final class BlockScanner {
                 verify(takeFirst(verification));
             } else if (!geometry.isEmpty()) {
                 Geometry task = takeFirst(geometry);
+                restoring.remove(task);
+                task.world.meshes.rebuild(task.world, task.scanId, task.key);
+            } else if (!restoring.isEmpty()
+                    && (work % 2 == 0 || ready == null && captures.isEmpty())) {
+                Geometry task = takeFirst(restoring);
                 task.world.meshes.rebuild(task.world, task.scanId, task.key);
             } else if (!captures.isEmpty()
                     && capturedSections() < MAX_CAPTURED_SECTIONS
@@ -897,6 +924,9 @@ public final class BlockScanner {
                     chunk.sections.removeFirst();
                     scan.captured.remove(section.key);
                 }
+            } else if (!restoring.isEmpty()) {
+                Geometry task = takeFirst(restoring);
+                task.world.meshes.rebuild(task.world, task.scanId, task.key);
             } else break;
         } while (++work < 1024 && System.nanoTime() < deadline);
         if (autosave && active != null && !active.areas.isEmpty() && scans.size() < MAX_SCANS)
@@ -927,6 +957,7 @@ public final class BlockScanner {
         // Worlds kept for an unfinished save keep their mesh work too: a rejoin reuses them as
         // they are and rebuilds nothing.
         geometry.removeIf(task -> !worlds.containsValue(task.world));
+        restoring.removeIf(task -> !worlds.containsValue(task.world));
         verification.removeIf(task -> task.world != active);
     }
 
@@ -1470,7 +1501,10 @@ public final class BlockScanner {
     }
 
     public boolean busy() {
-        return !scans.isEmpty() || !geometry.isEmpty() || !verification.isEmpty();
+        return !scans.isEmpty()
+                || !geometry.isEmpty()
+                || !restoring.isEmpty()
+                || !verification.isEmpty();
     }
 
     public int capturedSections() {
