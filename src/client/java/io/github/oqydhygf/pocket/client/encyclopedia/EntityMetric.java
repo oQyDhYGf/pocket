@@ -101,7 +101,7 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
             Group.SPAWNING,
             UiText.mark("Despawn distance"),
             UiText.mark(
-                    "Despawns at once beyond this distance from every player, and randomly beyond 32, unless persistent."),
+                    "Despawns at once beyond this distance from every player who is not a spectator, and randomly beyond 32, unless persistent."),
             entry ->
                     entry.despawnsFarAway()
                             ? MetricValue.number(entry.category().getDespawnDistance())
@@ -147,8 +147,16 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     SPAWNS_FAR(
             Group.SPAWNING,
             UiText.mark("Spawns far from players"),
-            UiText.mark("Can spawn more than 128 blocks away."),
-            entry -> MetricValue.flag(entry.type().canSpawnFarFromPlayer()),
+            UiText.mark(
+                    "Natural spawning can place it beyond its despawn distance: 128 blocks, or 64 for water ambient mobs."),
+            // Misc types never spawn naturally, and a mob that would despawn out there is
+            // turned away even when its type allows far spawns.
+            entry ->
+                    entry.category() == MobCategory.MISC
+                            ? MetricValue.unavailable()
+                            : MetricValue.flag(
+                                    entry.type().canSpawnFarFromPlayer()
+                                            && !entry.despawnsFarAway()),
             true),
     SUMMONABLE(
             Group.SPAWNING,

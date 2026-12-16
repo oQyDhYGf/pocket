@@ -5,10 +5,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -24,6 +26,13 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class EntityEncyclopedia {
     private EntityEncyclopedia() {}
+
+    private static final Set<EntityType<?>> NEVER_DESPAWN =
+            Set.of(
+                    EntityTypes.ENDER_DRAGON,
+                    EntityTypes.WITHER,
+                    EntityTypes.WARDEN,
+                    EntityTypes.ELDER_GUARDIAN);
 
     public enum Kind {
         HOSTILE(UiText.mark("Hostile mobs")),
@@ -72,8 +81,12 @@ public final class EntityEncyclopedia {
             return attributes != null;
         }
 
-        /** Without a world, the category's default, which a few mobs override. */
+        /**
+         * Without a world, the category's default, which a few mobs override. Bosses never despawn,
+         * and wardens and elder guardians stay even though they are monsters.
+         */
         public boolean despawnsFarAway() {
+            if (NEVER_DESPAWN.contains(type)) return false;
             Boolean known = despawnCheck.despawns(type);
             return known != null ? known : living() && !category().isPersistent();
         }
