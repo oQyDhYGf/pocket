@@ -588,18 +588,27 @@ public final class MapTileStore implements AutoCloseable {
                 return;
             }
         }
-        // Group tiles that share coarse parents so each parent is rewritten as few times as
-        // possible.
+        // Group tiles that share parents, coarse ones first, then in quadrants within them (Z
+        // order): siblings come one after another, so a batch holds whole groups of them, each
+        // parent is rewritten as few times as possible, and few siblings are read back to draw it.
         coords.sort(
                 (a, b) -> {
                     int c = Integer.compare(a[1] >> MAX_LOD, b[1] >> MAX_LOD);
                     if (c != 0) return c;
                     c = Integer.compare(a[0] >> MAX_LOD, b[0] >> MAX_LOD);
-                    if (c != 0) return c;
-                    c = Integer.compare(a[1], b[1]);
-                    return c != 0 ? c : Integer.compare(a[0], b[0]);
+                    return c != 0 ? c : Integer.compare(quadrantOrder(a), quadrantOrder(b));
                 });
         rebuildLodSliceOnWriter(dimension, signature, coords, 0, done);
+    }
+
+    /** Where a tile comes in Z order within its coarsest parent: x and z bits interleaved. */
+    private static int quadrantOrder(int[] coord) {
+        int order = 0;
+        for (int bit = 0; bit < MAX_LOD; bit++) {
+            order |= ((coord[0] >> bit) & 1) << (bit * 2);
+            order |= ((coord[1] >> bit) & 1) << (bit * 2 + 1);
+        }
+        return order;
     }
 
     /**
@@ -642,7 +651,7 @@ public final class MapTileStore implements AutoCloseable {
                 }
                 batch.put(key, snap);
             }
-            if (!batch.isEmpty()) rebuildLodsOnWriter(batch, true);
+            if (!batch.isEmpty()) rebuildLodsOnWriter(batch);
             if (end < coords.size()) {
                 writer.submit(
                         () -> rebuildLodSliceOnWriter(dimension, signature, coords, end, done));
@@ -1505,7 +1514,7 @@ public final class MapTileStore implements AutoCloseable {
                     writer.submit(
                             () -> {
                                 try {
-                                    rebuildLodsOnWriter(batch, false);
+                                    rebuildLodsOnWriter(batch);
                                 } finally {
                                     lodRebuilding.removeAll(batch.keySet());
                                 }
@@ -1640,7 +1649,7 @@ public final class MapTileStore implements AutoCloseable {
         }
         if (!lodBatch.isEmpty()) {
             try {
-                rebuildLodsOnWriter(lodBatch, false);
+                rebuildLodsOnWriter(lodBatch);
             } catch (RuntimeException exception) {
                 warning.accept("Could not update map LODs: " + exception.getMessage());
                 return;
@@ -1751,11 +1760,10 @@ public final class MapTileStore implements AutoCloseable {
     }
 
     /**
-     * Rebuilds the LOD pyramid above a batch of saved level-0 tiles: every affected parent is read
-     * once, receives all of its changed children's quadrants, and is written once per level. A
-     * {@code fullRebuild} redraws every child in turn, so unreadable parents simply start blank.
+     * Rebuilds the LOD pyramid above a batch of saved level-0 tiles: every affected parent is drawn
+     * once from its four children, the changed ones as they are now, and is written once per level.
      */
-    private void rebuildLodsOnWriter(Map<TileKey, MapTile.Snapshot> batch, boolean fullRebuild) {
+    private void rebuildLodsOnWriter(Map<TileKey, MapTile.Snapshot> batch) {
         int signature = lodSignature;
         int epoch = lodEpoch;
         Map<TileKey, int[]> current = new LinkedHashMap<>();
@@ -1780,9 +1788,7 @@ public final class MapTileStore implements AutoCloseable {
                 int[] parentArgb =
                         parents.computeIfAbsent(
                                 parentKey,
-                                parent ->
-                                        loadLodForRebuild(
-                                                parent, signature, fullRebuild, children));
+                                parent -> drawLodForRebuild(parent, signature, children));
                 SurfaceData.downsample2x2(
                         child.getValue(),
                         MapTile.TILE_PIXELS,
@@ -1830,26 +1836,18 @@ public final class MapTileStore implements AutoCloseable {
     }
 
     /**
-     * The saved parent to draw changed children into. When it is missing or unreadable, it is
-     * redrawn from all four children so the unchanged quadrants are not left blank.
+     * A parent to draw changed children into, with its unchanged quadrants drawn anew from the
+     * children saved under it (blank where there are none, or none drawn yet in a full rebuild).
+     *
+     * <p>Never from the parent's own saved image: its colors are a JPEG, and decoding it only to
+     * encode it again with one quadrant changed lost a little more of the other three every time.
+     * Thin lines over empty ground (glass over the void) drifted into rainbow colors after a few
+     * dozen saves nearby. Drawn from the level under it, an image is at most one JPEG per level
+     * away from the tiles themselves, however often it is redrawn.
      */
-    private int[] loadLodForRebuild(
-            TileKey key, int signature, boolean fullRebuild, Map<TileKey, int[]> changedChildren) {
-        int[] pending = inFlightLodWrites.get(key);
-        if (pending != null) return pending.clone();
-        Path path = lodPath(key.dimension, key.level, key.tx, key.tz);
-        try {
-            if (Files.exists(path)) {
-                return MapTile.readLodFile(path, key.level, key.tx, key.tz, signature);
-            }
-        } catch (MapTile.StaleLodException stale) {
-            // A full rebuild for the new palette is redrawing every tile.
-            return new int[MapTile.TILE_PIXELS * MapTile.TILE_PIXELS];
-        } catch (IOException | RuntimeException unreadable) {
-            // Redrawn below.
-        }
+    private int[] drawLodForRebuild(
+            TileKey key, int signature, Map<TileKey, int[]> changedChildren) {
         int[] argb = new int[MapTile.TILE_PIXELS * MapTile.TILE_PIXELS];
-        if (fullRebuild) return argb;
         int half = MapTile.TILE_PIXELS >>> 1;
         for (int dz = 0; dz < 2; dz++) {
             for (int dx = 0; dx < 2; dx++) {

@@ -58,9 +58,12 @@ public final class MapTile {
     private static final int LOD_MAGIC = 0x554C4F44; // "ULOD"
     // How zoomed-out images are saved: 1, their alpha deflated and their colors as a JPEG.
     private static final int LOD_LAYOUT = 1;
-    // Zoomed-out images are redrawn when their data is sampled, drawn or saved differently.
+    // How zoomed-out images are built from the level under them: 1, each drawn anew from its
+    // children rather than its own saved image (which wore the colors of thin lines away).
+    private static final int LOD_BUILD = 1;
+    // Zoomed-out images are redrawn when their data is sampled, drawn, built or saved differently.
     static final int LOD_VERSION =
-            LOD_LAYOUT << 16 | (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
+            LOD_BUILD << 24 | LOD_LAYOUT << 16 | (SurfaceData.FORMAT << 8) | SurfaceData.DRAWING;
     // Magic, version, level, coordinates and palette.
     private static final int LOD_HEADER_BYTES = 21;
     // Far more than any valid LOD image (even a legacy raw GZIP one is ~1 MiB).

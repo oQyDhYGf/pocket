@@ -626,6 +626,46 @@ final class MapTileStoreTest {
     }
 
     @Test
+    void unchangedQuadrantsKeepTheirColorsThroughManyRebuilds() throws Exception {
+        // Thin lines over empty columns, as glass over the void draws: the worst case for the
+        // JPEG the zoomed-out images keep their colors in.
+        MapColor[] lines = {
+            MapColor.SNOW, MapColor.COLOR_YELLOW, MapColor.COLOR_LIGHT_GREEN, MapColor.COLOR_PURPLE
+        };
+        short[] h64 = flatHeights((short) 64);
+        String dim = "minecraft:overworld";
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "glass-world", 64L * 1024 * 1024, msg -> fail(msg))) {
+            for (int cx = 0; cx < 8; cx++) {
+                for (int cz = 0; cz < 8; cz++) {
+                    byte[] colors = new byte[SurfaceData.COLUMNS];
+                    byte line = lines[(cx + cz) & 3].getPackedId(MapColor.Brightness.NORMAL);
+                    for (int i = 0; i < 16; i++) {
+                        colors[i] = line; // the chunk's north row
+                        colors[i << 4] = line; // its west column
+                    }
+                    store.putChunk(dim, cx, cz, colors, 0, h64, 0, 1L);
+                }
+            }
+            store.flush();
+            int[] first = MapTile.readLodFile(store.lodPath(dim, 1, 0, 0), 1, 0, 0);
+            // Changes to the tile beside it, each redrawing the parent they share.
+            for (int i = 0; i < 40; i++) {
+                MapColor color = (i & 1) == 0 ? MapColor.GRASS : MapColor.STONE;
+                store.putChunk(dim, 32, 0, solidColors(color), 0, h64, 0, 2L + i);
+                store.flush();
+            }
+            int[] last = MapTile.readLodFile(store.lodPath(dim, 1, 0, 0), 1, 0, 0);
+            for (int y = 0; y < 64; y++) {
+                for (int x = 0; x < 64; x++) {
+                    int i = y * 512 + x;
+                    LodImagesTest.assertSameLook(first[i], last[i], 2, "pixel " + x + "," + y);
+                }
+            }
+        }
+    }
+
+    @Test
     void pinnedTilesSurviveEvictionUntilTheyLeaveTheFrame() throws Exception {
         byte[] grass = solidColors(MapColor.GRASS);
         short[] h64 = flatHeights((short) 64);
