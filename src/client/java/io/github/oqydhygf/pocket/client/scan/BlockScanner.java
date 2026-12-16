@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.scan;
 
 import io.github.oqydhygf.pocket.Pocket;
+import io.github.oqydhygf.pocket.client.mixin.BiomeManagerAccessor;
 import io.github.oqydhygf.pocket.client.mixin.ReportingContextAccessor;
 import io.github.oqydhygf.pocket.client.render.Strokes;
 import io.github.oqydhygf.pocket.client.scan.ScanWork.Capture;
@@ -339,7 +340,25 @@ public final class BlockScanner {
         this.loader = loader;
     }
 
+    /** Tells worlds sharing an address or save folder apart; unset outside the game. */
+    private static WorldSeeds worldSeeds;
+
+    public static void useWorldSeeds(WorldSeeds seeds) {
+        worldSeeds = seeds;
+    }
+
+    /**
+     * The key a world's scans, map and waypoints are saved under: its save folder, Realm slot or
+     * server address, told apart by {@link WorldSeeds} from other worlds there.
+     */
     public static String worldKey(Minecraft client) {
+        String base = placeKey(client);
+        if (base == null || client.level == null || worldSeeds == null) return base;
+        long seed = ((BiomeManagerAccessor) client.level.getBiomeManager()).pocket$biomeZoomSeed();
+        return worldSeeds.key(base, seed);
+    }
+
+    private static String placeKey(Minecraft client) {
         if (client.getSingleplayerServer() != null) {
             return "singleplayer:"
                     + client.getSingleplayerServer()

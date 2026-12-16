@@ -17,6 +17,7 @@
 		"VoxelShapeAccessor",
 		"OwnerQueryPacketMixin",
 		"ReportingContextAccessor",
+		"BiomeManagerAccessor",
 		"BlockScanUpdateMixin",
 		"ClientChunkCacheLightMixin",
 		"ClientLevelScanMixin",

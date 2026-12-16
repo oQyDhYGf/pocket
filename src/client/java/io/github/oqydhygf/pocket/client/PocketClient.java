@@ -18,6 +18,7 @@ import io.github.oqydhygf.pocket.client.render.OverlayRenderer;
 import io.github.oqydhygf.pocket.client.scan.BlockScanCommands;
 import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.scan.ScanPresetNames;
+import io.github.oqydhygf.pocket.client.scan.WorldSeeds;
 import io.github.oqydhygf.pocket.client.screen.BlockEncyclopediaScreen;
 import io.github.oqydhygf.pocket.client.screen.ChatCommandButton;
 import io.github.oqydhygf.pocket.client.screen.CommandBlockCoordinates;
@@ -138,6 +139,9 @@ public class PocketClient implements ClientModInitializer {
                         Pocket.LOGGER::warn,
                         ScanPresetNames::reserved);
         scanPresets.load();
+        BlockScanner.useWorldSeeds(
+                new WorldSeeds(
+                        Pocket.configDir().resolve("world-seeds.json"), Pocket.LOGGER::warn));
         scans =
                 new BlockScanner(
                         new ScanStore(Pocket.configDir().resolve("scans"), Pocket.LOGGER::warn),
