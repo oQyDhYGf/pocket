@@ -49,8 +49,15 @@ public final class BlockCodeInspector {
     }
 
     private Handlers read(Class<?> type) {
-        String neighbor = handlerOwner(type, "neighborChanged");
-        String shape = handlerOwner(type, "updateShape");
+        String neighbor, shape;
+        try {
+            neighbor = handlerOwner(type, "neighborChanged");
+            shape = handlerOwner(type, "updateShape");
+        } catch (RuntimeException | LinkageError failure) {
+            // Listing a modded class's methods fails when one names a class that is not
+            // installed, such as one from another mod it only works with.
+            return new Handlers("", "", false, false);
+        }
         Effect effect = Effect.NONE;
         Set<Call> visited = new HashSet<>();
         try {
