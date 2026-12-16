@@ -319,6 +319,64 @@ final class BlockPropertyAuditGameTest {
         // Bamboo is offset by its position; it measures as if centered.
         number(index, BlockMetric.SIDE_GAP, 6.5, Blocks.BAMBOO.defaultBlockState());
 
+        // Vanilla special cases found by reading each mechanic's code.
+        flag(index, BlockMetric.SPAWNABLE, true, Blocks.SOUL_SAND, Blocks.MUD);
+        flag(
+                index,
+                BlockMetric.SPAWNABLE,
+                false,
+                Blocks.MAGMA_BLOCK,
+                Blocks.OAK_LEAVES,
+                Blocks.ICE,
+                Blocks.GLOWSTONE,
+                Blocks.BARRIER,
+                Blocks.OAK_SLAB);
+        flag(index, BlockMetric.CONDUCTIVE, true, Blocks.SOUL_SAND, Blocks.MUD);
+        flag(
+                index,
+                BlockMetric.CONDUCTIVE,
+                false,
+                Blocks.GLOWSTONE,
+                Blocks.OBSERVER,
+                Blocks.PISTON,
+                Blocks.OAK_LEAVES);
+        flag(
+                index,
+                BlockMetric.SUFFOCATES,
+                true,
+                Blocks.SOUL_SAND,
+                Blocks.FARMLAND,
+                Blocks.DIRT_PATH);
+        flag(index, BlockMetric.OBSTRUCTS_CACTUS, true, Blocks.BAMBOO);
+        flag(index, BlockMetric.OBSTRUCTS_CACTUS, false, Blocks.CHORUS_FLOWER);
+        flag(
+                index,
+                BlockMetric.REDIRECTS_REDSTONE,
+                true,
+                Blocks.REPEATER,
+                Blocks.COMPARATOR,
+                Blocks.LEVER,
+                Blocks.TARGET);
+        checkFlag(
+                index,
+                BlockMetric.REDIRECTS_REDSTONE,
+                false,
+                Blocks.OBSERVER
+                        .defaultBlockState()
+                        .setValue(BlockStateProperties.FACING, Direction.UP));
+        flag(index, BlockMetric.FLAMMABLE, true, Blocks.HAY_BLOCK, Blocks.COAL_BLOCK);
+        flag(index, BlockMetric.FLAMMABLE, false, Blocks.OAK_DOOR, Blocks.CHEST);
+        flag(index, BlockMetric.MOVABLE, true, Blocks.PISTON);
+        flag(index, BlockMetric.MOVABLE, false, Blocks.BEDROCK, Blocks.RESPAWN_ANCHOR);
+        flag(
+                index,
+                BlockMetric.MOVEMENT,
+                true,
+                Blocks.BED.asList().getFirst(),
+                Blocks.PACKED_ICE,
+                Blocks.FROSTED_ICE,
+                Blocks.POTENT_SULFUR);
+
         BlockState wetRoots =
                 Blocks.MANGROVE_ROOTS
                         .defaultBlockState()

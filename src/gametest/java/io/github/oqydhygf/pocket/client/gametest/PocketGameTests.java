@@ -5,6 +5,7 @@ import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.ProjectileTargetingGameTest;
 import io.github.oqydhygf.pocket.client.data.EntityDataGameTest;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockEncyclopediaGameTest;
+import io.github.oqydhygf.pocket.client.encyclopedia.EntityPropertyAuditGameTest;
 import io.github.oqydhygf.pocket.client.encyclopedia.LootDropsGameTest;
 import io.github.oqydhygf.pocket.client.map.MapRegionReadGameTest;
 import io.github.oqydhygf.pocket.client.map.WorldMapGameTest;
@@ -52,6 +53,7 @@ public final class PocketGameTests implements FabricClientGameTest {
                 "encyclopedia",
                 encyclopediaContext -> {
                     new BlockEncyclopediaGameTest().runTest(encyclopediaContext);
+                    new EntityPropertyAuditGameTest().runTest(encyclopediaContext);
                     new LootDropsGameTest().runTest(encyclopediaContext);
                 });
         suites.put("entities", new EntityDataGameTest());
