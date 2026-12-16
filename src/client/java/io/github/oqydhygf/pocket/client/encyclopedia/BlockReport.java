@@ -6,6 +6,7 @@ import io.github.oqydhygf.pocket.client.mixin.FlowingFluidAccessor;
 import io.github.oqydhygf.pocket.client.mixin.PistonStructureResolverAccessor;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
@@ -25,6 +26,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /** Measurements of one registry state in a read-only, isolated block view. */
@@ -181,7 +183,8 @@ public final class BlockReport {
                                 && state.getFluidState().isEmpty()
                                 && !(block instanceof LiquidBlockContainer)
                                 && FlowingFluidAccessor.pocket$canHoldFluid(
-                                        view, BlockPos.ZERO, state, Fluids.WATER));
+                                        view, BlockPos.ZERO, state, Fluids.WATER)
+                                && waterEnters(state.getCollisionShape(view, BlockPos.ZERO)));
         flag(BlockMetric.BLOCKS_MOTION, state::blocksMotion);
     }
 
@@ -218,6 +221,23 @@ public final class BlockReport {
                     metric,
                     UiText.format("Query unavailable: %s", exception.getClass().getSimpleName()));
         }
+    }
+
+    /**
+     * Whether water can flow in from a side or from above, as FlowingFluid.canPassThroughWall
+     * decides for a fluid source, whose own collision is empty. A full cube keeps water out.
+     */
+    private static boolean waterEnters(VoxelShape shape) {
+        if (shape == Shapes.block()) return false;
+        for (Direction flow :
+                List.of(
+                        Direction.DOWN,
+                        Direction.NORTH,
+                        Direction.SOUTH,
+                        Direction.WEST,
+                        Direction.EAST))
+            if (!Shapes.mergedFaceOccludes(Shapes.empty(), shape, flow)) return true;
+        return false;
     }
 
     private static boolean sticksTo(BlockState state, BlockGetter view, Block adhesive) {

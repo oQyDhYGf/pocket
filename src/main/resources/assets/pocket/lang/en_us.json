@@ -526,7 +526,7 @@
   "pocket.text.flower_beds.fc2b7297": "Flower beds",
   "pocket.text.flower_pots.fc31f743": "Flower pots",
   "pocket.text.flowers.35936958": "Flowers",
-  "pocket.text.flowing_water_washes_it_away_flow_direction_and_neighboring_.a6826bf7": "Flowing water washes it away. Flow direction and neighboring faces decide whether water reaches it.",
+  "pocket.text.flowing_water_washes_it_away_when_it_can_enter_from_a_side_o.67587996": "Flowing water washes it away when it can enter from a side or from above. Neighboring blocks can still keep water from reaching it.",
   "pocket.text.follow_range.244e942e": "Follow range",
   "pocket.text.for_nearby_blocks_measured_from_the_camera_to_each_collision.9b3b98c3": "For Nearby blocks. Measured from the camera to each collision shape.",
   "pocket.text.for_nearby_blocks_the_nearest_are_drawn_first.729d2513": "For Nearby blocks. The nearest are drawn first.",

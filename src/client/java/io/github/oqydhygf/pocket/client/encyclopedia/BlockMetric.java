@@ -97,7 +97,7 @@ public enum BlockMetric {
             "Gets flushed",
             "Physics",
             true,
-            "Flowing water washes it away. Flow direction and neighboring faces decide whether water reaches it."),
+            "Flowing water washes it away when it can enter from a side or from above. Neighboring blocks can still keep water from reaching it."),
     BLOCKS_MOTION(
             "Legacy blocks motion",
             "Physics",
