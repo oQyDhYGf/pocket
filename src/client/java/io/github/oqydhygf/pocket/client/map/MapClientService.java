@@ -140,6 +140,8 @@ public final class MapClientService {
     /** The connection {@link #serverCaps} arrived on. */
     private Object capsConnection;
 
+    // Listed while connected, but saved with the map only once it holds some of theirs: a server
+    // may name many, and new ones over time.
     private final Set<String> serverDimensions = new LinkedHashSet<>();
     private int nextRequestId = 1;
     private long unseenChecks;
@@ -899,9 +901,7 @@ public final class MapClientService {
         capsConnection = Minecraft.getInstance().getConnection();
         serverDimensions.clear();
         for (MapPayloads.Dimension dim : payload.dimensions()) {
-            String name = dim.id().toString();
-            serverDimensions.add(name);
-            if (store != null) store.registerDimension(name);
+            serverDimensions.add(dim.id().toString());
         }
     }
 
@@ -1419,7 +1419,6 @@ public final class MapClientService {
             // The store may have opened before the palette settled; draw LODs with the current.
             store.setLodSignature(SurfaceData.colorizer().signature());
             store.registerDimension(nextDim);
-            for (String d : serverDimensions) store.registerDimension(d);
             recordCurrentlyLoadedChunks(client, nextLevel);
             return;
         }
