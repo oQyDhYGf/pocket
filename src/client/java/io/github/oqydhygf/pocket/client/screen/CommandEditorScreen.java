@@ -78,6 +78,9 @@ public final class CommandEditorScreen extends Screen {
     private Component status;
     private int statusTicks;
     private boolean rowsStale;
+    // The current rows' parts. Rows wait to rebuild while one is being typed in, so an edit that
+    // changes a part's length moves the parts after it instead.
+    private final List<Splice> splices = new ArrayList<>();
     private String focusAfterRebuild;
     private boolean rowFocused;
     private int left, panelWidth, listTop, infoRight;
@@ -318,6 +321,7 @@ public final class CommandEditorScreen extends Screen {
 
     private void rebuildRows() {
         rowsStale = false;
+        splices.clear();
         PartField focused = focusedPartField();
         int cursor = focused == null ? -1 : focused.cursor();
         double scroll = list.scrollAmount();
@@ -631,10 +635,7 @@ public final class CommandEditorScreen extends Screen {
                 "",
                 choice -> {
                     var player = minecraft.player;
-                    String current =
-                            splice.pending
-                                    ? ""
-                                    : command.substring(splice.start, splice.start + splice.length);
+                    String current = splice.text();
                     String[] tokens =
                             current.isBlank() ? new String[0] : current.strip().split("\\s+");
                     double[] origin =
@@ -1052,6 +1053,13 @@ public final class CommandEditorScreen extends Screen {
             this.start = start;
             this.length = length;
             this.pending = pending;
+            splices.add(this);
+        }
+
+        /** The part's text in the command; empty while pending. */
+        String text() {
+            if (pending || start + length > command.length()) return "";
+            return command.substring(start, start + length);
         }
 
         /** The whole command with this part set to {@code value}, without changing anything. */
@@ -1072,6 +1080,9 @@ public final class CommandEditorScreen extends Screen {
             } else {
                 if (start + length > command.length()) return;
                 updated = CommandText.replace(command, start, start + length, value);
+                int end = start + length, shift = value.length() - length;
+                for (Splice other : splices)
+                    if (other != this && !other.pending && other.start >= end) other.start += shift;
             }
             length = value.length();
             setCommand(updated, false);

@@ -49,6 +49,7 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
             game.getConnection().waitForClientboundPackets();
             context.waitFor(client -> zombies(client) == 2, 200);
 
+            editPartsInARow(context);
             typeWithCompletion(context);
             buildGiveCommand(context);
             runAndCheckInventory(context, game);
@@ -429,6 +430,27 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
         context.takeScreenshot("command-editor-typed");
         // Leave nothing to resume, so later checks start from an empty editor.
         context.runOnClient(client -> wrapped(client.gui.screen(), "Command").type(""));
+        context.setScreen(() -> null);
+    }
+
+    /**
+     * Rows wait to rebuild while a part is typed in, so a part edited after another one changed
+     * length must still replace its own text.
+     */
+    private static void editPartsInARow(ClientGameTestContext context) {
+        context.runOnClient(
+                client -> CommandEditorScreen.open(client, null, "effect give @s speed 30 1"));
+        context.waitForScreen(CommandEditorScreen.class);
+        context.runOnClient(
+                client -> {
+                    var screen = client.gui.screen();
+                    wrapped(screen, "seconds").type("300");
+                    wrapped(screen, "amplifier").type("2");
+                    String command = screen(client, CommandEditorScreen.class).command();
+                    check(
+                            command.equals("effect give @s speed 300 2"),
+                            "Each part replaces its own text: " + command);
+                });
         context.setScreen(() -> null);
     }
 
