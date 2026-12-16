@@ -10,15 +10,18 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.IMEPreeditOverlay;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.PreeditEvent;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.StringUtil;
 import net.minecraft.util.Util;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -58,6 +61,8 @@ class WrappedTextField extends AbstractWidget {
     private int[] colors;
     private boolean dragging;
     private boolean readOnly;
+    // What an input method, such as one for Chinese or Japanese, is composing at the cursor.
+    private @Nullable IMEPreeditOverlay preedit;
 
     // Completion popup state.
     private CompletableFuture<Suggestions> pending;
@@ -462,6 +467,14 @@ class WrappedTextField extends AbstractWidget {
     public void setFocused(boolean focused) {
         super.setFocused(focused);
         if (!focused) popupOpen = false;
+        // Lets the system's input method run while this field has focus, as vanilla's do.
+        if (!readOnly) Minecraft.getInstance().onTextInputFocusChange(this, focused);
+    }
+
+    @Override
+    public boolean preeditUpdated(@Nullable PreeditEvent event) {
+        preedit = event == null ? null : new IMEPreeditOverlay(event, font, LINE);
+        return true;
     }
 
     // ---- Completion ----
@@ -596,12 +609,17 @@ class WrappedTextField extends AbstractWidget {
                 run = runEnd;
             }
         }
-        if (focused && !readOnly && Util.getMillis() / 300 % 2 == 0) {
+        if (focused && !readOnly) {
             int line = lineOf(cursor);
             if (line >= firstLine && line < firstLine + visibleLines()) {
                 int x = left + font.width(value.substring(lines.get(line).start(), cursor));
                 int y = top() + (line - firstLine) * LINE;
-                graphics.fill(x, y, x + 1, y + 10, PocketStyle.TEXT);
+                if (Util.getMillis() / 300 % 2 == 0)
+                    graphics.fill(x, y, x + 1, y + 10, PocketStyle.TEXT);
+                if (preedit != null) {
+                    preedit.updateInputPosition(x, y);
+                    graphics.setPreeditOverlay(preedit);
+                }
             }
         }
         graphics.disableScissor();
