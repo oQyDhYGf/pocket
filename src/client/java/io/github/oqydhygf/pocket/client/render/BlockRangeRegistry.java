@@ -30,15 +30,38 @@ import net.minecraft.world.phys.Vec3;
 
 /** Definitions supply a matcher and range; the menu and scanner need no changes for a new block. */
 public final class BlockRangeRegistry {
-    /** {@code fill} is the color's face color; renderers draw it only when faces are on. */
-    public record Range(String label, Vec3 origin, int color, int fill, AABB box, double radius) {
+    /**
+     * {@code fill} is the color's face color; renderers draw it only when faces are on. A range
+     * with {@code blocks} set holds the whole blocks within {@code radius} of the block at {@code
+     * origin}, measured between block positions.
+     */
+    public record Range(
+            String label,
+            Vec3 origin,
+            int color,
+            int fill,
+            AABB box,
+            double radius,
+            boolean blocks) {
         public static Range box(String label, Vec3 origin, Setting<Integer> color, AABB box) {
-            return new Range(label, origin, color.get(), color.faceColor(), box, 0);
+            return new Range(label, origin, color.get(), color.faceColor(), box, 0, false);
         }
 
         public static Range sphere(
                 String label, Vec3 origin, Setting<Integer> color, double radius) {
-            return new Range(label, origin, color.get(), color.faceColor(), null, radius);
+            return new Range(label, origin, color.get(), color.faceColor(), null, radius, false);
+        }
+
+        public static Range blocks(
+                String label, BlockPos center, Setting<Integer> color, int radius) {
+            return new Range(
+                    label,
+                    Vec3.atCenterOf(center),
+                    color.get(),
+                    color.faceColor(),
+                    null,
+                    radius,
+                    true);
         }
     }
 
@@ -135,7 +158,7 @@ public final class BlockRangeRegistry {
         register(
                         "sculkCatalysts",
                         "Sculk catalyst ranges",
-                        "Mob-death listener, normally 8 blocks. Experience and event rules control spreading; the sphere shows listener reach.",
+                        "Mob-death listener, normally 8 blocks. Experience and event rules control spreading; the outline shows the blocks in reach.",
                         block -> block instanceof SculkCatalystBlockEntity,
                         block ->
                                 listenerRange(
@@ -225,12 +248,16 @@ public final class BlockRangeRegistry {
         return listenerRange(sensor, sensor.getListener(), name, color);
     }
 
+    /**
+     * Vanilla measures a vibration from the block it happens in to the listener's block, so the
+     * range is made of whole blocks rather than a smooth sphere.
+     */
     private static Range listenerRange(
             BlockEntity block, GameEventListener listener, String name, Setting<Integer> color) {
         int radius = listener.getListenerRadius();
-        return Range.sphere(
+        return Range.blocks(
                 UiText.format("%s (%s blocks)", UiText.text(name), radius),
-                Vec3.atCenterOf(block.getBlockPos()),
+                block.getBlockPos(),
                 color,
                 radius);
     }

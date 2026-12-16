@@ -352,12 +352,12 @@ public final class BlockRangeGameTest implements FabricClientGameTest {
                                                                     instance ->
                                                                             instance.gizmo()
                                                                                             instanceof
-                                                                                            WireSphereGizmo
-                                                                                                    sphere
-                                                                                    && sphere
+                                                                                            BlockSphereGizmo
+                                                                                                    blocks
+                                                                                    && blocks
                                                                                                     .lineThickness()
                                                                                             == 3F
-                                                                                    && sphere
+                                                                                    && blocks
                                                                                                     .radius()
                                                                                             == range
                                                                                                     .radius())

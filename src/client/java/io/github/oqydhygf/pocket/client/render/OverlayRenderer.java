@@ -22,6 +22,7 @@ import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gizmos.GizmoProperties;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.gizmos.SimpleGizmoCollector;
@@ -172,6 +173,7 @@ public final class OverlayRenderer {
         explosions.clear();
         explosionSources.clear();
         WireSphereGizmo.clearGeometryCache();
+        BlockSphereGizmo.clearGeometryCache();
         blockScanner.reset(level);
         entityRangeTargets = List.of();
         entityRangeCandidates = List.of();
@@ -364,6 +366,16 @@ public final class OverlayRenderer {
         if (range == null) return;
         int fill = Strokes.fill(range.fill());
         if (range.box() != null) searchBox(range.box(), range.color(), fill);
+        else if (range.blocks())
+            visibility(
+                    Gizmos.addGizmo(
+                            new BlockSphereGizmo(
+                                    BlockPos.containing(range.origin()),
+                                    (int) range.radius(),
+                                    range.color(),
+                                    Strokes.width(settings.rangeLineThickness.get()),
+                                    fill)),
+                    settings.rangeThroughWalls.get());
         else sphere(range.origin(), range.radius(), range.color(), fill);
         if (settings.rangeLabels.get())
             label(
