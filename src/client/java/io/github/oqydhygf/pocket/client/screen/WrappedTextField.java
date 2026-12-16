@@ -17,6 +17,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.StringUtil;
 import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 
@@ -354,12 +355,16 @@ class WrappedTextField extends AbstractWidget {
             return true;
         }
         if (event.isPaste()) {
+            // Line breaks and tabs become spaces; anything else typing refuses, such as section
+            // signs, is dropped, since sending it gets the player kicked.
             replaceSelection(
-                    Minecraft.getInstance()
-                            .keyboardHandler
-                            .getClipboard()
-                            .replace("\r", "")
-                            .replace('\n', ' '));
+                    StringUtil.filterText(
+                            Minecraft.getInstance()
+                                    .keyboardHandler
+                                    .getClipboard()
+                                    .replace("\r", "")
+                                    .replace('\n', ' ')
+                                    .replace('\t', ' ')));
             return true;
         }
         switch (event.key()) {
