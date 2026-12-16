@@ -97,6 +97,11 @@ public final class MapClientService {
     private final MapChunkSelection selection = new MapChunkSelection();
     private final SelectionRefresh refresh = new SelectionRefresh();
     private Consumer<MapSync> syncFinished = ignored -> {};
+    // The sync's clock. It stands still while singleplayer is paused: the paused server answers
+    // nothing until it resumes, so that time must not count toward a timeout.
+    private long syncClockNanos;
+    private long syncClockWallNanos = System.nanoTime();
+    private boolean syncClockStopped;
 
     // How blocks look with the current resource packs (rebuilt after a resource reload).
     private BlockAppearance appearance;
@@ -169,7 +174,15 @@ public final class MapClientService {
                 MapPayloads.SyncRegions.TYPE, (payload, context) -> sync.onRegions(payload));
         ClientPlayNetworking.registerGlobalReceiver(
                 MapPayloads.SyncHeaders.TYPE,
-                (payload, context) -> sync.onHeaders(payload, System.nanoTime()));
+                (payload, context) -> sync.onHeaders(payload, syncNanos()));
+    }
+
+    /** The time the {@link #sync() sync} goes by, which stops while singleplayer is paused. */
+    public long syncNanos() {
+        long now = System.nanoTime();
+        if (!syncClockStopped) syncClockNanos += now - syncClockWallNanos;
+        syncClockWallNanos = now;
+        return syncClockNanos;
     }
 
     /** The background sync of a whole map with the server. */
@@ -305,7 +318,7 @@ public final class MapClientService {
         if (key == null || !syncAvailable()) return false;
         Identifier dimId = Identifier.tryParse(MapTileStore.dimensionOf(key));
         if (dimId == null) return false;
-        return sync.start(key, dimId, MapTileStore.isCavesKey(key), System.nanoTime());
+        return sync.start(key, dimId, MapTileStore.isCavesKey(key), syncNanos());
     }
 
     public void cancelSync() {
@@ -559,6 +572,8 @@ public final class MapClientService {
     }
 
     public void tick(Minecraft client) {
+        syncNanos();
+        syncClockStopped = client.isPaused();
         refreshAppearance(client);
         pumpRefresh();
         voxelStream.setLiveUpdates(settings.mapLive3DUpdates.get());
@@ -588,7 +603,7 @@ public final class MapClientService {
 
         store.drainCompleted();
         processDirtyColumns(System.nanoTime() + DIRTY_COLUMN_BUDGET_NS);
-        sync.tick(System.nanoTime());
+        sync.tick(syncNanos());
 
         if (++autosaveTicks >= AUTOSAVE_INTERVAL_TICKS) {
             autosaveTicks = 0;
@@ -896,7 +911,7 @@ public final class MapClientService {
      * about (package-private for unit tests).
      */
     void onSurfaceResponse(MapPayloads.SurfaceResponse payload) {
-        long nowNanos = System.nanoTime();
+        long nowNanos = syncNanos();
         sync.serverAnswered(nowNanos);
         SentRequest sent = inFlight.remove(payload.requestId());
         if (sent != null) {

@@ -3259,7 +3259,7 @@ public final class MapScreen extends Screen {
                 && map.voxelStream().pendingVisibleCount() > 0) {
             status = UiText.text("Loading 3D chunks");
         } else if (map.sync().running()) {
-            status = MapSyncHud.status(map.sync(), map.syncingFast(), System.nanoTime());
+            status = MapSyncHud.status(map.sync(), map.syncingFast(), map.syncNanos());
             progress = map.sync().progress();
         } else if (map.refreshing()) {
             progress = map.refreshProgress();

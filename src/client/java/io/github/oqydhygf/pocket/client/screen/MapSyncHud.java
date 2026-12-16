@@ -55,7 +55,7 @@ public final class MapSyncHud {
                 || client.gui.hud.isHidden()
                 || !map.sync().running()) return;
         MapSync sync = map.sync();
-        String text = status(sync, map.syncingFast(), System.nanoTime());
+        String text = status(sync, map.syncingFast(), map.syncNanos());
         int textWidth = client.font.width(text);
         int x = graphics.guiWidth() - textWidth - 10;
         BlockScanner scans = PocketClient.scans();
