@@ -10,6 +10,7 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
 import io.github.oqydhygf.pocket.client.encyclopedia.EntityEncyclopedia;
 import io.github.oqydhygf.pocket.client.encyclopedia.EntityMetric;
+import io.github.oqydhygf.pocket.client.encyclopedia.EntityNotes;
 import io.github.oqydhygf.pocket.client.encyclopedia.MetricValue;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.lang.ref.WeakReference;
@@ -423,15 +424,19 @@ public final class EntityEncyclopediaScreen extends Screen {
                                     font, details, UiText.mark("Not a living entity."), MUTED));
                     continue;
                 }
-                for (var attribute : entry.attributeList())
+                for (var attribute : entry.attributeList()) {
+                    String note = EntityNotes.attribute(entry.type(), attribute);
+                    String value =
+                            MetricValue.format(EntityMetric.round(entry.attribute(attribute)));
                     cells.add(
                             new EncyclopediaRows.Cell(
                                     Component.translatable(attribute.value().getDescriptionId())
                                             .getString(),
-                                    MetricValue.format(
-                                            EntityMetric.round(entry.attribute(attribute))),
+                                    note.isEmpty() ? value : value + " *",
                                     TEXT,
-                                    attribute.key().identifier().toString()));
+                                    attribute.key().identifier()
+                                            + (note.isEmpty() ? "" : "\n" + note)));
+                }
             } else
                 for (EntityMetric metric : EntityMetric.values())
                     if (metric.section() == group) cells.add(cell(entry, metric));
@@ -482,13 +487,19 @@ public final class EntityEncyclopediaScreen extends Screen {
         MetricValue value = entry.value(metric);
         int color = !value.available() ? MUTED : metric.binary() ? value.yes() ? GREEN : RED : TEXT;
         String tooltip = metric.description();
+        String note = metric.note(entry);
+        if (!note.isEmpty()) tooltip = tooltip.isEmpty() ? note : tooltip + "\n" + note;
         if (metric.length() && value.available()) {
             String pixels =
                     UiText.format(
                             "%s px", MetricValue.format(EntityMetric.round(value.min() * 16)));
             tooltip = tooltip.isEmpty() ? pixels : tooltip + "\n" + pixels;
         }
-        return new EncyclopediaRows.Cell(metric.label(), value.display(), color, tooltip);
+        return new EncyclopediaRows.Cell(
+                metric.label(),
+                note.isEmpty() ? value.display() : value.display() + " *",
+                color,
+                tooltip);
     }
 
     /** The hitbox next to a one-block cube, with the eye height marked. */

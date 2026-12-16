@@ -3,10 +3,12 @@ package io.github.oqydhygf.pocket.client.encyclopedia;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.Locale;
 import java.util.function.Function;
+import net.minecraft.core.Holder;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 
@@ -16,7 +18,7 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     LENGTH(
             Group.SIZE,
             UiText.mark("Length"),
-            UiText.mark("Hitboxes are square, so this always equals the width."),
+            UiText.mark("Hitboxes are square, so this equals the width."),
             entry -> size(entry.width())),
     HEIGHT(Group.SIZE, UiText.mark("Height"), "", entry -> size(entry.height())),
     EYE_HEIGHT(Group.SIZE, UiText.mark("Eye height"), "", entry -> size(entry.eyeHeight())),
@@ -269,6 +271,26 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
 
     public boolean binary() {
         return binary;
+    }
+
+    /** Why a spawned entity can show a different value than its type, or an empty string. */
+    public String note(EntityEncyclopedia.Entry entry) {
+        Holder<Attribute> attribute =
+                switch (this) {
+                    case MAX_HEALTH -> Attributes.MAX_HEALTH;
+                    case ARMOR -> Attributes.ARMOR;
+                    case ATTACK_DAMAGE -> Attributes.ATTACK_DAMAGE;
+                    case MOVEMENT_SPEED -> Attributes.MOVEMENT_SPEED;
+                    case FOLLOW_RANGE -> Attributes.FOLLOW_RANGE;
+                    case KNOCKBACK_RESISTANCE -> Attributes.KNOCKBACK_RESISTANCE;
+                    default -> null;
+                };
+        if (attribute != null) return EntityNotes.attribute(entry.type(), attribute);
+        return switch (this) {
+            case WIDTH, LENGTH, HEIGHT, EYE_HEIGHT, VOLUME, RIDER_HEIGHT, NAME_TAG_HEIGHT ->
+                    EntityNotes.size(entry.type());
+            default -> "";
+        };
     }
 
     /** Lengths, in blocks; their tooltips add pixels. Volume is cubic, so it has none. */
