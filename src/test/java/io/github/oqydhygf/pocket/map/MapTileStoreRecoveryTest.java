@@ -578,6 +578,46 @@ final class MapTileStoreRecoveryTest {
     }
 
     @Test
+    void lodsOfATileSavedJustBeforeACrashAreRedrawnOnTheNextOpen() throws Exception {
+        Path tile;
+        Path marker;
+        try (MapTileStore store = open("crash")) {
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            store.flush();
+            tile = store.tilePath(DIM, 0, 0);
+            marker =
+                    store.worldDirectory()
+                            .resolve(MapTileStore.dimensionFolderName(DIM))
+                            .resolve("lod-palette.txt");
+        }
+        try (MapTileStore store = open("crash")) {
+            store.flush();
+            assertTrue(Files.isRegularFile(marker));
+        }
+        // The tile is saved, and the game stops before its LOD parents are drawn: the store is
+        // left as it is, never flushed or closed.
+        byte[] before = Files.readAllBytes(tile);
+        MapTileStore crashed = open("crash");
+        assertNotNull(awaitTile(crashed, 0, 0));
+        crashed.putChunk(DIM, 0, 0, STONE, 0, H64, 0, 2L);
+        crashed.saveDirtyAsync(Integer.MAX_VALUE);
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (Arrays.equals(before, Files.readAllBytes(tile)) && System.nanoTime() < deadline) {
+            Thread.sleep(2);
+        }
+        assertEquals(1, crashed.pendingLodTiles(), "Its LOD parents wait for the usual delay");
+        assertFalse(Files.exists(marker), "The marker is off disk while they wait");
+
+        try (MapTileStore store = open("crash")) {
+            store.flush();
+            int[] pixels = MapTile.readLodFile(store.lodPath(DIM, 1, 0, 0), 1, 0, 0);
+            LodImagesTest.assertSameLook(unlit(MapColor.STONE), pixels[0], "tile saved last");
+            assertTrue(Files.isRegularFile(marker));
+        }
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
     void fullLodRebuildRedrawsEveryTileWithTheNewPalette() throws Exception {
         try (MapTileStore store = open("palette")) {
             for (int tx = 0; tx < 40; tx++) store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, 1L);

@@ -50,6 +50,8 @@ import org.jspecify.annotations.Nullable;
  * <p>LOD updates are coalesced: saved level-0 tiles queue their snapshot, and the pyramid is
  * rebuilt in batches (each parent read and written once per batch) at most every {@value
  * #LOD_REBUILD_DELAY_SECONDS} seconds, or immediately on {@link #flush} / {@link #rebuildLodsNow}.
+ * Meanwhile the dimension's LOD marker is off disk, so a game that stops before they are rebuilt
+ * has the whole pyramid redrawn on the next open.
  */
 public final class MapTileStore implements AutoCloseable {
     public static final int MAX_LOD = 7;
@@ -275,6 +277,9 @@ public final class MapTileStore implements AutoCloseable {
     private final ExecutorService writer;
     // Writer only. Incremental saves can fail between slices of a full rebuild.
     private final Set<String> incompleteLods = new HashSet<>();
+    // Writer only. Markers taken off disk while saved tiles wait for their LOD parents, and what
+    // to put back once they are drawn (null for nothing).
+    private final Map<String, @Nullable String> heldLodMarkers = new HashMap<>();
 
     /**
      * Tiles waiting to be read, taken by the reader threads best first: those whose stashed chunks
@@ -361,6 +366,8 @@ public final class MapTileStore implements AutoCloseable {
     private final LinkedHashMap<TileKey, MapTile.Snapshot> pendingLodSources =
             new LinkedHashMap<>();
     private long lodPendingSinceNanos;
+    // Dimensions whose LOD marker is held off disk until pendingLodSources has been drawn.
+    private final Set<String> lodMarkersHeld = new HashSet<>();
 
     private long maxBytes;
     private long usedBytes;
@@ -458,6 +465,7 @@ public final class MapTileStore implements AutoCloseable {
         pendingLodSources.clear();
         lodPendingSinceNanos = 0L;
         for (String dimension : List.copyOf(dimensions)) startFullLodRebuild(dimension);
+        releaseLodMarkers();
     }
 
     /**
@@ -481,6 +489,50 @@ public final class MapTileStore implements AutoCloseable {
         } catch (IOException | RuntimeException exception) {
             warning.accept("Could not clear map LOD marker: " + exception.getMessage());
         }
+    }
+
+    /**
+     * Takes a dimension's marker off disk before a tile whose LOD parents change is saved: should
+     * the game stop before they are drawn, the next open redraws the whole pyramid.
+     */
+    private void holdLodMarkerOnWriter(String dimension) {
+        if (heldLodMarkers.containsKey(dimension)) return;
+        Path marker = worldDir.resolve(dimensionFolderName(dimension)).resolve(LOD_SIGNATURE_FILE);
+        String held = null;
+        try {
+            if (Files.isRegularFile(marker)) {
+                held = Files.readString(marker, StandardCharsets.UTF_8).trim();
+                Files.delete(marker);
+            }
+        } catch (IOException | RuntimeException exception) {
+            warning.accept("Could not clear map LOD marker: " + exception.getMessage());
+        }
+        heldLodMarkers.put(dimension, held);
+    }
+
+    /** Puts a held marker back once the LOD parents of the tiles saved meanwhile are drawn. */
+    private void releaseLodMarkerOnWriter(String dimension) {
+        String held = heldLodMarkers.remove(dimension);
+        if (held == null || incompleteLods.contains(dimension)) return;
+        try {
+            Files.writeString(
+                    worldDir.resolve(dimensionFolderName(dimension)).resolve(LOD_SIGNATURE_FILE),
+                    held,
+                    StandardCharsets.UTF_8);
+        } catch (IOException | RuntimeException exception) {
+            warning.accept("Could not restore map LOD marker: " + exception.getMessage());
+        }
+    }
+
+    /**
+     * Once no saved tile waits for its LOD parents, queues putting the held markers back behind the
+     * rebuilds that draw them.
+     */
+    private void releaseLodMarkers() {
+        if (lodMarkersHeld.isEmpty() || !pendingLodSources.isEmpty()) return;
+        List<String> held = List.copyOf(lodMarkersHeld);
+        lodMarkersHeld.clear();
+        pendingWriteFutures.add(writer.submit(() -> held.forEach(this::releaseLodMarkerOnWriter)));
     }
 
     private boolean lodPaletteMatches(String dimension) {
@@ -598,6 +650,11 @@ public final class MapTileStore implements AutoCloseable {
                 return;
             }
             if (lodSignature != signature || incompleteLods.contains(dimension)) return;
+            if (heldLodMarkers.containsKey(dimension)) {
+                // Tiles saved meanwhile still wait for their parents: it goes back with theirs.
+                heldLodMarkers.put(dimension, lodMarker(signature));
+                return;
+            }
             Path folder = worldDir.resolve(dimensionFolderName(dimension));
             Files.createDirectories(folder);
             Files.writeString(
@@ -1428,6 +1485,7 @@ public final class MapTileStore implements AutoCloseable {
     public void rebuildLodsNow() {
         if (closed) return;
         while (!pendingLodSources.isEmpty()) submitLodRebuild(LOD_BATCH_TILES);
+        releaseLodMarkers();
     }
 
     private void submitLodRebuild(int maxTiles) {
@@ -1453,6 +1511,7 @@ public final class MapTileStore implements AutoCloseable {
                                 }
                             }));
         }
+        releaseLodMarkers();
     }
 
     /**
@@ -1560,9 +1619,11 @@ public final class MapTileStore implements AutoCloseable {
 
     private void flushStashedOnWriter(Map<TileKey, List<PendingChunkOp>> remainingStashed) {
         LinkedHashMap<TileKey, MapTile.Snapshot> lodBatch = new LinkedHashMap<>();
+        Set<String> held = new HashSet<>();
         for (Map.Entry<TileKey, List<PendingChunkOp>> entry : remainingStashed.entrySet()) {
             TileKey key = entry.getKey();
             if (key.level != 0) continue;
+            if (held.add(key.dimension)) holdLodMarkerOnWriter(key.dimension);
             // One bad tile must not cost the stashed chunks of the others.
             try {
                 MapTile.Snapshot snap = flushStashedTileOnWriter(key, entry.getValue());
@@ -1582,8 +1643,10 @@ public final class MapTileStore implements AutoCloseable {
                 rebuildLodsOnWriter(lodBatch, false);
             } catch (RuntimeException exception) {
                 warning.accept("Could not update map LODs: " + exception.getMessage());
+                return;
             }
         }
+        held.forEach(this::releaseLodMarkerOnWriter);
     }
 
     /**
@@ -1629,6 +1692,9 @@ public final class MapTileStore implements AutoCloseable {
         if (updateLod) {
             if (pendingLodSources.isEmpty()) lodPendingSinceNanos = System.nanoTime();
             pendingLodSources.put(key, snap);
+            if (lodMarkersHeld.add(key.dimension)) {
+                writer.submit(() -> holdLodMarkerOnWriter(key.dimension));
+            }
         }
         pendingWriteFutures.add(writer.submit(() -> writeTileOnWriter(key, snap)));
     }
