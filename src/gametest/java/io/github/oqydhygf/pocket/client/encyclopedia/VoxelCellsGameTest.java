@@ -5,7 +5,6 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
 import io.github.oqydhygf.pocket.client.mixin.VoxelShapeAccessor;
 import java.util.HashSet;
 import java.util.List;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -33,8 +32,7 @@ final class VoxelCellsGameTest {
     }
 
     static void verify(BlockState state, CollisionGeometry geometry) {
-        var shape =
-                state.getCollisionShape(new BlockReport.IsolatedBlockView(state), BlockPos.ZERO);
+        var shape = BlockReport.centeredCollision(state, new BlockReport.IsolatedBlockView(state));
         var grid = ((VoxelShapeAccessor) shape).pocket$voxels();
         var xs = shape.getCoords(Direction.Axis.X);
         var ys = shape.getCoords(Direction.Axis.Y);

@@ -10,7 +10,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.locale.Language;
@@ -122,8 +121,8 @@ public final class BlockEncyclopedia {
             VoxelShape shape = preparedShapes.get(state);
             if (shape == null) {
                 shape =
-                        state.getCollisionShape(
-                                new BlockReport.IsolatedBlockView(state), BlockPos.ZERO);
+                        BlockReport.centeredCollision(
+                                state, new BlockReport.IsolatedBlockView(state));
                 preparedShapes.put(state, shape);
             }
             if (shapes.containsKey(shape)) return true;

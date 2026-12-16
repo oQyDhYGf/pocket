@@ -316,6 +316,8 @@ final class BlockPropertyAuditGameTest {
         number(index, BlockMetric.BOTTOM_GAP, 0, Blocks.HONEY_BLOCK.defaultBlockState());
         number(index, BlockMetric.SIDE_GAP, 1, Blocks.HONEY_BLOCK.defaultBlockState());
         number(index, BlockMetric.HEIGHT, 24, Blocks.OAK_FENCE.defaultBlockState());
+        // Bamboo is offset by its position; it measures as if centered.
+        number(index, BlockMetric.SIDE_GAP, 6.5, Blocks.BAMBOO.defaultBlockState());
 
         BlockState wetRoots =
                 Blocks.MANGROVE_ROOTS

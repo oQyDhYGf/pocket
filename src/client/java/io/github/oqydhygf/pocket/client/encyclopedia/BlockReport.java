@@ -28,6 +28,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -147,9 +148,7 @@ public final class BlockReport {
                                 || block instanceof ScaffoldingBlock);
         try {
             VoxelShape shape =
-                    preparedShape == null
-                            ? state.getCollisionShape(view, BlockPos.ZERO)
-                            : preparedShape;
+                    preparedShape == null ? centeredCollision(state, view) : preparedShape;
             geometry = shapes.computeIfAbsent(shape, CollisionGeometry::from);
             values.put(BlockMetric.COLLISION, MetricValue.flag(!shape.isEmpty()));
             values.put(BlockMetric.FULL_CUBE, MetricValue.flag(Block.isShapeFullBlock(shape)));
@@ -230,6 +229,16 @@ public final class BlockReport {
                     metric,
                     UiText.format("Query unavailable: %s", exception.getClass().getSimpleName()));
         }
+    }
+
+    /**
+     * The collision shape without the random offset some plants get from their position, such as
+     * bamboo and pointed dripstone, so they measure as if centered.
+     */
+    static VoxelShape centeredCollision(BlockState state, BlockGetter view) {
+        VoxelShape shape = state.getCollisionShape(view, BlockPos.ZERO);
+        Vec3 offset = state.getOffset(BlockPos.ZERO);
+        return offset.equals(Vec3.ZERO) ? shape : shape.move(offset.reverse());
     }
 
     /**
