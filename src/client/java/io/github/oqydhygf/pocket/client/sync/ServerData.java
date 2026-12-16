@@ -72,6 +72,10 @@ public final class ServerData {
     // Loot tables are the same in every dimension, so reports last until a reload or disconnecting.
     private final Map<EntityType<?>, SyncPayloads.LootReport> loot = new HashMap<>();
     private final Set<EntityType<?>> lootRequested = new HashSet<>();
+
+    /** The connection the drops and requests belong to; another connection starts over. */
+    private Object lootConnection;
+
     // What the server's settings let this player get; servers that never say allow everything.
     private SyncPayloads.Access access = SyncPayloads.Access.ALL;
 
@@ -166,6 +170,13 @@ public final class ServerData {
 
     /** The server's drops for a type, asking for them the first time; null until they arrive. */
     public SyncPayloads.@Nullable LootReport loot(EntityType<?> type) {
+        // A request the last world never answered must not stop this one from asking.
+        Object connection = Minecraft.getInstance().getConnection();
+        if (connection != lootConnection) {
+            loot.clear();
+            lootRequested.clear();
+            lootConnection = connection;
+        }
         var report = loot.get(type);
         if (report == null && lootAvailable() && lootRequested.add(type))
             ClientPlayNetworking.send(new SyncPayloads.LootRequest(type));
