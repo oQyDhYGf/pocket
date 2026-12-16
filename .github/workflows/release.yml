@@ -7,7 +7,11 @@ on:
 permissions:
   contents: write
 jobs:
+  client-tests:
+    uses: ./.github/workflows/client-tests.yml
   release:
+    # A release must also pass the game tests, which build does not run.
+    needs: client-tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

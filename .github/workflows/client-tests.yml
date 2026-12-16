@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # The release workflow runs these before it publishes anything.
+  workflow_call:
   schedule:
     - cron: '17 4 * * 1'
 concurrency:
