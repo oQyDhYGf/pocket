@@ -153,8 +153,18 @@ class WrappedTextField extends AbstractWidget {
 
     void setCursor(int position, boolean select) {
         cursor = Math.clamp(position, 0, value.length());
+        // Never between the two halves of a character such as an emoji.
+        if (cursor > 0
+                && cursor < value.length()
+                && Character.isLowSurrogate(value.charAt(cursor))
+                && Character.isHighSurrogate(value.charAt(cursor - 1))) cursor--;
         if (!select) anchor = cursor;
         reveal();
+    }
+
+    /** The position a whole character away, so an emoji is never split. */
+    private int step(int from, int direction) {
+        return Util.offsetByCodepoints(value, from, direction);
     }
 
     private void invalidate() {
@@ -374,21 +384,20 @@ class WrappedTextField extends AbstractWidget {
         }
         switch (event.key()) {
             case GLFW.GLFW_KEY_BACKSPACE -> {
-                if (cursor == anchor) anchor = word ? wordLeft(cursor) : Math.max(0, cursor - 1);
+                if (cursor == anchor) anchor = word ? wordLeft(cursor) : step(cursor, -1);
                 replaceSelection("");
             }
             case GLFW.GLFW_KEY_DELETE -> {
-                if (cursor == anchor)
-                    anchor = word ? wordRight(cursor) : Math.min(value.length(), cursor + 1);
+                if (cursor == anchor) anchor = word ? wordRight(cursor) : step(cursor, 1);
                 replaceSelection("");
             }
             case GLFW.GLFW_KEY_LEFT -> {
                 if (!select && cursor != anchor) setCursor(Math.min(cursor, anchor), false);
-                else setCursor(word ? wordLeft(cursor) : cursor - 1, select);
+                else setCursor(word ? wordLeft(cursor) : step(cursor, -1), select);
             }
             case GLFW.GLFW_KEY_RIGHT -> {
                 if (!select && cursor != anchor) setCursor(Math.max(cursor, anchor), false);
-                else setCursor(word ? wordRight(cursor) : cursor + 1, select);
+                else setCursor(word ? wordRight(cursor) : step(cursor, 1), select);
             }
             case GLFW.GLFW_KEY_UP -> {
                 if (lineOf(cursor) == 0 && !select) return false;
