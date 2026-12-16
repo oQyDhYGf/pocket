@@ -3538,6 +3538,15 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         var server = game.getServer();
         String nether = "minecraft:the_nether";
         String caves = MapTileStore.cavesKey(nether);
+        // The menu's map is left through the waypoint list, as its teleport button does.
+        context.runOnClient(client -> PocketClient.settingsHub().reopen(null));
+        context.waitForScreen(MapScreen.class);
+        context.runOnClient(
+                client ->
+                        client.gui.setScreen(new WaypointsScreen((MapScreen) client.gui.screen())));
+        context.waitForScreen(WaypointsScreen.class);
+        context.waitTicks(2);
+        context.setScreen(() -> null);
         server.runCommand("execute in minecraft:the_nether run tp @a 8 75 8 0 0");
         game.getConnection().waitForClientboundPackets();
         context.waitFor(

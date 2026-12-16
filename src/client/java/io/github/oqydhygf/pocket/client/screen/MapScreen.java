@@ -754,6 +754,14 @@ public final class MapScreen extends Screen {
         super.removed();
     }
 
+    /**
+     * A screen drawn over this map has been removed. When it went anywhere but back to the map (the
+     * waypoint list teleports, or opens chat), the map is left too, as if it had been closed.
+     */
+    void coverRemoved() {
+        minecraft.schedule(this::leaveUnlessCovered);
+    }
+
     private void leaveUnlessCovered() {
         Screen shown = minecraft.gui.screen();
         if (shown != null && OverlayScreen.root(shown) == this) {

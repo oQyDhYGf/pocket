@@ -87,4 +87,10 @@ abstract class ModalOverlayScreen extends Screen implements OverlayScreen {
     public void onClose() {
         minecraft.gui.setScreen(parent);
     }
+
+    @Override
+    public void removed() {
+        if (OverlayScreen.root(this) instanceof MapScreen map) map.coverRemoved();
+        super.removed();
+    }
 }

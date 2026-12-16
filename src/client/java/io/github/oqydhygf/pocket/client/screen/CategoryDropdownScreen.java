@@ -232,6 +232,12 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
         if (parent.children().contains(currentAnchor)) parent.setFocused(currentAnchor);
     }
 
+    @Override
+    public void removed() {
+        if (OverlayScreen.root(this) instanceof MapScreen map) map.coverRemoved();
+        super.removed();
+    }
+
     private final class DropdownList extends StyledList<OptionRow> {
         @Override
         protected void extractListBackground(GuiGraphicsExtractor graphics) {
