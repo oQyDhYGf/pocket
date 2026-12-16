@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -115,5 +118,23 @@ class AtomicFilesTest {
                 out -> out.write("new".getBytes(StandardCharsets.UTF_8)));
         assertEquals("new", Files.readString(file));
         assertEquals(List.of("tile.umap"), files());
+    }
+
+    @Test
+    void deletesOnlyStaleTemporariesOfTheGivenNames() throws IOException {
+        FileTime old = FileTime.from(Instant.now().minus(Duration.ofHours(1)));
+        for (String name : List.of("scan-1.tmp", "other-2.tmp", "scan-3.dat", "scan-.tmp")) {
+            Files.setLastModifiedTime(Files.createFile(directory.resolve(name)), old);
+        }
+        Files.createFile(directory.resolve("scan-4.tmp"));
+        Files.setLastModifiedTime(Files.createDirectory(directory.resolve("scan-5.tmp")), old);
+        AtomicFiles.deleteStaleTemporaries(directory, "scan-", ".tmp", Duration.ofMinutes(10));
+        assertEquals(
+                List.of("other-2.tmp", "scan-.tmp", "scan-3.dat", "scan-4.tmp", "scan-5.tmp"),
+                files());
+        assertDoesNotThrow(
+                () ->
+                        AtomicFiles.deleteStaleTemporaries(
+                                directory.resolve("missing"), "scan-", ".tmp", Duration.ZERO));
     }
 }

@@ -286,6 +286,8 @@ public final class ScanStore implements AutoCloseable {
         files = new ScanFile(directory, warning);
         this.warning = warning;
         this.writer = writer;
+        // On the writer, so it is done before the first save and cannot meet one of this store's.
+        writer.submit(files::deleteStaleTemporaries);
     }
 
     public State loadState(String world) {

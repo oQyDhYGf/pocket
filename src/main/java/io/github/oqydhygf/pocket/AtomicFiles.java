@@ -5,10 +5,13 @@ import java.io.OutputStream;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 
 /**
  * Replaces files in one step: the new content goes to a temporary file beside the target, which is
@@ -120,6 +123,36 @@ public final class AtomicFiles {
             channel.force(true);
         } catch (IOException | UnsupportedOperationException ignored) {
             // Best effort: the file's own content is already on disk.
+        }
+    }
+
+    /**
+     * Deletes the temporary files named {@code prefix…suffix} in {@code folder} that last changed
+     * longer than {@code age} ago, left by writes a crash interrupted. Newer ones are kept: another
+     * game sharing the folder may still be writing them. Anything that fails is skipped.
+     */
+    public static void deleteStaleTemporaries(
+            Path folder, String prefix, String suffix, Duration age) {
+        long cutoff = System.currentTimeMillis() - age.toMillis();
+        DirectoryStream.Filter<Path> named =
+                path -> {
+                    String name = path.getFileName().toString();
+                    return name.length() > prefix.length() + suffix.length()
+                            && name.startsWith(prefix)
+                            && name.endsWith(suffix)
+                            && Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS);
+                };
+        try (DirectoryStream<Path> temporaries = Files.newDirectoryStream(folder, named)) {
+            for (Path temporary : temporaries) {
+                try {
+                    if (Files.getLastModifiedTime(temporary).toMillis() < cutoff)
+                        Files.deleteIfExists(temporary);
+                } catch (IOException ignored) {
+                    // Gone already, or not ours to delete.
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // No folder yet, or one that cannot be listed: nothing to clean.
         }
     }
 

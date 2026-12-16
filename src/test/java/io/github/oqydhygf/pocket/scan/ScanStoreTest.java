@@ -7,7 +7,10 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
@@ -349,6 +352,19 @@ class ScanStoreTest {
             assertTrue(store.loadState("world").queried().isEmpty());
             assertTrue(store.loadState("world").colors().isEmpty());
         }
+    }
+
+    @Test
+    void openingDeletesTheTemporariesOfInterruptedSaves() throws Exception {
+        Path stale = Files.createFile(directory.resolve("scan-1.tmp"));
+        Files.setLastModifiedTime(stale, FileTime.from(Instant.now().minus(Duration.ofHours(1))));
+        Path recent = Files.createFile(directory.resolve("scan-2.tmp"));
+        try (ScanStore store = new ScanStore(directory, message -> fail(message))) {
+            save(store, "world", Map.of());
+            assertTrue(store.flush());
+        }
+        assertFalse(Files.exists(stale), "A temporary left by a crash must be deleted");
+        assertTrue(Files.exists(recent), "A temporary that may be written now must be kept");
     }
 
     private static ScanStore.SaveHandle save(

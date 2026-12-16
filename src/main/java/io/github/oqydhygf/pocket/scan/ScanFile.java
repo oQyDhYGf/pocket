@@ -16,6 +16,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
@@ -111,6 +112,12 @@ final class ScanFile {
     private static final int VERSION = 2;
 
     private static final int VERSION_1 = 1;
+
+    private static final String TEMPORARY_PREFIX = "scan-", TEMPORARY_SUFFIX = ".tmp";
+
+    /** Long enough that no write still under way is this old. */
+    private static final Duration STALE_TEMPORARY = Duration.ofMinutes(10);
+
     private final Path directory;
     private final Consumer<String> warning;
     private final InputOpener input;
@@ -129,6 +136,12 @@ final class ScanFile {
         this.directory = directory;
         this.warning = warning;
         this.input = input;
+    }
+
+    /** Deletes the temporary files of writes that a crash interrupted. */
+    void deleteStaleTemporaries() {
+        AtomicFiles.deleteStaleTemporaries(
+                directory, TEMPORARY_PREFIX, TEMPORARY_SUFFIX, STALE_TEMPORARY);
     }
 
     boolean writable(String world) {
@@ -360,8 +373,8 @@ final class ScanFile {
         budget.entries(checkedCount(data.scans().size(), ScanStore.MAX_SAVED_SCANS));
         AtomicFiles.write(
                 path(world),
-                "scan-",
-                ".tmp",
+                TEMPORARY_PREFIX,
+                TEMPORARY_SUFFIX,
                 raw -> {
                     try (DataOutputStream output =
                             new DataOutputStream(
