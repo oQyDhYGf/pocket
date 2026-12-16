@@ -116,13 +116,23 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     TRACKING_RANGE(
             Group.SPAWNING,
             UiText.mark("Tracking range"),
-            UiText.mark("How far away players receive it, in blocks."),
-            entry -> MetricValue.number(entry.type().clientTrackingRange() * 16)),
+            UiText.mark(
+                    "How far away players receive it, in blocks, measured horizontally. The server's view distance caps it."),
+            // Markers exist only on the server.
+            entry ->
+                    entry.type() == EntityTypes.MARKER
+                            ? new MetricValue(Double.NaN, Double.NaN, UiText.text("Never sent"))
+                            : MetricValue.number(entry.type().clientTrackingRange() * 16)),
     UPDATE_INTERVAL(
             Group.SPAWNING,
             UiText.mark("Update interval"),
             UiText.mark("Ticks between position updates."),
-            entry -> MetricValue.number(entry.type().updateInterval())),
+            // Hanging and static entities send updates only when something changes.
+            entry ->
+                    entry.type().updateInterval() == Integer.MAX_VALUE
+                            ? new MetricValue(
+                                    Double.NaN, Double.NaN, UiText.text("Only when changed"))
+                            : MetricValue.number(entry.type().updateInterval())),
     FIRE_IMMUNE(
             Group.SPAWNING,
             UiText.mark("Fire immune"),
@@ -173,8 +183,8 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
             true),
     SAVED(
             Group.SPAWNING,
-            UiText.mark("Saved with the world"),
-            "",
+            UiText.mark("Saved with chunks"),
+            UiText.mark("Stored in the chunk it is in. Players are saved separately."),
             entry -> MetricValue.flag(entry.type().canSerialize()),
             true);
 
