@@ -434,7 +434,7 @@ public final class EntityEncyclopediaScreen extends Screen {
                                     attribute.key().identifier().toString()));
             } else
                 for (EntityMetric metric : EntityMetric.values())
-                    if (metric.group() == group) cells.add(cell(entry, metric));
+                    if (metric.section() == group) cells.add(cell(entry, metric));
             EncyclopediaRows.addCells(rows, font, details, cells, width);
         }
         details.populate(rows);

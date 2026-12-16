@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.Locale;
 import java.util.function.Function;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.MobCategory;
@@ -8,7 +9,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 
 /** Sortable entity facts; sizes are in blocks. */
-public enum EntityMetric {
+public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entry> {
     WIDTH(Group.SIZE, UiText.mark("Width"), "", entry -> size(entry.width())),
     LENGTH(
             Group.SIZE,
@@ -194,10 +195,21 @@ public enum EntityMetric {
         this.binary = binary;
     }
 
-    public Group group() {
+    public Group section() {
         return group;
     }
 
+    @Override
+    public String id() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+
+    @Override
+    public String group() {
+        return group.label;
+    }
+
+    @Override
     public String label() {
         return UiText.text(label);
     }
@@ -207,8 +219,20 @@ public enum EntityMetric {
         return label;
     }
 
+    @Override
     public String description() {
         return description.isEmpty() ? "" : UiText.text(description);
+    }
+
+    @Override
+    public Kind kind() {
+        return binary ? Kind.FLAG : Kind.NUMBER;
+    }
+
+    @Override
+    public Unit unit() {
+        if (length()) return Unit.BLOCKS;
+        return this == UPDATE_INTERVAL ? Unit.TICKS : Unit.NONE;
     }
 
     public boolean binary() {
@@ -220,7 +244,8 @@ public enum EntityMetric {
         return group == Group.SIZE && !binary && this != VOLUME;
     }
 
-    MetricValue value(EntityEncyclopedia.Entry entry) {
+    @Override
+    public MetricValue value(EntityEncyclopedia.Entry entry) {
         try {
             return value.apply(entry);
         } catch (RuntimeException exception) {

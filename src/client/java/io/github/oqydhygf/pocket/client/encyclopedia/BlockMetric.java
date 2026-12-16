@@ -1,9 +1,10 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.Locale;
 
 /** The index schema also supplies the labels and explanations used by the screens. */
-public enum BlockMetric {
+public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
     LIGHT("Light level", "Light", false, "Light emitted by this state, from 0 to 15."),
     SPAWNABLE(
             "Spawnable on",
@@ -138,10 +139,17 @@ public enum BlockMetric {
         this.description = description;
     }
 
+    @Override
+    public String id() {
+        return name().toLowerCase(Locale.ROOT);
+    }
+
+    @Override
     public String label() {
         return UiText.text(label);
     }
 
+    @Override
     public String group() {
         return group;
     }
@@ -150,7 +158,26 @@ public enum BlockMetric {
         return binary;
     }
 
+    @Override
     public String description() {
         return UiText.text(description);
+    }
+
+    @Override
+    public Kind kind() {
+        return binary ? Kind.FLAG : Kind.NUMBER;
+    }
+
+    @Override
+    public Unit unit() {
+        return switch (this) {
+            case WIDTH, HEIGHT, DEPTH, TOP_GAP, BOTTOM_GAP, SIDE_GAP -> Unit.PIXELS;
+            default -> Unit.NONE;
+        };
+    }
+
+    @Override
+    public MetricValue value(BlockReport report) {
+        return report.value(this);
     }
 }
