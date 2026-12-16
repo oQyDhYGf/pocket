@@ -56,6 +56,7 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
             BlockPropertyAuditGameTest.checkTitleValues(context, titleValues);
             inWorld(context);
             BlockPropertyAuditGameTest.pistonAdhesion(context, game);
+            BlockPropertyAuditGameTest.worldMechanics(context, game);
         }
     }
 

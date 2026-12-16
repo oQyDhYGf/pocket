@@ -14,13 +14,18 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.AABB;
 
 /**
  * Independent examples for every metric, plus vanilla piston resolution for every registry state.
@@ -254,7 +259,15 @@ final class BlockPropertyAuditGameTest {
         flag(index, BlockMetric.OPAQUE, false, Blocks.GLASS, Blocks.TINTED_GLASS);
         flag(index, BlockMetric.FLAMMABLE, true, Blocks.OAK_PLANKS);
         flag(index, BlockMetric.FLAMMABLE, false, Blocks.STONE);
-        flag(index, BlockMetric.FLUSHED, true, Blocks.TORCH, Blocks.DANDELION, Blocks.COBWEB);
+        flag(
+                index,
+                BlockMetric.FLUSHED,
+                true,
+                Blocks.TORCH,
+                Blocks.DANDELION,
+                Blocks.COBWEB,
+                Blocks.CARROTS,
+                Blocks.MOSS_CARPET);
         flag(
                 index,
                 BlockMetric.FLUSHED,
@@ -263,6 +276,7 @@ final class BlockPropertyAuditGameTest {
                 Blocks.OAK_SLAB,
                 Blocks.MANGROVE_ROOTS,
                 Blocks.LADDER,
+                Blocks.CHORUS_FLOWER,
                 Blocks.WATER);
         flag(index, BlockMetric.BLOCKS_MOTION, true, Blocks.STONE);
         flag(index, BlockMetric.BLOCKS_MOTION, false, Blocks.COBWEB);
@@ -387,6 +401,147 @@ final class BlockPropertyAuditGameTest {
                     Pocket.LOGGER.info(
                             "Verified slime/honey piston adhesion for {} registry states",
                             expected.size());
+                });
+    }
+
+    /**
+     * Runs real water and piston logic against every registry state, then compares the results with
+     * "Gets flushed" and "Movable". Water is tried from each side and from above.
+     */
+    static void worldMechanics(ClientGameTestContext context, TestSingleplayerContext game) {
+        record Outcome(boolean flushed, boolean pushed) {}
+        Map<BlockState, Outcome> outcomes =
+                game.getServer()
+                        .computeOnServer(
+                                server -> {
+                                    var level = server.overworld();
+                                    BlockPos target = new BlockPos(8, 168, 8);
+                                    var box = new AABB(target).inflate(4);
+                                    Map<BlockPos, BlockState> original = new HashMap<>();
+                                    for (BlockPos pos :
+                                            BlockPos.betweenClosed(
+                                                    target.offset(-3, -3, -3),
+                                                    target.offset(3, 3, 3)))
+                                        original.put(pos.immutable(), level.getBlockState(pos));
+                                    int quiet =
+                                            Block.UPDATE_KNOWN_SHAPE
+                                                    | Block.UPDATE_SKIP_ON_PLACE
+                                                    | Block.UPDATE_SUPPRESS_DROPS
+                                                    | Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+                                    BlockState stone = Blocks.STONE.defaultBlockState();
+                                    BlockState air = Blocks.AIR.defaultBlockState();
+                                    BlockState water = Blocks.WATER.defaultBlockState();
+                                    BlockState piston =
+                                            Blocks.PISTON
+                                                    .defaultBlockState()
+                                                    .setValue(
+                                                            PistonBaseBlock.FACING, Direction.EAST);
+                                    Direction[] sources = {
+                                        Direction.NORTH,
+                                        Direction.SOUTH,
+                                        Direction.EAST,
+                                        Direction.WEST,
+                                        Direction.UP
+                                    };
+                                    Map<BlockState, Outcome> results = new HashMap<>();
+                                    try {
+                                        for (BlockPos pos :
+                                                BlockPos.betweenClosed(
+                                                        target.offset(-2, -2, -2),
+                                                        target.offset(2, 2, 2)))
+                                            level.setBlock(pos, stone, quiet);
+                                        for (Block block : BuiltInRegistries.BLOCK) {
+                                            for (BlockState state :
+                                                    block.getStateDefinition()
+                                                            .getPossibleStates()) {
+                                                if (state.isAir()
+                                                        || !state.getFluidState().isEmpty())
+                                                    continue;
+                                                // Stone walls leave the target as the only way
+                                                // the source can spread.
+                                                boolean flushed = false;
+                                                for (Direction side : sources) {
+                                                    BlockPos source = target.relative(side);
+                                                    level.setBlock(target, state, quiet);
+                                                    level.setBlock(source, water, quiet);
+                                                    level.getFluidState(source)
+                                                            .tick(level, source, water);
+                                                    BlockState after = level.getBlockState(target);
+                                                    flushed =
+                                                            !after.is(block)
+                                                                    && after.getFluidState()
+                                                                            .is(
+                                                                                    Fluids
+                                                                                            .FLOWING_WATER);
+                                                    level.setBlock(source, stone, quiet);
+                                                    level.setBlock(target, stone, quiet);
+                                                    if (flushed) break;
+                                                }
+                                                // An empty neighborhood keeps slime and honey
+                                                // from pulling stone into the push.
+                                                for (Direction side : Direction.values())
+                                                    level.setBlock(
+                                                            target.relative(side),
+                                                            side == Direction.WEST ? piston : air,
+                                                            quiet);
+                                                level.setBlock(target, state, quiet);
+                                                var resolver =
+                                                        new PistonStructureResolver(
+                                                                level,
+                                                                target.west(),
+                                                                Direction.EAST,
+                                                                true);
+                                                boolean pushed =
+                                                        resolver.resolve()
+                                                                && resolver.getToPush()
+                                                                        .contains(target);
+                                                for (Direction side : Direction.values())
+                                                    level.setBlock(
+                                                            target.relative(side), stone, quiet);
+                                                level.setBlock(target, stone, quiet);
+                                                results.put(state, new Outcome(flushed, pushed));
+                                                level.getEntitiesOfClass(ItemEntity.class, box)
+                                                        .forEach(Entity::discard);
+                                            }
+                                        }
+                                    } finally {
+                                        original.forEach(
+                                                (pos, state) -> level.setBlock(pos, state, quiet));
+                                        level.getEntitiesOfClass(ItemEntity.class, box)
+                                                .forEach(Entity::discard);
+                                    }
+                                    return results;
+                                });
+        context.runOnClient(
+                client -> {
+                    var index = BlockEncyclopedia.instance();
+                    var mismatches = new ArrayList<String>();
+                    outcomes.forEach(
+                            (state, outcome) -> {
+                                var report = index.report(state);
+                                if (report.value(BlockMetric.FLUSHED).yes() != outcome.flushed())
+                                    mismatches.add(
+                                            "flushed " + state + " world=" + outcome.flushed());
+                                if (report.value(BlockMetric.MOVABLE).yes() != outcome.pushed())
+                                    mismatches.add(
+                                            "movable " + state + " world=" + outcome.pushed());
+                            });
+                    mismatches.sort(null);
+                    Pocket.LOGGER.info(
+                            "World mechanics: {} states, {} mismatches",
+                            outcomes.size(),
+                            mismatches.size());
+                    mismatches.stream()
+                            .limit(400)
+                            .forEach(line -> Pocket.LOGGER.warn("  {}", line));
+                    check(
+                            mismatches.isEmpty(),
+                            mismatches.size()
+                                    + " states disagree with real water or piston behavior; first: "
+                                    + String.join(
+                                            "; ",
+                                            mismatches.subList(
+                                                    0, Math.min(20, mismatches.size()))));
                 });
     }
 
