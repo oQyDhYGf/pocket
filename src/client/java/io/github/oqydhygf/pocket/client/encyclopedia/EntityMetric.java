@@ -4,6 +4,7 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.util.Locale;
 import java.util.function.Function;
 import net.minecraft.world.entity.EntityAttachment;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
@@ -124,18 +125,24 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     FRIENDLY(
             Group.SPAWNING,
             UiText.mark("Spawns in Peaceful"),
-            "",
-            // Misc types (villagers, golems, objects) are outside natural mob spawning.
+            UiText.mark(
+                    "Natural spawning can place it when the difficulty is Peaceful. Monsters also need the spawn_monsters game rule."),
+            // Misc types (villagers, golems, objects) are outside natural mob spawning. Peaceful
+            // stops only the types marked for it, not the whole monster category.
             entry ->
                     entry.category() == MobCategory.MISC
                             ? MetricValue.unavailable()
-                            : MetricValue.flag(entry.category().isFriendly()),
+                            : MetricValue.flag(entry.type().isAllowedInPeaceful()),
             true),
     PEACEFUL(
             Group.SPAWNING,
             UiText.mark("Stays in Peaceful"),
-            "",
-            entry -> MetricValue.flag(entry.type().isAllowedInPeaceful()),
+            UiText.mark("Not removed when the difficulty is Peaceful."),
+            // Shulker bullets remove themselves on Peaceful although their type allows it.
+            entry ->
+                    MetricValue.flag(
+                            entry.type().isAllowedInPeaceful()
+                                    && entry.type() != EntityTypes.SHULKER_BULLET),
             true),
     SPAWNS_FAR(
             Group.SPAWNING,
