@@ -290,7 +290,7 @@ public final class SavedScansScreen extends Screen {
                     PocketStyle.fit(font, status(scan), x + w - textX - 6),
                     textX,
                     y + 16,
-                    scan.pendingChunks() > 0 || scan.scanning() ? PENDING : PocketStyle.MUTED,
+                    unfinished(scan) ? PENDING : PocketStyle.MUTED,
                     false);
             graphics.text(
                     font,
@@ -756,7 +756,7 @@ public final class SavedScansScreen extends Screen {
         String title = name(scan).getString();
         String progress = status(scan);
         String dimension = MapScreen.dimensionName(scan.dimension());
-        int statusColor = scan.pendingChunks() > 0 || scan.scanning() ? PENDING : ACCENT;
+        int statusColor = unfinished(scan) ? PENDING : ACCENT;
         return new PocketList.Row(
                         44,
                         (row, graphics, mouseX, mouseY, hovered, delta) -> {
@@ -855,7 +855,12 @@ public final class SavedScansScreen extends Screen {
             return UiText.format(
                     "%s blocks · %s chunks remaining", scan.marks(), scan.pendingChunks());
         if (scan.scanning()) return UiText.text("Scanning loaded chunks…");
+        if (scan.stopped()) return UiText.format("%s blocks · Stopped: storage full", scan.marks());
         return UiText.format("%s blocks · Complete", scan.marks());
+    }
+
+    private static boolean unfinished(SavedScan scan) {
+        return scan.pendingChunks() > 0 || scan.scanning() || scan.stopped();
     }
 
     private void updateControls() {

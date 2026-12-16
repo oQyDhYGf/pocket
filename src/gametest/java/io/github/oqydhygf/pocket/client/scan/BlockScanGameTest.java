@@ -1024,8 +1024,38 @@ public final class BlockScanGameTest implements FabricClientGameTest {
             context.runOnClient(
                     client ->
                             check(
-                                    scanner.savedScans(client).getFirst().marks() == 17 * 21,
+                                    scanner.savedScans(client).getFirst().marks() == 17 * 21
+                                            && !scanner.savedScans(client).getFirst().stopped(),
                                     "Freed storage must resume the paused area to completion"));
+            // A scan of loaded chunks has no area to resume: cut short, it reads as stopped.
+            BlockScanner.ScanId[] loaded = new BlockScanner.ScanId[1];
+            context.runOnClient(
+                    client -> {
+                        long[] used = scanner.storageUsage();
+                        scanner.storageLimits(used[0] + 8, Long.MAX_VALUE);
+                        var result = scanner.start(client, Set.of(Blocks.STONE), null);
+                        check(
+                                result.accepted(),
+                                "A scan of loaded chunks must start below the storage limit");
+                        loaded[0] = result.id();
+                    });
+            context.waitFor(
+                    client -> {
+                        scanner.tick(client);
+                        return !scanner.busy();
+                    });
+            context.runOnClient(
+                    client -> {
+                        var scan =
+                                scanner.savedScans(client).stream()
+                                        .filter(saved -> saved.id().equals(loaded[0]))
+                                        .findFirst()
+                                        .orElseThrow();
+                        check(
+                                scan.marks() > 0 && scan.stopped(),
+                                "A scan of loaded chunks cut short must read as stopped: " + scan);
+                        scanner.storageLimits(Long.MAX_VALUE, Long.MAX_VALUE);
+                    });
         } finally {
             context.runOnClient(client -> scanner.close());
             try (var paths = Files.walk(directory)) {

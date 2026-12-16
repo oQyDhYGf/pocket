@@ -33,6 +33,9 @@ final class ScanWorld {
     private List<String> indexed;
     private String indexedDimension;
     boolean storageFull;
+    // Scans of loaded chunks the storage limit stopped before they checked them all. Only known
+    // while the world stays loaded: the scan file has no place for it.
+    final Set<String> stopped = new HashSet<>();
     // Bumped on every change to marks or the scan list, so derived views (the map heatmap) know
     // when to recompute.
     long revision;

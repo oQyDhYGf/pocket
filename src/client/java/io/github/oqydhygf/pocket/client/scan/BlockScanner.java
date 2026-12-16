@@ -160,6 +160,10 @@ public final class BlockScanner {
     /** A single search, independent of other searches for the same blocks or area. */
     public record ScanId(String world, String scan) {}
 
+    /**
+     * A saved scan as the library shows it. {@code stopped} marks a scan of loaded chunks that the
+     * storage limit ended before it checked them all, which unlike an area does not resume.
+     */
     public record SavedScan(
             ScanId id,
             String dimension,
@@ -170,6 +174,7 @@ public final class BlockScanner {
             Map<String, Long> blocks,
             long pendingChunks,
             boolean scanning,
+            boolean stopped,
             boolean areaVisible,
             boolean mapVisible) {}
 
@@ -202,6 +207,7 @@ public final class BlockScanner {
                                                     scan ->
                                                             scan.world == active
                                                                     && scan.scanId.equals(key)),
+                                    active.stopped.contains(key),
                                     info.areaVisible(),
                                     info.mapVisible());
                         })
@@ -791,6 +797,7 @@ public final class BlockScanner {
 
     private void delete(ScanWorld world, String scan) {
         if (world.scans.remove(scan) == null) return;
+        world.stopped.remove(scan);
         world.scansChanged();
         pendingPreviewDirty = true;
         scans.removeIf(work -> work.world == world && work.scanId.equals(scan));
@@ -845,13 +852,21 @@ public final class BlockScanner {
         usageTick = -1;
     }
 
-    /** Keeps every mark found so far; pending areas resume once deleting scans frees space. */
+    /**
+     * Keeps every mark found so far; pending areas resume once deleting scans frees space. A scan
+     * of loaded chunks has no area to resume, so one cut short is marked stopped instead.
+     */
     private void stopForStorage(Minecraft client, ScanWorld world) {
         Set<String> stopped = new HashSet<>();
         for (ScanWork work : scans) {
             if (work.world != world) continue;
             stopped.add(work.scanId);
-            if (work.area != null) work.area.inFlight.clear();
+            if (work.area != null) {
+                work.area.inFlight.clear();
+            } else if (work.bounds == null && !work.chunks.isEmpty()) {
+                // Bounds wholly above or below the world have nothing to find in what is left.
+                world.stopped.add(work.scanId);
+            }
         }
         scans.removeIf(work -> work.world == world);
         captures.removeIf(task -> task.scan.world == world);

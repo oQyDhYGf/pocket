@@ -1084,6 +1084,7 @@
   "pocket.text.s_blocks.623368f8": "%s blocks",
   "pocket.text.s_blocks_complete.94f776ca": "%s blocks · Complete",
   "pocket.text.s_blocks_s_chunks_remaining.9d2918dd": "%s blocks · %s chunks remaining",
+  "pocket.text.s_blocks_stopped_storage_full.8a779856": "%s blocks · Stopped: storage full",
   "pocket.text.s_box.4587e799": "%s box",
   "pocket.text.s_boxes.32c7207": "%s boxes",
   "pocket.text.s_channel_0_255.e8a0a138": "%s channel: 0–255",
