@@ -621,6 +621,19 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
                                         .command()
                                         .equals("summon pig ~ ~ ~ {NoAI:1b}"),
                                 "Formatted NBT returns as one compact line"));
+        context.runOnClient(client -> CommandEditorScreen.open(client, null, "say [Server]"));
+        context.waitForScreen(CommandEditorScreen.class);
+        clickButton(context, "Edit…");
+        context.waitForScreen(CommandTextScreen.class);
+        context.clickScreenButton("Use value");
+        context.waitForScreen(CommandEditorScreen.class);
+        context.runOnClient(
+                client -> {
+                    String command = screen(client, CommandEditorScreen.class).command();
+                    check(
+                            command.equals("say [Server]"),
+                            "Messages that look like NBT return as typed: " + command);
+                });
         context.runOnClient(
                 client -> CommandEditorScreen.open(client, null, "give @a diamond_sword[bad"));
         context.waitForScreen(CommandEditorScreen.class);

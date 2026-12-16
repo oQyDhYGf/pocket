@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.oqydhygf.pocket.client.command.ArgumentKind;
 import io.github.oqydhygf.pocket.client.command.CommandSlot;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.function.Consumer;
@@ -18,12 +19,14 @@ import net.minecraft.network.chat.Component;
 
 /**
  * A large editor for NBT, text components and messages. Line breaks are only for reading: values
- * that parse as SNBT are compacted, and other text is joined onto one line.
+ * that parse as SNBT are compacted, and other text is joined onto one line. Messages are plain
+ * text, so they are never read as SNBT, even when they look like it.
  */
 final class CommandTextScreen extends Screen {
     private final Screen parent;
     private final Function<String, Component> check;
     private final Consumer<String> accept;
+    private final boolean message;
     private String value;
     private MultiLineEditBox editor;
     private ValidationFeedback feedback;
@@ -35,7 +38,8 @@ final class CommandTextScreen extends Screen {
         this.parent = parent;
         this.check = slot::check;
         this.accept = accept;
-        this.value = pretty(value);
+        this.message = ArgumentKind.message(slot.type());
+        this.value = message ? value : pretty(value);
     }
 
     @Override
@@ -71,7 +75,7 @@ final class CommandTextScreen extends Screen {
                         PocketStyle.button(
                                         UiText.component("Format"),
                                         button -> {
-                                            value = pretty(singleLine(value));
+                                            value = pretty(singleLine(value, message));
                                             editor.setValue(value, true);
                                             validate();
                                         })
@@ -102,9 +106,9 @@ final class CommandTextScreen extends Screen {
     }
 
     /** Commands are one line: SNBT is compacted and other text has its line breaks joined. */
-    static String singleLine(String text) {
+    static String singleLine(String text, boolean message) {
         if (text.indexOf('\n') < 0) return text.strip();
-        Tag tag = snbt(text);
+        Tag tag = message ? null : snbt(text);
         if (tag != null) return tag.toString();
         return String.join(
                 " ", text.lines().map(String::strip).filter(line -> !line.isEmpty()).toList());
@@ -121,9 +125,9 @@ final class CommandTextScreen extends Screen {
     }
 
     private void validate() {
-        Component error = check.apply(singleLine(value));
+        Component error = check.apply(singleLine(value, message));
         use.active = error == null;
-        format.active = snbt(value) != null;
+        format.active = !message && snbt(value) != null;
         feedback.setMessage(error == null ? Component.empty() : error);
         feedback.visible = error != null;
         editor.setHeight(Math.max(40, height - (feedback.visible ? 76 : 39) - 4 - editor.getY()));
@@ -132,7 +136,7 @@ final class CommandTextScreen extends Screen {
     private void finish() {
         validate();
         if (!use.active) return;
-        accept.accept(singleLine(value));
+        accept.accept(singleLine(value, message));
         minecraft.gui.setScreen(parent);
     }
 

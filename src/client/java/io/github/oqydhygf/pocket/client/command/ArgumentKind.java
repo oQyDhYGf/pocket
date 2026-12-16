@@ -150,6 +150,11 @@ public enum ArgumentKind {
         return type instanceof ItemPredicateArgument || type instanceof BlockPredicateArgument;
     }
 
+    /** Free text such as a chat message: used as typed, even when it looks like NBT. */
+    public static boolean message(ArgumentType<?> type) {
+        return type instanceof MessageArgument || type instanceof StringArgumentType;
+    }
+
     /** How many coordinates a position argument takes: three, or two for X and Z. */
     public static int axes(ArgumentType<?> type) {
         return type instanceof Vec2Argument
