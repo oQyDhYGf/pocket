@@ -4,6 +4,7 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.util.Locale;
 import java.util.function.Function;
 import net.minecraft.world.entity.EntityAttachment;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -45,8 +46,8 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     RIDER_HEIGHT(
             Group.SIZE,
             UiText.mark("Rider seat height"),
-            "",
-            entry -> attachmentHeight(entry, EntityAttachment.PASSENGER)),
+            UiText.mark("Where a single rider sits, above its feet. Camels are measured standing."),
+            EntityMetric::seatHeight),
     RIDING_OFFSET(
             Group.SIZE,
             UiText.mark("Riding offset"),
@@ -59,8 +60,12 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     NAME_TAG_HEIGHT(
             Group.SIZE,
             UiText.mark("Name tag height"),
-            "",
-            entry -> attachmentHeight(entry, EntityAttachment.NAME_TAG)),
+            UiText.mark("Where its name tag is drawn, above its feet."),
+            // The renderer lifts the tag half a block above the attachment point.
+            entry -> {
+                MetricValue point = attachmentHeight(entry, EntityAttachment.NAME_TAG);
+                return point.available() ? size(point.min() + 0.5) : point;
+            }),
     MAX_HEALTH(
             Group.ATTRIBUTES,
             UiText.mark("Max health"),
@@ -276,6 +281,25 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
         return Double.isFinite(value)
                 ? MetricValue.number(round(value))
                 : MetricValue.unavailable();
+    }
+
+    /**
+     * Vehicles that place riders in code rather than through their type's attachment: boats sit
+     * riders a third of the way up and rafts near the top, camels lower the seat into their back,
+     * and slimes sink a rider slightly per size. Types don't name their entity class, so these are
+     * matched by type.
+     */
+    private static MetricValue seatHeight(EntityEncyclopedia.Entry entry) {
+        double height = entry.height();
+        EntityType<?> type = entry.type();
+        if (entry.id().endsWith("_raft")) return size(height * 0.8888889F);
+        if (entry.id().endsWith("_boat")) return size(height / 3.0F);
+        if (type == EntityTypes.CAMEL || type == EntityTypes.CAMEL_HUSK)
+            return size(height - 0.375);
+        if (type == EntityTypes.SLIME
+                || type == EntityTypes.MAGMA_CUBE
+                || type == EntityTypes.SULFUR_CUBE) return size(height - 0.015625);
+        return attachmentHeight(entry, EntityAttachment.PASSENGER);
     }
 
     private static MetricValue attachmentHeight(
