@@ -229,6 +229,7 @@ public final class ExplosionGameTest implements FabricClientGameTest {
                             "Removed source snapshots must expire before they can match unrelated later bursts");
                     testMovingSources(client.level);
                     testWindBurstFilters();
+                    testLargeTntBuilds(client.level);
                     var unknown =
                             new ClientboundExplodePacket(
                                     new Vec3(80, 15, 24),
@@ -335,6 +336,33 @@ public final class ExplosionGameTest implements FabricClientGameTest {
                                 ? SoundEvents.BREEZE_WIND_CHARGE_BURST
                                 : SoundEvents.GENERIC_EXPLODE,
                 WeightedList.of());
+    }
+
+    /**
+     * A TNT build sets off thousands of blasts in a tick: each keeps its own source, past the old
+     * 512 the oldest fell out and showed as "Other", and matching stays fast.
+     */
+    private static void testLargeTntBuilds(ClientLevel level) {
+        var sources = new ExplosionSources();
+        int count = 4096;
+        Vec3[] centers = new Vec3[count];
+        for (int i = 0; i < count; i++) {
+            var tnt = EntityTypes.TNT.create(level, EntitySpawnReason.COMMAND);
+            // Rows of 64, five blocks apart, so no blast is within reach of another's TNT.
+            tnt.setPos(1000 + (i % 64) * 5, 30, 1000 + (i / 64) * 5);
+            sources.remember(tnt, 0);
+            centers[i] = tnt.position().add(0, tnt.getBbHeight() * 0.0625, 0);
+        }
+        long start = System.nanoTime();
+        int matched = 0;
+        for (Vec3 center : centers) {
+            var hint = sources.resolve(sourcePacket(center, ExplosionKind.TNT), level, 0);
+            if (hint.kind() == ExplosionKind.TNT && hint.box() != null) matched++;
+        }
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        check(matched == count, "Every TNT of a large build must match its blast: " + matched);
+        // Linear in the blasts; a check of every source for each took seconds at this size.
+        check(millis < 1000, "Matching a large TNT build must stay fast: " + millis + " ms");
     }
 
     private static void testWindBurstFilters() {
