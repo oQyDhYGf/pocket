@@ -97,7 +97,7 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Flammable",
             "Material",
             true,
-            "Can ignite or burn. Waterlogged states have zero fire odds."),
+            "Fire can spread to it or burn it away. Waterlogged states have zero fire odds. Lava can also start fires next to some blocks fire cannot burn, such as wooden doors."),
     FLUSHED(
             "Gets flushed",
             "Physics",
