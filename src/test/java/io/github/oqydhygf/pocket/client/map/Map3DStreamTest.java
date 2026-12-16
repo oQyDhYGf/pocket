@@ -77,6 +77,38 @@ final class Map3DStreamTest {
         }
     }
 
+    /**
+     * A server answers a request once all of it is done, and may send as little as one chunk a
+     * second: the second of two requests of 16 chunks then takes half a minute, and is awaited.
+     */
+    @Test
+    void requestsAreAwaitedAsLongAsTheSlowestServerTakesToAnswerThem() {
+        Map3DStream stream = new Map3DStream();
+        try {
+            long second = 1_000_000_000L;
+            long[] first = new long[16];
+            long[] next = new long[16];
+            List<MapPayloads.VoxelEntry> answer = new ArrayList<>();
+            for (int i = 0; i < 16; i++) {
+                first[i] = ChunkPos.pack(i, 0);
+                next[i] = ChunkPos.pack(i, 1);
+                answer.add(
+                        new MapPayloads.VoxelEntry(
+                                first[i], SurfaceData.STATUS_NOT_GENERATED, new byte[0]));
+            }
+            int firstId = stream.registerInFlight(OVERWORLD, first, 0L);
+            stream.registerInFlight(OVERWORLD, next, 0L);
+            stream.tick(16 * second);
+            stream.onVoxelResponse(new MapPayloads.VoxelResponse(OW, firstId, answer));
+            stream.tick(31 * second);
+            assertEquals(1, stream.inFlightCount(), "The second request is still awaited");
+            stream.tick(60 * second);
+            assertEquals(0, stream.inFlightCount(), "A request never answered is given up");
+        } finally {
+            stream.close();
+        }
+    }
+
     @Test
     void unsolicitedVoxelResponsesAreIgnored() {
         Map3DStream stream = new Map3DStream();

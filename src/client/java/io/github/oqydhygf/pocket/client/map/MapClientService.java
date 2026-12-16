@@ -65,12 +65,21 @@ public final class MapClientService {
     private static final int MAX_CHECKED_MEMORY = 65_536;
     private static final int MAX_BACKOFF_MEMORY = 8_192;
     private static final long REQUEST_TIMEOUT_NANOS = 20_000_000_000L;
+
+    /**
+     * How much longer a request is awaited per chunk asked about by it and the requests still
+     * awaited before it: a server answers a request once all of it is done, and may be set to send
+     * as little as one chunk a second.
+     */
+    private static final long TIMEOUT_NANOS_PER_AWAITED_CHUNK = 1_000_000_000L;
+
     private static final long UNAVAILABLE_RETRY_MILLIS = 60_000L;
     // How long a measured disk usage is shown before it is measured again.
     private static final long DISK_USAGE_MAX_AGE_NANOS = 2_000_000_000L;
 
     /** {@code unseen} when it asked for chunks the client has never seen. */
-    private record SentRequest(String dimension, long[] chunks, boolean unseen, long sentNanos) {}
+    private record SentRequest(
+            String dimension, long[] chunks, boolean unseen, long sentNanos, long timeoutNanos) {}
 
     private final Path storageRoot;
     private final PocketSettings settings;
@@ -837,8 +846,10 @@ public final class MapClientService {
     int track(String dimension, long[] chunks, boolean unseen) {
         int reqId = nextRequestId++;
         inFlightDim = dimension;
-        inFlight.put(reqId, new SentRequest(dimension, chunks, unseen, System.nanoTime()));
         for (long p : chunks) inFlightChunks.add(p);
+        long timeout =
+                REQUEST_TIMEOUT_NANOS + inFlightChunks.size() * TIMEOUT_NANOS_PER_AWAITED_CHUNK;
+        inFlight.put(reqId, new SentRequest(dimension, chunks, unseen, System.nanoTime(), timeout));
         return reqId;
     }
 
@@ -1101,7 +1112,7 @@ public final class MapClientService {
         Iterator<SentRequest> it = inFlight.values().iterator();
         while (it.hasNext()) {
             SentRequest sent = it.next();
-            if (nowNanos - sent.sentNanos < REQUEST_TIMEOUT_NANOS) continue;
+            if (nowNanos - sent.sentNanos < sent.timeoutNanos) continue;
             it.remove();
             for (long p : sent.chunks) inFlightChunks.remove(p);
         }

@@ -54,6 +54,14 @@ public final class Map3DStream {
     // Previews are small (one quad per column plus walls), so many can upload per frame.
     private static final int MAX_PREVIEW_UPLOADS_PER_FRAME = 32;
     private static final long REQUEST_TIMEOUT_NANOS = 20_000_000_000L;
+
+    /**
+     * How much longer a request is awaited per chunk asked about by it and the requests still
+     * awaited before it: a server answers a request once all of it is done, and may be set to send
+     * as little as one chunk a second.
+     */
+    private static final long TIMEOUT_NANOS_PER_AWAITED_CHUNK = 1_000_000_000L;
+
     private static final long UNAVAILABLE_RETRY_NANOS = 30_000_000_000L;
 
     /** A capture, mesh build or GPU upload that failed is retried after this long. */
@@ -119,11 +127,13 @@ public final class Map3DStream {
         final String dimension;
         final LongOpenHashSet remaining = new LongOpenHashSet();
         final long sentNanos;
+        final long timeoutNanos;
 
-        InFlight(String dimension, long[] chunks, long sentNanos) {
+        InFlight(String dimension, long[] chunks, long sentNanos, long timeoutNanos) {
             this.dimension = dimension;
             for (long c : chunks) remaining.add(c);
             this.sentNanos = sentNanos;
+            this.timeoutNanos = timeoutNanos;
         }
     }
 
@@ -414,12 +424,14 @@ public final class Map3DStream {
     int registerInFlight(String dimension, long[] batch, long nowNanos) {
         int reqId = nextRequestId++;
         inFlightDim = dimension;
-        inFlightRequests.put(reqId, new InFlight(dimension, batch, nowNanos));
         for (long p : batch) {
             inFlightChunks.add(p);
             Entry entry = cache.get(new ChunkKey(dimension, p));
             if (entry != null) entry.requestedStaleVersion = entry.staleVersion;
         }
+        long timeout =
+                REQUEST_TIMEOUT_NANOS + inFlightChunks.size() * TIMEOUT_NANOS_PER_AWAITED_CHUNK;
+        inFlightRequests.put(reqId, new InFlight(dimension, batch, nowNanos, timeout));
         return reqId;
     }
 
@@ -895,7 +907,7 @@ public final class Map3DStream {
         Iterator<InFlight> it = inFlightRequests.values().iterator();
         while (it.hasNext()) {
             InFlight request = it.next();
-            if (now - request.sentNanos < REQUEST_TIMEOUT_NANOS) continue;
+            if (now - request.sentNanos < request.timeoutNanos) continue;
             it.remove();
             var rem = request.remaining.iterator();
             while (rem.hasNext()) inFlightChunks.remove(rem.nextLong());
