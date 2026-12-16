@@ -86,7 +86,9 @@ public final class ScanStore implements AutoCloseable {
     /**
      * Metadata for one search. All section, query, color and pending maps use its scan ID. Its area
      * is outlined in game while {@code areaVisible} and on the 2D map while {@code mapVisible}; a
-     * null {@code areaColor} follows the scan area color setting.
+     * null {@code areaColor} follows the scan area color setting. {@code stopped} marks a scan of
+     * loaded chunks that the storage limit ended before it checked them all; unlike an area, it
+     * does not resume.
      */
     public record ScanInfo(
             String dimension,
@@ -100,12 +102,43 @@ public final class ScanStore implements AutoCloseable {
             int maxZ,
             boolean areaVisible,
             @Nullable Integer areaColor,
-            boolean mapVisible) {
+            boolean mapVisible,
+            boolean stopped) {
         public ScanInfo {
             Objects.requireNonNull(dimension);
             Objects.requireNonNull(query);
             if (minX > maxX || minY > maxY || minZ > maxZ)
                 throw new IllegalArgumentException("Reversed scan bounds");
+        }
+
+        /** A scan that was not stopped. */
+        public ScanInfo(
+                String dimension,
+                String query,
+                long createdAt,
+                int minX,
+                int minY,
+                int minZ,
+                int maxX,
+                int maxY,
+                int maxZ,
+                boolean areaVisible,
+                @Nullable Integer areaColor,
+                boolean mapVisible) {
+            this(
+                    dimension,
+                    query,
+                    createdAt,
+                    minX,
+                    minY,
+                    minZ,
+                    maxX,
+                    maxY,
+                    maxZ,
+                    areaVisible,
+                    areaColor,
+                    mapVisible,
+                    false);
         }
 
         /** A scan whose area follows the scan area color setting and is shown on the map. */
@@ -148,7 +181,8 @@ public final class ScanStore implements AutoCloseable {
                     maxZ,
                     visible,
                     areaColor,
-                    mapVisible);
+                    mapVisible,
+                    stopped);
         }
 
         public ScanInfo withAreaColor(@Nullable Integer color) {
@@ -164,7 +198,25 @@ public final class ScanStore implements AutoCloseable {
                     maxZ,
                     areaVisible,
                     color,
-                    mapVisible);
+                    mapVisible,
+                    stopped);
+        }
+
+        public ScanInfo withStopped() {
+            return new ScanInfo(
+                    dimension,
+                    query,
+                    createdAt,
+                    minX,
+                    minY,
+                    minZ,
+                    maxX,
+                    maxY,
+                    maxZ,
+                    areaVisible,
+                    areaColor,
+                    mapVisible,
+                    true);
         }
 
         public ScanInfo withMapVisible(boolean visible) {
@@ -180,7 +232,8 @@ public final class ScanStore implements AutoCloseable {
                     maxZ,
                     areaVisible,
                     areaColor,
-                    visible);
+                    visible,
+                    stopped);
         }
     }
 

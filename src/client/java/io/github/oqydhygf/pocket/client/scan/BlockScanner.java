@@ -207,7 +207,7 @@ public final class BlockScanner {
                                                     scan ->
                                                             scan.world == active
                                                                     && scan.scanId.equals(key)),
-                                    active.stopped.contains(key),
+                                    info.stopped(),
                                     info.areaVisible(),
                                     info.mapVisible());
                         })
@@ -797,7 +797,6 @@ public final class BlockScanner {
 
     private void delete(ScanWorld world, String scan) {
         if (world.scans.remove(scan) == null) return;
-        world.stopped.remove(scan);
         world.scansChanged();
         pendingPreviewDirty = true;
         scans.removeIf(work -> work.world == world && work.scanId.equals(scan));
@@ -865,7 +864,7 @@ public final class BlockScanner {
                 work.area.inFlight.clear();
             } else if (work.bounds == null && !work.chunks.isEmpty()) {
                 // Bounds wholly above or below the world have nothing to find in what is left.
-                world.stopped.add(work.scanId);
+                world.scans.computeIfPresent(work.scanId, (id, info) -> info.withStopped());
             }
         }
         scans.removeIf(work -> work.world == world);
@@ -1718,6 +1717,8 @@ public final class BlockScanner {
                 Pocket.LOGGER.warn(
                         "Not deferring {} unfinished scan chunks: scan storage is full",
                         unfinished.size());
+                scan.world.scans.computeIfPresent(scan.scanId, (id, info) -> info.withStopped());
+                scan.world.persistence.changed();
                 continue;
             }
             scan.world.areas.addAll(deferred);

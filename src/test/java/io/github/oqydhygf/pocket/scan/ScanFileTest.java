@@ -130,6 +130,44 @@ class ScanFileTest {
     }
 
     @Test
+    void aStoppedScanStaysStoppedAndOnlyItsFileChangesLayout() throws Exception {
+        var files = new ScanFile(directory, message -> fail(message));
+        var state = ScanStore.State.empty();
+        var scan =
+                new ScanStore.ScanInfo(
+                        "minecraft:overworld", "minecraft:stone", 1, 0, 0, 0, 15, 15, 15, true);
+        state.scans().put("running", scan);
+        files.write("world", state);
+        assertEquals(
+                2, layout(), "Files without a stopped scan keep the layout older Pocket reads");
+
+        state.scans().put("stopped", scan.withStopped().withMapVisible(false));
+        files.write("world", state);
+        assertEquals(3, layout());
+        var read = files.read("world").scans();
+        assertEquals(state.scans(), read);
+        assertTrue(read.get("stopped").stopped());
+        assertFalse(read.get("stopped").withAreaColor(0x80123456).mapVisible());
+        assertTrue(read.get("stopped").withAreaVisible(false).stopped());
+        assertFalse(read.get("running").stopped());
+    }
+
+    private int layout() throws IOException {
+        Path file;
+        try (var paths = Files.list(directory)) {
+            file =
+                    paths.filter(path -> !path.toString().endsWith(".tmp"))
+                            .findFirst()
+                            .orElseThrow();
+        }
+        try (var input =
+                new java.io.DataInputStream(new GZIPInputStream(Files.newInputStream(file)))) {
+            input.readInt();
+            return input.readInt();
+        }
+    }
+
+    @Test
     void readsLayoutOneWithAreasFollowingTheSettingOnTheMap() throws Exception {
         var files = new ScanFile(directory, message -> fail(message));
         files.write("world", ScanStore.State.empty());

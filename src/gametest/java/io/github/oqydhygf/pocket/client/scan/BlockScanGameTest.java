@@ -1055,7 +1055,30 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                                 scan.marks() > 0 && scan.stopped(),
                                 "A scan of loaded chunks cut short must read as stopped: " + scan);
                         scanner.storageLimits(Long.MAX_VALUE, Long.MAX_VALUE);
+                        scanner.flush();
                     });
+            // It still reads as stopped once the library is read again, as after rejoining.
+            var reopened =
+                    new BlockScanner(
+                            new ScanStore(directory, message -> {}), PocketClient.settings());
+            try {
+                context.waitFor(
+                        client -> {
+                            reopened.tick(client);
+                            return reopened.available(client);
+                        });
+                context.runOnClient(
+                        client ->
+                                check(
+                                        reopened.savedScans(client).stream()
+                                                .anyMatch(
+                                                        saved ->
+                                                                saved.id().equals(loaded[0])
+                                                                        && saved.stopped()),
+                                        "A stopped scan must still read as stopped after rejoining"));
+            } finally {
+                context.runOnClient(client -> reopened.close());
+            }
         } finally {
             context.runOnClient(client -> scanner.close());
             try (var paths = Files.walk(directory)) {

@@ -105,13 +105,12 @@ final class ScanFile {
     private static final int MAGIC = 0x5553434E;
 
     /**
-     * The layout written, bumped only when its bytes change. Older layouts, still read: 1 (Pocket
-     * 1.3.1 and before), without an area color and map visibility after each scan's area
-     * visibility, whose areas are all shown on the map.
+     * The layouts read, each bumped only when its bytes change. 1 (Pocket 1.3.1 and before) has no
+     * area color and map visibility after each scan's area visibility, so its areas are all shown
+     * on the map. 3 adds whether each scan was stopped; it is written only when one was, so that
+     * older Pocket versions can still read every other file.
      */
-    private static final int VERSION = 2;
-
-    private static final int VERSION_1 = 1;
+    private static final int VERSION_1 = 1, VERSION_2 = 2, VERSION_3 = 3;
 
     private static final String TEMPORARY_PREFIX = "scan-", TEMPORARY_SUFFIX = ".tmp";
 
@@ -177,7 +176,8 @@ final class ScanFile {
                                         8192))) {
             int magic = input.readInt(), version = input.readInt();
             if (magic != MAGIC
-                    || (version != VERSION && version != VERSION_1)
+                    || version < VERSION_1
+                    || version > VERSION_3
                     || !input.readUTF().equals(world)) {
                 throw new IOException("Unknown scan file format or world");
             }
@@ -309,7 +309,8 @@ final class ScanFile {
                                 input.readInt(),
                                 input.readBoolean(),
                                 version == VERSION_1 ? null : readColor(input),
-                                version == VERSION_1 || input.readBoolean());
+                                version == VERSION_1 || input.readBoolean(),
+                                version == VERSION_3 && input.readBoolean());
                 if (scans.put(id, info) != null) throw new IOException("Duplicate saved scan");
             }
             if (input.read() != -1) throw new IOException("Unexpected trailing scan data");
@@ -385,7 +386,10 @@ final class ScanFile {
                                                             8192)),
                                             8192))) {
                         output.writeInt(MAGIC);
-                        output.writeInt(VERSION);
+                        boolean stops =
+                                data.scans().values().stream()
+                                        .anyMatch(ScanStore.ScanInfo::stopped);
+                        output.writeInt(stops ? VERSION_3 : VERSION_2);
                         output.writeUTF(world);
                         output.writeInt(dimensions.size());
                         for (String dimension : dimensions) {
@@ -463,6 +467,7 @@ final class ScanFile {
                             output.writeBoolean(info.areaColor() != null);
                             if (info.areaColor() != null) output.writeInt(info.areaColor());
                             output.writeBoolean(info.mapVisible());
+                            if (stops) output.writeBoolean(info.stopped());
                         }
                     }
                 });
