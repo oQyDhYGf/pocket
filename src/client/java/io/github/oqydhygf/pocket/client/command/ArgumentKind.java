@@ -201,7 +201,14 @@ public enum ArgumentKind {
         for (Class<?> current = owner;
                 current != null && current != Object.class;
                 current = current.getSuperclass()) {
-            for (Field candidate : current.getDeclaredFields()) {
+            Field[] fields;
+            try {
+                fields = current.getDeclaredFields();
+            } catch (LinkageError error) {
+                // A modded argument whose fields name a class that is not installed.
+                return Optional.empty();
+            }
+            for (Field candidate : fields) {
                 if (candidate.getType() != ResourceKey.class
                         || Modifier.isStatic(candidate.getModifiers())) continue;
                 try {
