@@ -25,7 +25,11 @@ final class ExplosionSources {
             Vec3 motion,
             long tick) {}
 
-    record Hint(ExplosionKind kind, AABB box) {}
+    /**
+     * The estimated kind and, when a source matched, its hitbox and UUID. Exposure leaves that
+     * entity out: vanilla never damages or pushes an explosion's own source.
+     */
+    record Hint(ExplosionKind kind, AABB box, UUID source) {}
 
     private record SourceKey(UUID uuid, ExplosionKind kind) {}
 
@@ -97,7 +101,7 @@ final class ExplosionSources {
             remember(entity, tick);
         // Vanilla mace Wind Burst shares the player projectile's sound, but has power 3.5.
         if (packet.explosionSound().equals(SoundEvents.WIND_CHARGE_BURST)
-                && packet.radius() == 3.5F) return new Hint(ExplosionKind.OTHER, null);
+                && packet.radius() == 3.5F) return new Hint(ExplosionKind.OTHER, null, null);
         ExplosionKind known =
                 packet.explosionSound().equals(SoundEvents.WIND_CHARGE_BURST)
                         ? ExplosionKind.WIND_CHARGE
@@ -106,9 +110,10 @@ final class ExplosionSources {
                                         ? ExplosionKind.WIND_CHARGED
                                         : ExplosionKind.BREEZE_WIND_CHARGE
                                 : null;
-        Source nearest = null;
+        Map.Entry<SourceKey, Source> nearest = null;
         double best = Double.POSITIVE_INFINITY;
-        for (Source source : sources.values()) {
+        for (var entry : sources.entrySet()) {
+            Source source = entry.getValue();
             if (known != null
                     && source.kind() != known
                     && !(known == ExplosionKind.BREEZE_WIND_CHARGE
@@ -119,15 +124,16 @@ final class ExplosionSources {
                             || source.kind() == ExplosionKind.WIND_CHARGED)) continue;
             double distance = distanceToMovement(source, packet.center());
             if (distance <= POSITION_TOLERANCE * POSITION_TOLERANCE && distance < best) {
-                nearest = source;
+                nearest = entry;
                 best = distance;
             }
         }
         if (nearest == null) {
-            return new Hint(known == null ? ExplosionKind.OTHER : known, null);
+            return new Hint(known == null ? ExplosionKind.OTHER : known, null, null);
         }
-        AABB box = nearest.box().move(packet.center().subtract(nearest.origin()));
-        return new Hint(nearest.kind(), box);
+        Source source = nearest.getValue();
+        AABB box = source.box().move(packet.center().subtract(source.origin()));
+        return new Hint(source.kind(), box, nearest.getKey().uuid());
     }
 
     private static double distanceToMovement(Source source, Vec3 center) {

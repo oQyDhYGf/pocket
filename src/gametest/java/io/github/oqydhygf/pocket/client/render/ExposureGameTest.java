@@ -8,6 +8,7 @@ import io.github.oqydhygf.pocket.client.screen.CategoryDropdownScreen;
 import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
 import io.github.oqydhygf.pocket.config.ConfigStore;
 import io.github.oqydhygf.pocket.config.PocketSettings;
+import io.github.oqydhygf.pocket.visualization.ExplosionKind;
 import io.github.oqydhygf.pocket.visualization.ExposureSamples;
 import java.nio.file.Path;
 import java.util.List;
@@ -26,8 +27,12 @@ import net.minecraft.gizmos.PointGizmo;
 import net.minecraft.gizmos.SimpleGizmoCollector;
 import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.random.WeightedList;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerExplosion;
@@ -63,6 +68,7 @@ public final class ExposureGameTest implements FabricClientGameTest {
                     });
             context.runOnClient(ExposureGameTest::verifyMechanics);
             context.runOnClient(ExposureGameTest::verifyAuditRegressions);
+            context.runOnClient(ExposureGameTest::verifySourceExclusion);
 
             context.setScreen(() -> new PocketSettingsScreen(null, PocketClient.settings()));
             clickButton(context, "Explosions");
@@ -598,6 +604,48 @@ public final class ExposureGameTest implements FabricClientGameTest {
         check(
                 exposure.targets().isEmpty() && exposure.snapshots(second).isEmpty(),
                 "Reset must release live references and all retained observations");
+    }
+
+    /** Vanilla never damages or pushes an explosion's own source, so estimates leave it out. */
+    private static void verifySourceExclusion(Minecraft client) {
+        var settings =
+                new PocketSettings(
+                        new ConfigStore(Path.of("unused-exposure-source.json"), ignored -> {}));
+        var overlays =
+                new OverlayRenderer(
+                        settings,
+                        new BlockRangeRegistry(settings),
+                        new EntityDataRegistry(settings));
+        var exposure = overlays.exposure();
+        settings.explosionExposure.edit("true");
+        settings.exposureTypes.edit("creeper");
+        var exploding = EntityTypes.CREEPER.create(client.level, EntitySpawnReason.COMMAND);
+        var bystander = EntityTypes.CREEPER.create(client.level, EntitySpawnReason.COMMAND);
+        exploding.setId(200_000);
+        bystander.setId(200_001);
+        exploding.setPos(8.5, 5, -2.5);
+        bystander.setPos(11.5, 5, -2.5);
+        client.level.addEntity(exploding);
+        client.level.addEntity(bystander);
+        try {
+            overlays.tick(client);
+            check(
+                    exposure.targets().size() == 2,
+                    "Both creepers must be sampled before either explodes");
+            // Vanilla sends the creeper's burst before removing it, so it is still loaded here.
+            overlays.recordExplosion(packet(exploding.position(), 3));
+            var explosion = overlays.activeExplosions().getLast();
+            var snapshots = exposure.snapshots(explosion);
+            check(
+                    explosion.kind() == ExplosionKind.CREEPER
+                            && snapshots.size() == 1
+                            && snapshots.getFirst().entityPosition().equals(bystander.position()),
+                    "Estimated exposure must leave out the exploding creeper but keep its neighbor");
+        } finally {
+            for (Entity entity : List.of(exploding, bystander))
+                new ClientboundRemoveEntitiesPacket(entity.getId())
+                        .handle(client.player.connection);
+        }
     }
 
     private static ClientboundExplodePacket packet(Vec3 origin, float power) {

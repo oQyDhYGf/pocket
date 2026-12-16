@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.gizmos.GizmoProperties;
 import net.minecraft.gizmos.Gizmos;
@@ -27,6 +28,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Live grids and immutable exposure snapshots for received explosions: exact when the server runs
@@ -206,7 +208,7 @@ final class ExplosionExposure {
     void tick(Minecraft client) {
         capturePointsRemaining = MAX_CAPTURE_POINTS_PER_TICK;
         inspected = List.of();
-        targets = select(client, null, MAX_LIVE_POINTS);
+        targets = select(client, null, null, MAX_LIVE_POINTS);
         if (!settings.exposureActive() || !settings.exposureRays.get()) clearObservations();
     }
 
@@ -227,7 +229,10 @@ final class ExplosionExposure {
     }
 
     private List<Target> select(
-            Minecraft client, OverlayRenderer.Explosion explosion, int pointBudget) {
+            Minecraft client,
+            OverlayRenderer.Explosion explosion,
+            @Nullable UUID source,
+            int pointBudget) {
         updateFilter();
         if (client.level == null
                 || client.player == null
@@ -242,7 +247,8 @@ final class ExplosionExposure {
         var nearest =
                 new NearestSelection<Entity>(settings.exposureEntityLimit.get().intValue(), order);
         for (Entity entity : client.level.entitiesForRendering()) {
-            if (entity.isRemoved() || !includes(type(entity))) continue;
+            if (entity.isRemoved() || entity.getUUID().equals(source) || !includes(type(entity)))
+                continue;
             queries.add(entity);
             if (server.distanceToSqr(entity, camera) <= distanceSquared
                     && (explosion == null
@@ -262,11 +268,12 @@ final class ExplosionExposure {
         return List.copyOf(selected);
     }
 
-    void capture(OverlayRenderer.Explosion explosion, Minecraft client) {
+    /** Estimates from the client's view, leaving out the source, which vanilla never hits. */
+    void capture(OverlayRenderer.Explosion explosion, Minecraft client, @Nullable UUID source) {
         if (!settings.exposureActive() || !settings.exposureRays.get()) return;
         var snapshots = new ArrayList<Snapshot>();
         int capturedPoints = 0;
-        for (Target target : select(client, explosion, capturePointsRemaining)) {
+        for (Target target : select(client, explosion, source, capturePointsRemaining)) {
             var samples = new ArrayList<Sample>();
             var collisionContext = CollisionContext.of(target.entity());
             for (Vec3 point : target.points()) {

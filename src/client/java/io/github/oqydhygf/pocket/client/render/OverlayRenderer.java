@@ -18,6 +18,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Predicate;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.Minecraft;
@@ -213,17 +214,19 @@ public final class OverlayRenderer {
         float power = packet.radius();
         if (level == null || !recordsExplosions() || !Float.isFinite(power) || power <= 0) return;
         if (settings.explosionHold.get() + settings.explosionFade.get() == 0) return;
+        UUID source = null;
         if (kind == null) {
-            ExplosionSources.Hint source = explosionSources.resolve(packet, level, explosionTicks);
-            kind = source.kind();
-            sourceBox = source.box();
+            ExplosionSources.Hint hint = explosionSources.resolve(packet, level, explosionTicks);
+            kind = hint.kind();
+            sourceBox = hint.box();
+            source = hint.source();
         }
         if (!explosionKinds.get(kind).get()) return;
         int limit = settings.explosionLimit.get().intValue();
         while (explosions.size() >= limit) exposure.forget(explosions.removeFirst());
         var explosion = new Explosion(packet.center(), power, explosionTicks, kind, sourceBox);
         explosions.addLast(explosion);
-        if (serverExposure == null) exposure.capture(explosion, Minecraft.getInstance());
+        if (serverExposure == null) exposure.capture(explosion, Minecraft.getInstance(), source);
         else exposure.capture(explosion, Minecraft.getInstance(), serverExposure);
     }
 
