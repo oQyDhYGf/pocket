@@ -37,8 +37,10 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     SCALABLE(
             Group.SIZE,
             UiText.mark("Scales with size"),
-            UiText.mark("Babies and the Scale attribute resize the hitbox."),
-            entry -> MetricValue.flag(!entry.type().getDimensions().fixed()),
+            UiText.mark(
+                    "The Scale attribute resizes its hitbox, and so does being a baby for types that have babies."),
+            // Only living entities have the Scale attribute or babies.
+            entry -> MetricValue.flag(entry.living() && !entry.type().getDimensions().fixed()),
             true),
     RIDER_HEIGHT(
             Group.SIZE,
