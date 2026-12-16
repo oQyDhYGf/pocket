@@ -6,12 +6,20 @@ import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.EnumSet;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Replaces files in one step: the new content goes to a temporary file beside the target, which is
@@ -45,7 +53,8 @@ public final class AtomicFiles {
     /**
      * Writes {@code path} through {@code content}, creating its directory if needed, and makes the
      * result durable before returning. The temporary file is named {@code prefix…suffix}, so
-     * leftovers from a crash can be found and cleaned up, and is removed when anything fails.
+     * leftovers from a crash can be found and cleaned up, and is removed when anything fails. A
+     * file replaced keeps its permissions, and a new one gets those of any new file.
      */
     public static void write(
             Path path, String prefix, String suffix, IoConsumer<OutputStream> content)
@@ -84,9 +93,14 @@ public final class AtomicFiles {
             throws IOException {
         Path parent = path.toAbsolutePath().getParent();
         Files.createDirectories(parent);
-        Path temporary = Files.createTempFile(parent, prefix, suffix);
+        // Kept so that replacing the file changes no one's access. Files.createTempFile would make
+        // it its owner's alone.
+        Set<PosixFilePermission> permissions = permissions(path);
+        Path temporary = createTemporary(parent, prefix, suffix, permissions);
         try {
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
+                // Only once open: a target its owner may not write would refuse the opening.
+                if (permissions != null) setPermissions(temporary, permissions);
                 // Not closed here: the content closes its own streams, and with them this one,
                 // which would close the channel before it could be forced.
                 OutputStream out = new UnclosableOutput(Channels.newOutputStream(channel));
@@ -111,6 +125,51 @@ public final class AtomicFiles {
                 // The move already succeeded or the write failed; a stray temporary file is
                 // harmless and the callers that name theirs clean stale ones up.
             }
+        }
+    }
+
+    /**
+     * Creates an empty file named {@code prefix…suffix} in {@code parent}, which its owner may
+     * write, with at most the given permissions, or those of any new file when there are none.
+     */
+    private static Path createTemporary(
+            Path parent,
+            String prefix,
+            String suffix,
+            @Nullable Set<PosixFilePermission> permissions)
+            throws IOException {
+        FileAttribute<?>[] attributes = new FileAttribute<?>[0];
+        if (permissions != null) {
+            Set<PosixFilePermission> writable = EnumSet.of(PosixFilePermission.OWNER_WRITE);
+            writable.addAll(permissions);
+            attributes = new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(writable)};
+        }
+        while (true) {
+            long name = ThreadLocalRandom.current().nextLong();
+            try {
+                return Files.createFile(
+                        parent.resolve(prefix + Long.toUnsignedString(name) + suffix), attributes);
+            } catch (FileAlreadyExistsException taken) {
+                // Another write's: try another name.
+            }
+        }
+    }
+
+    /** Gives a file exactly these permissions, which the umask may have narrowed at creation. */
+    private static void setPermissions(Path file, Set<PosixFilePermission> permissions) {
+        try {
+            Files.setPosixFilePermissions(file, permissions);
+        } catch (IOException | UnsupportedOperationException ignored) {
+            // Best effort: the file is written all the same.
+        }
+    }
+
+    /** The target's POSIX permissions, or null when it does not exist or the system has none. */
+    private static @Nullable Set<PosixFilePermission> permissions(Path target) {
+        try {
+            return Files.getPosixFilePermissions(target);
+        } catch (IOException | UnsupportedOperationException none) {
+            return null;
         }
     }
 

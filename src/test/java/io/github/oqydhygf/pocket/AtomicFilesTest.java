@@ -1,15 +1,19 @@
 package io.github.oqydhygf.pocket;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -118,6 +122,34 @@ class AtomicFilesTest {
                 out -> out.write("new".getBytes(StandardCharsets.UTF_8)));
         assertEquals("new", Files.readString(file));
         assertEquals(List.of("tile.umap"), files());
+    }
+
+    @Test
+    void replacingAFileKeepsItsPermissions() throws IOException {
+        assumeTrue(posix(), "Needs POSIX permissions");
+        Path file = directory.resolve("server.json");
+        Files.writeString(file, "old");
+        for (String mode : List.of("rw-rw-r--", "rw-------", "r--r--r--", "rw-r-----")) {
+            Set<PosixFilePermission> permissions = PosixFilePermissions.fromString(mode);
+            Files.setPosixFilePermissions(file, permissions);
+            AtomicFiles.write(file, out -> out.write(mode.getBytes(StandardCharsets.UTF_8)));
+            assertEquals(mode, Files.readString(file));
+            assertEquals(permissions, Files.getPosixFilePermissions(file), mode);
+        }
+        assertEquals(List.of("server.json"), files());
+    }
+
+    @Test
+    void aNewFileGetsTheUsualPermissions() throws IOException {
+        assumeTrue(posix(), "Needs POSIX permissions");
+        Path plain = Files.createFile(directory.resolve("plain.json"));
+        Path file = directory.resolve("server.json");
+        AtomicFiles.write(file, out -> out.write('{'));
+        assertEquals(Files.getPosixFilePermissions(plain), Files.getPosixFilePermissions(file));
+    }
+
+    private boolean posix() {
+        return directory.getFileSystem().supportedFileAttributeViews().contains("posix");
     }
 
     @Test
