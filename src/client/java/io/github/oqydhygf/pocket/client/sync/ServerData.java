@@ -95,12 +95,15 @@ public final class ServerData {
                     loot.clear();
                     lootRequested.clear();
                 });
+        // Fabric may fire this on the network thread, while the client thread reads these maps.
         ClientPlayConnectionEvents.DISCONNECT.register(
-                (handler, client) -> {
-                    reset(null);
-                    loot.clear();
-                    lootRequested.clear();
-                });
+                (handler, client) ->
+                        client.execute(
+                                () -> {
+                                    reset(null);
+                                    loot.clear();
+                                    lootRequested.clear();
+                                }));
     }
 
     /** True while connected to a server that accepts this mod's requests. */

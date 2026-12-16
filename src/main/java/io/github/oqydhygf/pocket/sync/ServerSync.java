@@ -176,13 +176,16 @@ public final class ServerSync {
                                 context.player().connection,
                                 new BlockWatch<>(watch.dimension(), watch.positions()));
                 });
+        // Fabric may fire this on the network thread, while ticks iterate these maps.
         ServerPlayConnectionEvents.DISCONNECT.register(
-                (handler, server) -> {
-                    watchers.remove(handler);
-                    sentEntities.remove(handler);
-                    pistonWatchers.remove(handler);
-                    shulkerWatchers.remove(handler);
-                });
+                (handler, server) ->
+                        server.execute(
+                                () -> {
+                                    watchers.remove(handler);
+                                    sentEntities.remove(handler);
+                                    pistonWatchers.remove(handler);
+                                    shulkerWatchers.remove(handler);
+                                }));
         ServerLifecycleEvents.SERVER_STOPPED.register(
                 server -> {
                     watchers.clear();
