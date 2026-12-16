@@ -25,6 +25,19 @@ import org.lwjgl.glfw.GLFW;
 public final class GameTestSupport {
     private GameTestSupport() {}
 
+    /**
+     * Waits until the integrated server runs unpaused, as it must before its world is closed.
+     * Closing blocks the client until the server runs a task, and under the test framework a server
+     * reaches its tasks mid-tick only when it pauses and saves as the player leaves. One already
+     * paused never does, and the run hangs.
+     */
+    public static void waitUntilUnpaused(ClientGameTestContext context) {
+        context.waitFor(
+                client ->
+                        client.getSingleplayerServer() == null
+                                || !client.getSingleplayerServer().isPaused());
+    }
+
     public static void withTranslations(Map<String, String> englishOverrides, Runnable action) {
         withTranslations(englishOverrides, false, action);
     }

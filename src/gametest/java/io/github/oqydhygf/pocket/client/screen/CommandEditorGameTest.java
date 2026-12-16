@@ -59,6 +59,7 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
             chatShortcutAndSuggestions(context);
             chatHistoryStaysInChat(context);
             limitsAndErrors(context, game);
+            waitUntilUnpaused(context);
         }
     }
 
