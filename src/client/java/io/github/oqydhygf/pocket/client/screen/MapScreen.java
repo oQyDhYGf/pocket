@@ -3258,6 +3258,8 @@ public final class MapScreen extends Screen {
                 && !map.voxelStream().isSettled()
                 && map.voxelStream().pendingVisibleCount() > 0) {
             status = UiText.text("Loading 3D chunks");
+        } else if (mode3D && map.voxelStream().leftOut()) {
+            status = UiText.text("3D map cache full: some chunks show the 2D map");
         } else if (map.sync().running()) {
             status = MapSyncHud.status(map.sync(), map.syncingFast(), map.syncNanos());
             progress = map.sync().progress();

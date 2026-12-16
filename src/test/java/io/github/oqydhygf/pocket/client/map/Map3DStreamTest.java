@@ -178,6 +178,31 @@ final class Map3DStreamTest {
     }
 
     @Test
+    void chunksInViewThatFillTheBudgetKeepMoreFromBeingFetched() throws Exception {
+        Map3DStream stream = new Map3DStream();
+        try {
+            stream.setMaxBytes(0); // the smallest budget (8 MiB)
+            byte[] heavy = heavyChunk().encodeDeflated();
+            receive(stream, 0, 4, heavy);
+            awaitTrue(
+                    () -> {
+                        stream.prepareFrame(OVERWORLD, 0, 4, 0, 3, 2.5, 2.0, false, NO_SOURCE);
+                        return countWithVoxels(stream, 0, 4) == 20;
+                    });
+            assertTrue(stream.usedBytes() > stream.maxBytes());
+            assertFalse(stream.leftOut());
+
+            // Widening the view asks for nothing more (a request would fail outside a game).
+            stream.prepareFrame(OVERWORLD, 0, 9, 0, 3, 2.5, 2.0, true, NO_SOURCE);
+            assertTrue(stream.leftOut(), "The chunks left out are reported");
+            assertEquals(0, stream.pendingVisibleCount(), "Nothing is waiting to load");
+            assertEquals(0, countWithVoxels(stream, 5, 9));
+        } finally {
+            stream.close();
+        }
+    }
+
+    @Test
     void pathologicalChunksStopAtTheQuadCap() {
         // A 3D checkerboard shows all six faces of every block: 12,288 quads per section.
         int perSection = 2048 * 6;

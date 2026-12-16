@@ -224,6 +224,8 @@ public final class Map3DStream {
     private long localCaptures;
     private long chunksReceived;
     private int lastMissingCount = 1;
+    // Whether chunks in view were left without 3D data last frame to stay within the budget.
+    private boolean leftOut;
 
     /**
      * Sets how blocks look (models, textures, tints). A new appearance re-meshes every cached chunk
@@ -304,6 +306,14 @@ public final class Map3DStream {
     /** Number of chunks in the current 3D view still awaiting voxels or meshes. */
     public int pendingVisibleCount() {
         return lastMissingCount + inFlightChunks.size();
+    }
+
+    /**
+     * Whether the cache is full of chunks in view, so the last frame left others in view without 3D
+     * data (shown from the 2D map) until some leave it or the cache grows.
+     */
+    public boolean leftOut() {
+        return leftOut;
     }
 
     /**
@@ -750,6 +760,11 @@ public final class Map3DStream {
         applyReadyVoxels(now);
         uploadReadyMeshes(now);
         expireTimedOutRequests(now);
+        // Chunks in view stay resident, so a view wider than the budget could fill memory with
+        // them alone: once what cannot be evicted fills it, chunks without data get none.
+        evictIfNeeded();
+        boolean full = usedBytes > maxBytes;
+        boolean skipped = false;
 
         // Cancel in-flight 3D requests if dimension changed or all scrolled out of view.
         if (!inFlightRequests.isEmpty()
@@ -825,6 +840,10 @@ public final class Map3DStream {
                     previews++;
                 }
                 if (!canRequest || (entry != null && entry.capturing)) continue;
+                if (full && !hasData) {
+                    skipped = true;
+                    continue;
+                }
 
                 // Chunks the client has loaded are captured locally: no server round trip.
                 LevelChunk local = canRequest ? source.loadedChunk(dimension, cx, cz) : null;
@@ -851,6 +870,7 @@ public final class Map3DStream {
         }
 
         lastMissingCount = totalMissing;
+        leftOut = skipped;
         if (canRequest && missing.count() > 0 && inFlightRequests.size() < MAX_IN_FLIGHT_BATCHES) {
             Identifier dimId = Identifier.tryParse(dimension);
             if (dimId != null) {
@@ -1100,6 +1120,7 @@ public final class Map3DStream {
         cache.clear();
         usedBytes = 0;
         lastMissingCount = 1;
+        leftOut = false;
     }
 
     public void close() {
