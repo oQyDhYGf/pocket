@@ -211,7 +211,7 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                     var search =
                             index.search(
                                     "redstone_lamp",
-                                    Map.of(BlockMetric.LIGHT, new BlockFilter(null, 15.0, 15.0)),
+                                    Map.of(BlockMetric.LIGHT, new PropertyFilter(null, 15.0, 15.0)),
                                     true);
                     while (!search.complete()) search.advance();
                     check(
@@ -222,10 +222,10 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                                             .state()
                                             .getValue(BlockStateProperties.LIT),
                             "Any-state search must find lit lamp even though default is unlit");
-                    EnumMap<BlockMetric, BlockFilter> incompatible =
+                    EnumMap<BlockMetric, PropertyFilter> incompatible =
                             new EnumMap<>(BlockMetric.class);
-                    incompatible.put(BlockMetric.LIGHT, new BlockFilter(null, 15.0, 15.0));
-                    incompatible.put(BlockMetric.FLAMMABLE, new BlockFilter(true, null, null));
+                    incompatible.put(BlockMetric.LIGHT, new PropertyFilter(null, 15.0, 15.0));
+                    incompatible.put(BlockMetric.FLAMMABLE, new PropertyFilter(true, null, null));
                     var impossible = index.search("redstone_lamp", incompatible, true);
                     while (!impossible.complete()) impossible.advance();
                     check(impossible.matches().isEmpty(), "Every filter must match the same state");

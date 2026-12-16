@@ -8,9 +8,9 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockEncyclopedia;
-import io.github.oqydhygf.pocket.client.encyclopedia.BlockFilter;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockReport;
+import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -41,7 +41,7 @@ public final class BlockEncyclopediaScreen extends Screen {
                     "Isolated block with air neighbors, no block entity or entity context. Live-world values may differ. One block = 16 px.");
     private final Screen parent;
     private final BlockEncyclopedia encyclopedia = BlockEncyclopedia.instance();
-    private final EnumMap<BlockMetric, BlockFilter> filters = new EnumMap<>(BlockMetric.class);
+    private final EnumMap<BlockMetric, PropertyFilter> filters = new EnumMap<>(BlockMetric.class);
     private String query = "";
     private boolean anyState;
     private BlockMetric sort;
@@ -304,7 +304,7 @@ public final class BlockEncyclopediaScreen extends Screen {
     }
 
     private int activeFilters() {
-        return (int) filters.values().stream().filter(BlockFilter::active).count();
+        return (int) filters.values().stream().filter(PropertyFilter::active).count();
     }
 
     private void updateFilterToolbar() {
@@ -780,7 +780,7 @@ public final class BlockEncyclopediaScreen extends Screen {
         minecraft.gui.setScreen(parent);
     }
 
-    Map<BlockMetric, BlockFilter> filters() {
+    Map<BlockMetric, PropertyFilter> filters() {
         return filters;
     }
 

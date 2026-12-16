@@ -1,8 +1,8 @@
 package io.github.oqydhygf.pocket.client.screen;
 
-import io.github.oqydhygf.pocket.client.encyclopedia.BlockFilter;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.MetricValue;
+import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +20,7 @@ final class FilterChips extends StyledList<FilterChips.Row> {
             int x,
             int width,
             int maxHeight,
-            Map<BlockMetric, BlockFilter> filters,
+            Map<BlockMetric, PropertyFilter> filters,
             Consumer<BlockMetric> remove) {
         super(client, width, 24, 64, 24);
         List<Row> rows = new ArrayList<>();
@@ -56,7 +56,7 @@ final class FilterChips extends StyledList<FilterChips.Row> {
         rows.forEach(this::addEntry);
     }
 
-    private static String value(BlockFilter filter) {
+    private static String value(PropertyFilter filter) {
         if (filter.flag() != null) return UiText.text(filter.flag() ? "Yes" : "No");
         if (filter.min() == null) return "≤ " + MetricValue.format(filter.max());
         if (filter.max() == null) return "≥ " + MetricValue.format(filter.min());

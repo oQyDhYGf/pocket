@@ -150,7 +150,7 @@ public final class BlockEncyclopedia {
         } // BlockReport records unavailable queries.
     }
 
-    public static boolean matches(BlockReport report, Map<BlockMetric, BlockFilter> filters) {
+    public static boolean matches(BlockReport report, Map<BlockMetric, PropertyFilter> filters) {
         for (var filter : filters.entrySet()) {
             if (!filter.getValue().active()) continue;
             CollisionGeometry geometry = report.geometry();
@@ -180,23 +180,23 @@ public final class BlockEncyclopedia {
         return true;
     }
 
-    public Search search(String query, Map<BlockMetric, BlockFilter> filters, boolean anyState) {
+    public Search search(String query, Map<BlockMetric, PropertyFilter> filters, boolean anyState) {
         return new Search(query, filters, anyState);
     }
 
     /** Work is spread over client ticks so scanning all possible states does not freeze the GUI. */
     public final class Search {
         private final String[] terms;
-        private final Map<BlockMetric, BlockFilter> filters;
+        private final Map<BlockMetric, PropertyFilter> filters;
         private final boolean anyState;
         private final List<Match> matches = new ArrayList<>();
         private int blockCursor;
         private int stateCursor;
 
-        private Search(String query, Map<BlockMetric, BlockFilter> filters, boolean anyState) {
+        private Search(String query, Map<BlockMetric, PropertyFilter> filters, boolean anyState) {
             terms = query.toLowerCase(Locale.ROOT).strip().split("\\s+");
             this.filters = Map.copyOf(filters);
-            this.anyState = anyState && filters.values().stream().anyMatch(BlockFilter::active);
+            this.anyState = anyState && filters.values().stream().anyMatch(PropertyFilter::active);
         }
 
         public List<Match> matches() {

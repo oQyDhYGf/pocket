@@ -2,8 +2,8 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
 
-import io.github.oqydhygf.pocket.client.encyclopedia.BlockFilter;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
+import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
 import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
 import java.util.Comparator;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -186,8 +186,8 @@ public final class EncyclopediaInteractionGameTest {
         context.runOnClient(
                 client -> {
                     var screen = (BlockEncyclopediaScreen) client.gui.screen();
-                    screen.filters().put(BlockMetric.LIGHT, new BlockFilter(null, 1.0, null));
-                    screen.filters().put(BlockMetric.HARDNESS, new BlockFilter(null, null, 5.0));
+                    screen.filters().put(BlockMetric.LIGHT, new PropertyFilter(null, 1.0, null));
+                    screen.filters().put(BlockMetric.HARDNESS, new PropertyFilter(null, null, 5.0));
                     screen.filtersChanged();
                 });
         context.waitFor(

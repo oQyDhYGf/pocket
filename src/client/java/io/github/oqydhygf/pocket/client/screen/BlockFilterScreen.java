@@ -8,9 +8,9 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.RED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
-import io.github.oqydhygf.pocket.client.encyclopedia.BlockFilter;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.MetricValue;
+import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -33,12 +33,12 @@ import net.minecraft.util.FormattedCharSequence;
 /** Inline filters add columns as the available GUI width grows. */
 public final class BlockFilterScreen extends Screen {
     private final BlockEncyclopediaScreen parent;
-    private final EnumMap<BlockMetric, BlockFilter> filters;
+    private final EnumMap<BlockMetric, PropertyFilter> filters;
     private final Consumer<BlockMetric> sort;
     private final boolean sortOnly;
     private PocketList list;
     private String query = "";
-    private final Map<BlockMetric, BlockFilter> initialFilters;
+    private final Map<BlockMetric, PropertyFilter> initialFilters;
     private double scroll;
     private String group = UiText.mark("All");
     private int left, panelWidth;
@@ -52,14 +52,14 @@ public final class BlockFilterScreen extends Screen {
 
     BlockFilterScreen(
             BlockEncyclopediaScreen parent,
-            EnumMap<BlockMetric, BlockFilter> filters,
+            EnumMap<BlockMetric, PropertyFilter> filters,
             Consumer<BlockMetric> sort) {
         this(parent, filters, sort, false);
     }
 
     BlockFilterScreen(
             BlockEncyclopediaScreen parent,
-            EnumMap<BlockMetric, BlockFilter> filters,
+            EnumMap<BlockMetric, PropertyFilter> filters,
             Consumer<BlockMetric> sort,
             boolean sortOnly) {
         super(UiText.component(sortOnly ? "Sort blocks" : "Block filters"));
@@ -226,18 +226,20 @@ public final class BlockFilterScreen extends Screen {
                                                                         "Uses the lower end of ranged values."))))
                                 .build());
             } else if (metric.binary()) {
-                BlockFilter filter = filters.getOrDefault(metric, BlockFilter.any());
+                PropertyFilter filter = filters.getOrDefault(metric, PropertyFilter.any());
                 widgets.add(
                         PocketStyle.button(
                                         flagLabel(filter.flag()),
                                         button -> {
-                                            BlockFilter current =
-                                                    filters.getOrDefault(metric, BlockFilter.any());
+                                            PropertyFilter current =
+                                                    filters.getOrDefault(
+                                                            metric, PropertyFilter.any());
                                             Boolean next =
                                                     current.flag() == null
                                                             ? Boolean.TRUE
                                                             : current.flag() ? Boolean.FALSE : null;
-                                            filters.put(metric, new BlockFilter(next, null, null));
+                                            filters.put(
+                                                    metric, new PropertyFilter(next, null, null));
                                             button.setMessage(flagLabel(next));
                                         })
                                 .bounds(0, 0, 49, CONTROL_HEIGHT)
@@ -249,7 +251,7 @@ public final class BlockFilterScreen extends Screen {
                                                                 + UiText.text("Any > Yes > No"))))
                                 .build());
             } else {
-                BlockFilter filter = filters.getOrDefault(metric, BlockFilter.any());
+                PropertyFilter filter = filters.getOrDefault(metric, PropertyFilter.any());
                 widgets.add(numberField(metric, true, filter.min()));
                 widgets.add(numberField(metric, false, filter.max()));
             }
@@ -302,7 +304,7 @@ public final class BlockFilterScreen extends Screen {
                             && mouseY >= y
                             && mouseY < y + height;
             PocketStyle.row(graphics, x, y, width, height - 1, hovered, false);
-            if (filters.getOrDefault(metric, BlockFilter.any()).active())
+            if (filters.getOrDefault(metric, PropertyFilter.any()).active())
                 graphics.fill(x, y, x + 2, y + height - 1, AMBER);
             var label = font.split(Component.literal(metric.label()), labelWidth(width));
             int textY = y + (height - label.size() * 9) / 2;
@@ -359,11 +361,11 @@ public final class BlockFilterScreen extends Screen {
                         Double value = text.isBlank() ? null : Double.valueOf(text.strip());
                         if (value != null && !Double.isFinite(value))
                             throw new NumberFormatException();
-                        BlockFilter old = filters.getOrDefault(metric, BlockFilter.any());
+                        PropertyFilter old = filters.getOrDefault(metric, PropertyFilter.any());
                         Double min = lower ? value : old.min(), max = lower ? old.max() : value;
                         if (min != null && max != null && min > max)
                             throw new NumberFormatException();
-                        filters.put(metric, new BlockFilter(null, min, max));
+                        filters.put(metric, new PropertyFilter(null, min, max));
                         numberDrafts.remove(key);
                         field.setTextColor(TEXT);
                         errors.remove(field);
@@ -385,7 +387,8 @@ public final class BlockFilterScreen extends Screen {
                         errors.put(
                                 field,
                                 () -> {
-                                    var applied = filters.getOrDefault(metric, BlockFilter.any());
+                                    var applied =
+                                            filters.getOrDefault(metric, PropertyFilter.any());
                                     return metric.label()
                                             + ": "
                                             + explanation
@@ -450,7 +453,7 @@ public final class BlockFilterScreen extends Screen {
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         PocketStyle.title(graphics, font, getTitle(), left, 6, panelWidth);
         if (!sortOnly) {
-            long active = filters.values().stream().filter(BlockFilter::active).count();
+            long active = filters.values().stream().filter(PropertyFilter::active).count();
             graphics.text(
                     font, UiText.format("%s active", active), left + 81, height - 24, MUTED, false);
         }

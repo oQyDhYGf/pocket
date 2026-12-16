@@ -66,9 +66,9 @@ class CollisionGeometryTest {
         assertEquals(List.of(0.0), geometry.face(Direction.DOWN).pixels());
         assertEquals(List.of(0.0, 14.0), geometry.face(Direction.WEST).pixels());
         assertEquals(0, geometry.face(Direction.UP).openFraction());
-        assertTrue(new BlockFilter(null, 12.0, 12.0).matchesGap(geometry.face(Direction.UP)));
+        assertTrue(new PropertyFilter(null, 12.0, 12.0).matchesGap(geometry.face(Direction.UP)));
         assertFalse(
-                new BlockFilter(null, 6.0, 6.0).matchesGap(geometry.face(Direction.UP)),
+                new PropertyFilter(null, 6.0, 6.0).matchesGap(geometry.face(Direction.UP)),
                 "The range summary must not invent a surface inside a cavity");
     }
 
