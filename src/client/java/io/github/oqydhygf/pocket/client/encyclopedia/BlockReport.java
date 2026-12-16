@@ -17,8 +17,10 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.Fallable;
 import net.minecraft.world.level.block.LiquidBlockContainer;
+import net.minecraft.world.level.block.ScaffoldingBlock;
+import net.minecraft.world.level.block.SpeleothemBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -135,7 +137,14 @@ public final class BlockReport {
                                         ? state.getFluidState().getType().isSame(Fluids.LAVA)
                                         : state.getFluidState().is(FluidTags.LAVA)));
         flag(BlockMetric.RANDOM_TICKABLE, state::isRandomlyTicking);
-        flag(BlockMetric.FALLING, () -> block instanceof FallingBlock);
+        flag(
+                BlockMetric.FALLING,
+                () ->
+                        block instanceof Fallable
+                                        && !(block instanceof SpeleothemBlock
+                                                && state.getValue(SpeleothemBlock.TIP_DIRECTION)
+                                                        == Direction.UP)
+                                || block instanceof ScaffoldingBlock);
         try {
             VoxelShape shape =
                     preparedShape == null

@@ -245,7 +245,23 @@ final class BlockPropertyAuditGameTest {
         flag(index, BlockMetric.OBSTRUCTS_CACTUS, false, Blocks.TORCH, Blocks.WATER);
         flag(index, BlockMetric.RANDOM_TICKABLE, true, Blocks.WHEAT);
         flag(index, BlockMetric.RANDOM_TICKABLE, false, Blocks.STONE);
-        flag(index, BlockMetric.FALLING, true, Blocks.SAND, Blocks.ANVIL);
+        flag(
+                index,
+                BlockMetric.FALLING,
+                true,
+                Blocks.SAND,
+                Blocks.ANVIL,
+                Blocks.SUSPICIOUS_SAND,
+                Blocks.SUSPICIOUS_GRAVEL,
+                Blocks.SCAFFOLDING);
+        flag(index, BlockMetric.FALLING, false, Blocks.POINTED_DRIPSTONE);
+        checkFlag(
+                index,
+                BlockMetric.FALLING,
+                true,
+                Blocks.POINTED_DRIPSTONE
+                        .defaultBlockState()
+                        .setValue(BlockStateProperties.VERTICAL_DIRECTION, Direction.DOWN));
         flag(index, BlockMetric.FALLING, false, Blocks.STONE);
         flag(index, BlockMetric.COLLISION, true, Blocks.STONE, Blocks.GLASS);
         flag(index, BlockMetric.COLLISION, false, Blocks.TORCH);

@@ -495,7 +495,7 @@
   "pocket.text.fades_with_the_exposure_rays.7feeb0cc": "Fades with the exposure rays.",
   "pocket.text.fallback_throw_destinations_block_offsets_4_on_x_z_2_on_y_9_.3df24586": "Fallback throw destinations: block offsets ±4 on X/Z, ±2 on Y (9×5×9 cells). Terrain and home restrictions can shift the final destination.",
   "pocket.text.falling_block.f9421194": "Falling block",
-  "pocket.text.falls_like_sand_when_nothing_holds_it_up.a20a7648": "Falls like sand when nothing holds it up.",
+  "pocket.text.falls_like_sand_when_nothing_holds_it_up_scaffolding_falls_w.e9ae7e28": "Falls like sand when nothing holds it up. Scaffolding falls when too far from support, and pointed dripstone only when it hangs down.",
   "pocket.text.false.5cb1923": "false",
   "pocket.text.false_value_color.48eea457": "False value color",
   "pocket.text.fast_map_sync.45e93e03": "Fast map sync",

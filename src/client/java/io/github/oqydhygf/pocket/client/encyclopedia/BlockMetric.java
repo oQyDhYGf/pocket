@@ -63,7 +63,11 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Updates",
             true,
             "This state receives random block ticks. Mature or inactive states may differ."),
-    FALLING("Falling block", "Physics", true, "Falls like sand when nothing holds it up."),
+    FALLING(
+            "Falling block",
+            "Physics",
+            true,
+            "Falls like sand when nothing holds it up. Scaffolding falls when too far from support, and pointed dripstone only when it hangs down."),
     COLLISION(
             "Has collision", "Geometry", true, "Has a collision shape, checked without an entity."),
     FULL_CUBE("Full cube", "Geometry", true, "Collision fills one complete block."),
