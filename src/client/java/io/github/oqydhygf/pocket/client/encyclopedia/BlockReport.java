@@ -21,6 +21,7 @@ import net.minecraft.world.level.block.Fallable;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.ScaffoldingBlock;
 import net.minecraft.world.level.block.SpeleothemBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -99,6 +100,9 @@ public final class BlockReport {
                     double bounce = block.getBounceRestitution();
                     boolean climbing = BlockMovement.climbable(state);
                     boolean soulSpeed = BlockMovement.soulSpeed(state);
+                    // Its block entity lifts entities through water above it, out of sight of
+                    // the contact analysis.
+                    boolean launches = state.is(Blocks.POTENT_SULFUR);
                     boolean factors =
                             speed != 1
                                     || jump != 1
@@ -106,17 +110,27 @@ public final class BlockReport {
                                     || bounce != 0
                                     || !state.getFluidState().isEmpty()
                                     || climbing
-                                    || soulSpeed;
+                                    || soulSpeed
+                                    || launches;
                     notes.put(
                             BlockMetric.MOVEMENT,
                             UiText.format(
-                                    "Speed %s; jump %s; friction %s; bounce %s%s%s%s%s",
+                                    "Speed %s; jump %s; friction %s; bounce %s%s%s%s%s%s",
                                     MetricValue.format(speed),
                                     MetricValue.format(jump),
                                     MetricValue.format(friction),
                                     MetricValue.format(bounce),
-                                    climbing ? UiText.text("; Climbing") : "",
+                                    !climbing
+                                            ? ""
+                                            : block instanceof TrapDoorBlock
+                                                    ? UiText.text(
+                                                            "; climbable above a ladder facing the same way")
+                                                    : UiText.text("; Climbing"),
                                     soulSpeed ? UiText.text("; Soul Speed") : "",
+                                    launches
+                                            ? UiText.text(
+                                                    "; launches entities up through water above")
+                                            : "",
                                     handlers.changesMovement()
                                             ? UiText.text("; movement-changing contact handler")
                                             : "",
