@@ -2,6 +2,8 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.client.command.SummonOptions;
 import io.github.oqydhygf.pocket.text.UiText;
+import it.unimi.dsi.fastutil.Hash;
+import it.unimi.dsi.fastutil.objects.Object2ObjectOpenCustomHashMap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -112,37 +114,62 @@ final class GiveSummonCatalog {
         }
         List<Category> categories = new ArrayList<>();
         CreativeModeTab search = CreativeModeTabs.searchTab();
+        // Variants such as potions share an ID, so a key is the ID and the variant's place among
+        // them in "All items". The same stack then has the same key in every tab.
+        Map<ItemStack, String> keys = new Object2ObjectOpenCustomHashMap<>(SAME_STACK);
+        Map<String, Integer> seen = new HashMap<>();
+        for (ItemStack stack : search.getDisplayItems()) {
+            String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            keys.putIfAbsent(stack, id + "#" + seen.merge(id, 1, Integer::sum));
+        }
         categories.add(
                 new Category(
                         "all",
                         UiText.component("All items"),
                         search.getIconItem(),
-                        itemEntries(search.getDisplayItems())));
+                        itemEntries("all", search.getDisplayItems(), keys)));
         for (CreativeModeTab tab : CreativeModeTabs.tabs()) {
             if (tab.getType() != CreativeModeTab.Type.CATEGORY || tab.getDisplayItems().isEmpty())
                 continue;
             var key = BuiltInRegistries.CREATIVE_MODE_TAB.getKey(tab);
+            String categoryKey = key == null ? tab.getDisplayName().getString() : key.toString();
             categories.add(
                     new Category(
-                            key == null ? tab.getDisplayName().getString() : key.toString(),
+                            categoryKey,
                             tab.getDisplayName(),
                             tab.getIconItem(),
-                            itemEntries(tab.getDisplayItems())));
+                            itemEntries(categoryKey, tab.getDisplayItems(), keys)));
         }
         return categories;
     }
 
-    private static List<Entry> itemEntries(Collection<ItemStack> stacks) {
+    private static final Hash.Strategy<ItemStack> SAME_STACK =
+            new Hash.Strategy<>() {
+                @Override
+                public int hashCode(ItemStack stack) {
+                    return ItemStack.hashItemAndComponents(stack);
+                }
+
+                @Override
+                public boolean equals(ItemStack a, ItemStack b) {
+                    return a == b
+                            || a != null && b != null && ItemStack.isSameItemSameComponents(a, b);
+                }
+            };
+
+    private static List<Entry> itemEntries(
+            String category, Collection<ItemStack> stacks, Map<ItemStack, String> keys) {
         List<Entry> entries = new ArrayList<>(stacks.size());
         Map<String, Integer> seen = new HashMap<>();
         for (ItemStack stack : stacks) {
             String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             Component name = stack.getHoverName();
-            // Variants such as potions share an ID; their position keeps keys distinct.
+            // A stack missing from "All items" is keyed by its tab, so it never takes another's.
             int index = seen.merge(id, 1, Integer::sum);
+            String key = keys.get(stack);
             entries.add(
                     new Entry(
-                            id + "#" + index,
+                            key != null ? key : id + "@" + category + "#" + index,
                             stack,
                             name,
                             id,
