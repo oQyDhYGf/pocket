@@ -10,7 +10,11 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.contents.objects.AtlasSprite;
+import net.minecraft.network.chat.contents.objects.PlayerSprite;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.StringUtil;
+import net.minecraft.world.item.component.ResolvableProfile;
 import org.junit.jupiter.api.Test;
 
 final class WaypointShareTest {
@@ -113,6 +117,36 @@ final class WaypointShareTest {
         assertEquals(List.of("<Alex> at ", " ok"), plain.stream().map(Part::text).toList());
         assertEquals(0xFF5555, plain.getFirst().style().getColor().getValue());
         assertTrue(plain.getLast().style().isBold(), "The rest keeps its own style");
+    }
+
+    @Test
+    void chipLandsWhereItIsInLinesWithIcons() {
+        Component message =
+                Component.empty()
+                        .append(
+                                Component.object(
+                                        new PlayerSprite(
+                                                ResolvableProfile.createUnresolved("Alex"), true)))
+                        .append(Component.literal(" <Alex> at "))
+                        .append(
+                                Component.object(
+                                        new AtlasSprite(
+                                                AtlasSprite.DEFAULT_ATLAS,
+                                                Identifier.withDefaultNamespace("stone"))))
+                        .append(Component.literal(" [x:1, y:2, z:3] ok"));
+        Component linked = WaypointShare.link(message);
+        List<Part> parts = parts(linked);
+        assertEquals(
+                "\uFFFC <Alex> at \uFFFC [\u2691 1, 2, 3] ok",
+                String.join("", parts.stream().map(Part::text).toList()));
+        List<Part> links = parts.stream().filter(p -> p.payload() != null).toList();
+        assertEquals("[\u2691 1, 2, 3]", String.join("", links.stream().map(Part::text).toList()));
+        assertEquals(
+                List.of(" <Alex> at ", " ", " ok"),
+                parts.stream()
+                        .filter(p -> p.payload() == null && !p.text().equals("\uFFFC"))
+                        .map(Part::text)
+                        .toList());
     }
 
     @Test

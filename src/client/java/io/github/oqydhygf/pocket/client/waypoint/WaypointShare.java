@@ -126,19 +126,24 @@ public final class WaypointShare {
 
     /** {@link #decorate} regardless of the setting. */
     static Component link(Component message) {
-        String plain = message.getString();
-        if (plain.indexOf("x:") < 0) return message;
-        List<Found> found = find(plain);
-        if (found.isEmpty()) return message;
+        // Waypoints are found in the text the message is drawn from, so that their offsets match
+        // its segments. getString() would not do: it spells an icon such as a player head out as
+        // its fallback text ("[Steve head]"), where the drawn text has one placeholder character.
         List<Style> styles = new ArrayList<>();
         List<String> texts = new ArrayList<>();
+        StringBuilder drawn = new StringBuilder();
         message.visit(
                 (style, text) -> {
                     styles.add(style);
                     texts.add(text);
+                    drawn.append(text);
                     return Optional.empty();
                 },
                 Style.EMPTY);
+        String plain = drawn.toString();
+        if (plain.indexOf("x:") < 0) return message;
+        List<Found> found = find(plain);
+        if (found.isEmpty()) return message;
         MutableComponent out = Component.empty();
         int pos = 0;
         int next = 0;
