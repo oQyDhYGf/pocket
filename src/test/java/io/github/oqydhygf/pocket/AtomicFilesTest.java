@@ -92,6 +92,19 @@ class AtomicFilesTest {
     }
 
     @Test
+    void contentSyncedWritesReplaceInPlaceToo() throws IOException {
+        Path file = directory.resolve("tile.umap");
+        Files.writeString(file, "old");
+        AtomicFiles.writeContentSynced(
+                file,
+                "tile-",
+                ".umap.tmp",
+                out -> out.write("new".getBytes(StandardCharsets.UTF_8)));
+        assertEquals("new", Files.readString(file));
+        assertEquals(List.of("tile.umap"), files());
+    }
+
+    @Test
     void unsyncedWritesReplaceInPlaceToo() throws IOException {
         Path file = directory.resolve("tile.umap");
         Files.writeString(file, "old");

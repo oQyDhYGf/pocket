@@ -959,13 +959,14 @@ public final class MapTile {
     /**
      * Atomically writes a tile snapshot to a {@code .umap} file ({@link TileFormat}, layout 9).
      * Block states and biomes are stored by name, the states named by {@code blocks}, the numbering
-     * they were sampled under.
+     * they were sampled under. The content reaches the disk before it replaces the old file: on a
+     * server without this mod, a lost tile can only be walked again.
      */
     public static void writeFile(
             Path path, Snapshot snap, SurfaceNames.Blocks blocks, SurfaceNames.Biomes biomes)
             throws IOException {
         MapBytes.Sink encoded = TileFormat.encode(FILE_MAGIC, snap, blocks, biomes);
-        AtomicFiles.writeUnsynced(
+        AtomicFiles.writeContentSynced(
                 path, "tile-", ".umap.tmp", raw -> raw.write(encoded.array(), 0, encoded.size()));
     }
 

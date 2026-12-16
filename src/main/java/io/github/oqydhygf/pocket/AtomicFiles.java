@@ -16,8 +16,11 @@ import java.nio.file.StandardOpenOption;
  *
  * <p>{@link #write} also forces the new content to disk before the move and the directory entry
  * after it, so a power cut leaves either the old file or the new one, never an empty or truncated
- * one. Data that can be rebuilt, such as map tiles, uses {@link #writeUnsynced}, which skips both
- * (a power cut can then cost the file, but never a process crash).
+ * one, and the new one once it returns. Files written often, such as map tiles, use {@link
+ * #writeContentSynced}, which skips the directory: a power cut may then undo the last replacement,
+ * but still leaves a whole file. Data that can be rebuilt, such as the map's zoomed-out levels,
+ * uses {@link #writeUnsynced}, which skips both (a power cut can then cost the file, but never a
+ * process crash).
  */
 public final class AtomicFiles {
     /** Writes content; anything it wraps around the stream must be closed (or finished) by it. */
@@ -44,7 +47,17 @@ public final class AtomicFiles {
     public static void write(
             Path path, String prefix, String suffix, IoConsumer<OutputStream> content)
             throws IOException {
-        write(path, prefix, suffix, true, content);
+        write(path, prefix, suffix, Sync.ALL, content);
+    }
+
+    /**
+     * {@link #write(Path, String, String, IoConsumer)} without forcing the directory entry to disk:
+     * after a power cut the target holds the old content or the new, both whole.
+     */
+    public static void writeContentSynced(
+            Path path, String prefix, String suffix, IoConsumer<OutputStream> content)
+            throws IOException {
+        write(path, prefix, suffix, Sync.CONTENT, content);
     }
 
     /**
@@ -54,11 +67,17 @@ public final class AtomicFiles {
     public static void writeUnsynced(
             Path path, String prefix, String suffix, IoConsumer<OutputStream> content)
             throws IOException {
-        write(path, prefix, suffix, false, content);
+        write(path, prefix, suffix, Sync.NONE, content);
+    }
+
+    private enum Sync {
+        NONE,
+        CONTENT,
+        ALL
     }
 
     private static void write(
-            Path path, String prefix, String suffix, boolean sync, IoConsumer<OutputStream> content)
+            Path path, String prefix, String suffix, Sync sync, IoConsumer<OutputStream> content)
             throws IOException {
         Path parent = path.toAbsolutePath().getParent();
         Files.createDirectories(parent);
@@ -70,7 +89,7 @@ public final class AtomicFiles {
                 OutputStream out = new UnclosableOutput(Channels.newOutputStream(channel));
                 content.accept(out);
                 out.flush();
-                if (sync) channel.force(true);
+                if (sync != Sync.NONE) channel.force(true);
             }
             try {
                 Files.move(
@@ -81,7 +100,7 @@ public final class AtomicFiles {
             } catch (AtomicMoveNotSupportedException exception) {
                 Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
             }
-            if (sync) syncDirectory(parent);
+            if (sync == Sync.ALL) syncDirectory(parent);
         } finally {
             try {
                 Files.deleteIfExists(temporary);
