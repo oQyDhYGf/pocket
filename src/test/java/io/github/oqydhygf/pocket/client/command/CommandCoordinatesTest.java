@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.ArgumentType;
+import io.github.oqydhygf.pocket.client.command.CommandCoordinates.Kind;
 import io.github.oqydhygf.pocket.client.command.CommandCoordinates.Style;
+import java.math.BigDecimal;
 import net.minecraft.commands.arguments.coordinates.BlockPosArgument;
 import net.minecraft.commands.arguments.coordinates.Vec2Argument;
 import net.minecraft.commands.arguments.coordinates.Vec3Argument;
@@ -124,6 +126,17 @@ class CommandCoordinatesTest {
         assertEquals("summon zombie ~0.5 ~ ~0.5", relative("summon zombie 101.0 64.5 -19.0"));
         assertEquals("spreadplayers 110.5 -9.5", absolute("spreadplayers ~10 ~10"));
         assertEquals("spreadplayers ~10 ~10", relative("spreadplayers 110.5 -9.5"));
+    }
+
+    @Test
+    void writesPointsTheWayTheGameReadsThem() {
+        // A player standing on whole x/z coordinates is not at the block center.
+        assertEquals("5.0", CommandCoordinates.write(new BigDecimal("5.00"), Kind.POSITION, 0));
+        assertEquals("-3.0", CommandCoordinates.write(new BigDecimal("-3"), Kind.POSITION, 2));
+        assertEquals("64", CommandCoordinates.write(new BigDecimal("64.00"), Kind.POSITION, 1));
+        assertEquals("5.25", CommandCoordinates.write(new BigDecimal("5.25"), Kind.POSITION, 0));
+        assertEquals("-4", CommandCoordinates.write(new BigDecimal("-3.5"), Kind.BLOCK, 0));
+        assertEquals("90", CommandCoordinates.write(new BigDecimal("90.0"), Kind.ANGLE, 0));
     }
 
     @Test

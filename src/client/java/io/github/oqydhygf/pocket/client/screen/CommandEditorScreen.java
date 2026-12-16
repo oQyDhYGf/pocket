@@ -665,8 +665,14 @@ public final class CommandEditorScreen extends Screen {
                                                 .setScale(2, RoundingMode.HALF_UP);
                         String value;
                         if (choice.equals(here) || choice.equals(facing)) {
-                            double base = whole ? Math.floor(origin[i]) : origin[i];
-                            value = number(base, whole || rotation ? 0 : 2, rotation ? 1 : 0);
+                            // Angles to a tenth of a degree; positions rounded like the other
+                            // choices.
+                            var at =
+                                    rotation
+                                            ? BigDecimal.valueOf(origin[i])
+                                                    .setScale(1, RoundingMode.HALF_UP)
+                                            : exact;
+                            value = CommandCoordinates.write(at, kind, axis);
                         } else if (choice.equals(look)) {
                             var block = lookedAtBlock();
                             if (block == null) return;
@@ -690,17 +696,6 @@ public final class CommandEditorScreen extends Screen {
         return hit instanceof BlockHitResult block && hit.getType() != HitResult.Type.MISS
                 ? block.getBlockPos()
                 : null;
-    }
-
-    /** {@code 12.50} reads as {@code 12.5}; whole positions drop the decimals entirely. */
-    private static String number(double value, int decimals, int rotationDecimals) {
-        int places = Math.max(decimals, rotationDecimals);
-        var decimal =
-                BigDecimal.valueOf(value)
-                        .setScale(places, RoundingMode.HALF_UP)
-                        .stripTrailingZeros();
-        String text = decimal.toPlainString();
-        return text.equals("-0") ? "0" : text;
     }
 
     private PocketList.Row unrecognizedRow() {

@@ -55,6 +55,7 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
             runAndCheckInventory(context, game);
             entityTargets(context);
             positionsAndBlocks(context);
+            standingOnWholeCoordinates(context, game);
             chatShortcutAndSuggestions(context);
             chatHistoryStaysInChat(context);
             limitsAndErrors(context, game);
@@ -404,6 +405,32 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
                                         .endsWith(" oak_stairs[half=top]"),
                                 "The block returns into the command"));
         context.setScreen(() -> null);
+    }
+
+    /**
+     * Minecraft reads a whole x or z without a decimal point as the block center, so "Where I
+     * stand" must keep the point on whole coordinates.
+     */
+    private static void standingOnWholeCoordinates(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        game.getServer().runCommand("tp @a 1.0 5 2.0");
+        game.getConnection().waitForClientboundPackets();
+        context.waitFor(client -> client.player.getX() == 1 && client.player.getZ() == 2, 100);
+        context.runOnClient(client -> CommandEditorScreen.open(client, null, "summon pig ~ ~ ~"));
+        context.waitForScreen(CommandEditorScreen.class);
+        clickButton(context, "Fill");
+        context.waitForScreen(CategoryDropdownScreen.class);
+        clickButton(context, "Where I stand");
+        context.waitForScreen(CommandEditorScreen.class);
+        context.runOnClient(
+                client -> {
+                    String command = screen(client, CommandEditorScreen.class).command();
+                    check(
+                            command.equals("summon pig 1.0 5 2.0"),
+                            "Where I stand is the exact point, not the block center: " + command);
+                });
+        context.setScreen(() -> null);
+        prepareGround(game);
     }
 
     private static void typeWithCompletion(ClientGameTestContext context) {

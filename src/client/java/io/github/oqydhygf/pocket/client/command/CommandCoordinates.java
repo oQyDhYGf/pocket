@@ -152,14 +152,21 @@ public final class CommandCoordinates {
         try {
             BigDecimal offset =
                     token.length() == 1 ? BigDecimal.ZERO : new BigDecimal(token.substring(1));
-            BigDecimal value = origin.add(offset);
-            if (kind == Kind.BLOCK) return value.setScale(0, RoundingMode.FLOOR).toPlainString();
-            String text = plain(value);
-            // Whole x/z numbers would be moved to the block center; a decimal point keeps them.
-            return centersWholeNumbers(kind, axis) && !text.contains(".") ? text + ".0" : text;
+            return write(origin.add(offset), kind, axis);
         } catch (NumberFormatException exception) {
             return token;
         }
+    }
+
+    /**
+     * An absolute coordinate on {@code axis} written so Minecraft reads it back as {@code value}:
+     * block positions round down, and whole x/z positions keep a decimal point.
+     */
+    public static String write(BigDecimal value, Kind kind, int axis) {
+        if (kind == Kind.BLOCK) return value.setScale(0, RoundingMode.FLOOR).toPlainString();
+        String text = plain(value);
+        // Whole x/z numbers would be moved to the block center; a decimal point keeps them.
+        return centersWholeNumbers(kind, axis) && !text.contains(".") ? text + ".0" : text;
     }
 
     /**
