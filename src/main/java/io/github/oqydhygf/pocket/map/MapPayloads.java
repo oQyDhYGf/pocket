@@ -86,7 +86,12 @@ public final class MapPayloads {
                             boolean canFill = buf.readBoolean();
                             boolean can3D = buf.readBoolean();
                             byte deny3D = buf.readByte();
-                            int max3D = buf.readVarInt();
+                            // A server could ask for any area; each chunk in it is held in memory.
+                            int max3D =
+                                    Math.clamp(
+                                            buf.readVarInt(),
+                                            1,
+                                            MapServerConfig.MAX_3D_AREA_CHUNKS);
                             int dimCount = Math.clamp(buf.readVarInt(), 0, MAX_DIMENSIONS);
                             List<Dimension> dims = new ArrayList<>(dimCount);
                             for (int i = 0; i < dimCount; i++) {

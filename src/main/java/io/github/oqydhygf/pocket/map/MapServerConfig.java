@@ -54,6 +54,9 @@ import org.jspecify.annotations.Nullable;
 public final class MapServerConfig implements Cloneable {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
+    /** The largest 3D area a server may allow, which clients also hold servers to. */
+    public static final int MAX_3D_AREA_CHUNKS = 1024;
+
     /** A setting of the file: its key and what it does. */
     public sealed interface Option permits Toggle, Amount {
         String key();
@@ -142,7 +145,7 @@ public final class MapServerConfig implements Cloneable {
                             "max3DAreaChunks",
                             "Largest area, in chunks, the 3D view may show at once.",
                             1,
-                            1024,
+                            MAX_3D_AREA_CHUNKS,
                             cfg -> cfg.max3DAreaChunks,
                             (cfg, n) -> cfg.max3DAreaChunks = n),
                     new Amount(

@@ -189,4 +189,25 @@ final class MapPayloadsTest {
         assertEquals(2031, decoded.dimensions().get(1).maxY(), "The tallest a world can be");
         assertEquals(0, decoded.dimensions().get(2).height(), "Past the top of any world");
     }
+
+    @Test
+    void capabilitiesNeverAllowA3DAreaBeyondWhatServersMayConfigure() {
+        for (int sent : new int[] {Integer.MAX_VALUE, -5, 0}) {
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            MapPayloads.Capabilities.CODEC.encode(
+                    buf,
+                    new MapPayloads.Capabilities(
+                            true,
+                            true,
+                            (byte) 0,
+                            sent,
+                            java.util.List.of(),
+                            MapPayloads.DENY_OPS_ONLY));
+            int area = MapPayloads.Capabilities.CODEC.decode(buf).max3DAreaChunks();
+            assertEquals(
+                    sent > 0 ? MapServerConfig.MAX_3D_AREA_CHUNKS : 1,
+                    area,
+                    "Area sent as " + sent);
+        }
+    }
 }
