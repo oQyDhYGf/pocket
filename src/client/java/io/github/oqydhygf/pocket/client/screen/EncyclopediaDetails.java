@@ -62,7 +62,7 @@ final class EncyclopediaDetails {
         }
         sections.add(new EncyclopediaScreen.Section(UiText.mark("Shape"), shape));
         for (String group : GROUPS) {
-            if (group.equals("Geometry")) continue;
+            if (group.equals("Shape")) continue;
             List<PocketList.Row> rows = new ArrayList<>();
             addMetricRows(rows, report, group);
             sections.add(new EncyclopediaScreen.Section(group, rows));
@@ -77,7 +77,7 @@ final class EncyclopediaDetails {
     private void addShapeRows(List<PocketList.Row> rows, BlockReport report) {
         CollisionGeometry geometry = report.geometry();
         rows.add(shapeAndStateRow(report));
-        addMetricRows(rows, report, "Geometry");
+        addMetricRows(rows, report, "Shape");
         if (geometry == null) return;
         rows.add(heading("Face gaps"));
         for (Direction direction :
@@ -301,6 +301,12 @@ final class EncyclopediaDetails {
         List<EncyclopediaRows.Cell> cells =
                 Arrays.stream(BlockMetric.values())
                         .filter(metric -> metric.group().equals(group))
+                        // The face gaps list below shows every face's gap.
+                        .filter(
+                                metric ->
+                                        metric != BlockMetric.TOP_GAP
+                                                && metric != BlockMetric.BOTTOM_GAP
+                                                && metric != BlockMetric.SIDE_GAP)
                         .map(
                                 metric ->
                                         screen.cell(

@@ -6,7 +6,6 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.CONTROL_HEIGHT
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.GREEN;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.LINE;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
-import static io.github.oqydhygf.pocket.client.screen.PocketStyle.RED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
@@ -358,7 +357,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         CONTROL_HEIGHT)
                                 .build());
         Component giveLabel = UiText.component(giveLabel());
-        int giveWidth = font.width(giveLabel) + 12;
+        int giveWidth = font.width(giveLabel) + 16;
         give =
                 addRenderableWidget(
                         PocketStyle.button(giveLabel, button -> give())
@@ -636,7 +635,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     static int color(EncyclopediaProperty<?> property, MetricValue value) {
         if (!value.available()) return MUTED;
-        if (property.kind() == EncyclopediaProperty.Kind.FLAG) return value.yes() ? GREEN : RED;
+        // No is the usual answer, not an error: only Yes stands out.
+        if (property.kind() == EncyclopediaProperty.Kind.FLAG) return value.yes() ? GREEN : MUTED;
         return TEXT;
     }
 
@@ -734,7 +734,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         int room = tableWidth - 17 - ICON_WIDTH - used - (overflows ? OVERFLOW_ROOM : 0);
         int longest = minimumNameWidth();
         for (R row : results()) longest = Math.max(longest, font.width(name(row)) + 26);
-        nameWidth = fitted.isEmpty() ? room : Math.min(room, longest);
+        // Capped, so values stay near short names; a cut name shows whole on hover.
+        nameWidth = fitted.isEmpty() ? room : Math.min(room, Math.min(longest, MAX_NAME_WIDTH));
         List<Column> placed = new ArrayList<>();
         for (Column column : fitted)
             placed.add(
@@ -838,7 +839,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                     getX() + column.x(),
                                     getY(),
                                     column.width(),
-                                    display(column.property(), value),
+                                    cellText(column.property(), value),
                                     color(column.property(), value));
                         }
                     }
@@ -889,7 +890,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                             int color = TEXT;
                             for (R member : family.members()) {
                                 MetricValue value = value(member, column.property());
-                                String shown = display(column.property(), value);
+                                String shown = cellText(column.property(), value);
                                 if (text == null) {
                                     text = shown;
                                     color = color(column.property(), value);
@@ -960,6 +961,32 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                     button.getY() + 9,
                     expanded,
                     MUTED);
+    }
+
+    /**
+     * A value as a table cell shows it: numbers rounded to two decimals (three below 1) with
+     * grouped thousands, such as 3,600,000.75. Worded values, such as "Never sent", stay.
+     */
+    static String cellText(EncyclopediaProperty<?> property, MetricValue value) {
+        String shown = display(property, value);
+        if (property.kind() != EncyclopediaProperty.Kind.NUMBER || !value.available()) return shown;
+        String[] parts = shown.split("–", -1);
+        var rounded = new ArrayList<String>();
+        for (String part : parts) {
+            double number;
+            try {
+                number = Double.parseDouble(part);
+            } catch (NumberFormatException exception) {
+                return shown;
+            }
+            double scale = Math.abs(number) >= 1 ? 100 : 1000;
+            double cut = Math.round(number * scale) / scale;
+            if (cut == 0) cut = 0;
+            String text = String.format(Locale.ROOT, "%,.3f", cut);
+            text = text.replaceAll("0+$", "").replaceAll("\\.$", "");
+            rounded.add(text);
+        }
+        return String.join("–", rounded);
     }
 
     private void cell(
@@ -1219,7 +1246,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return cell(property, value, note, false);
     }
 
-    /** {@code varies}: the note says how spawned entries differ, which a star marks. */
+    /** {@code varies}: the note says how spawned entries differ, which a tilde marks. */
     EncyclopediaRows.Cell cell(
             EncyclopediaProperty<?> property, MetricValue value, String note, boolean varies) {
         String shown = display(property, value);
@@ -1228,7 +1255,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         || property.unit() == EncyclopediaProperty.Unit.BLOCKS;
         if (value.available() && length && property.kind() == EncyclopediaProperty.Kind.NUMBER)
             shown += unitSuffix(property);
-        if (varies && !note.isEmpty()) shown += " *";
+        // "~": the value changes when one spawns. Drops keep "*" for a condition.
+        if (varies && !note.isEmpty()) shown += " ~";
         String tooltip = property.description();
         if (!note.isEmpty()) tooltip = tooltip.isEmpty() ? note : tooltip + "\n" + note;
         return new EncyclopediaRows.Cell(property.label(), shown, color(property, value), tooltip);

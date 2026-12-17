@@ -114,17 +114,16 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Physics",
             true,
             "Falls like sand when nothing holds it up. Scaffolding falls when too far from support, and pointed dripstone only when it hangs down."),
-    COLLISION(
-            "Has collision", "Geometry", true, "Has a collision shape, checked without an entity."),
-    FULL_CUBE("Full cube", "Geometry", true, "Collision fills one complete block."),
+    COLLISION("Has collision", "Shape", true, "Has a collision shape, checked without an entity."),
+    FULL_CUBE("Full cube", "Shape", true, "Collision fills one complete block."),
     FULL_TOP(
             "Full top face",
-            "Geometry",
+            "Shape",
             true,
             "Collision fills the block's entire top boundary face."),
     FULL_SIDE(
             "Full side face",
-            "Geometry",
+            "Shape",
             true,
             "At least one side face is fully solid. The Shape section shows each side."),
     OPAQUE("Opaque", "Light", true, "Occlusion shape fills a complete block."),
@@ -295,24 +294,24 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Deprecated motion-blocking flag; separate from collision shape."),
     WIDTH(
             "Width",
-            "Geometry",
+            "Shape",
             false,
             "Outer collision span on X, in pixels. One block = 16 px; empty = 0."),
-    HEIGHT("Height", "Geometry", false, "Outer collision span on Y, in pixels; may exceed 16 px."),
-    DEPTH("Depth", "Geometry", false, "Outer collision span on Z, in pixels."),
+    HEIGHT("Height", "Shape", false, "Outer collision span on Y, in pixels; may exceed 16 px."),
+    DEPTH("Depth", "Shape", false, "Outer collision span on Z, in pixels."),
     TOP_GAP(
             "Top gap",
-            "Geometry",
+            "Shape",
             false,
             "Pixels from the top boundary to exposed upper collision surfaces, including cavities. Negative values extend outside the block."),
     BOTTOM_GAP(
             "Bottom gap",
-            "Geometry",
+            "Shape",
             false,
             "Pixels from the bottom boundary to exposed lower collision surfaces, including cavities."),
     SIDE_GAP(
             "Side gap",
-            "Geometry",
+            "Shape",
             false,
             "Pixels from the sides to exposed collision surfaces. The Shape section shows each face and its open area.");
 

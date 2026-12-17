@@ -23,7 +23,7 @@ final class EncyclopediaStyle {
     private static final Identifier SLOT = Identifier.withDefaultNamespace("container/slot");
     static final List<String> GROUPS =
             List.of(
-                    UiText.mark("Geometry"),
+                    UiText.mark("Shape"),
                     UiText.mark("Physics"),
                     UiText.mark("Redstone"),
                     UiText.mark("Updates"),

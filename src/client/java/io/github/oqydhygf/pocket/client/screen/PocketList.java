@@ -23,6 +23,20 @@ final class PocketList extends StyledList<PocketList.Row> {
         if (framed) PocketStyle.panel(graphics, getX(), getY(), getWidth(), getHeight());
     }
 
+    /** Rows scrolled half out stay inside the frame instead of drawing over its edge. */
+    @Override
+    protected void enableScissor(GuiGraphicsExtractor graphics) {
+        if (!framed) {
+            super.enableScissor(graphics);
+            return;
+        }
+        graphics.enableScissor(
+                Math.clamp(getX() + 1, 0, graphics.guiWidth()),
+                Math.clamp(getY() + 1, 0, graphics.guiHeight()),
+                Math.clamp(getRight() - 1, 0, graphics.guiWidth()),
+                Math.clamp(getBottom() - 1, 0, graphics.guiHeight()));
+    }
+
     PocketList(Minecraft client, int x, int y, int width, int height) {
         super(client, width, height, y, 28);
         updateSizeAndPosition(width, height, x, y);

@@ -35,7 +35,7 @@ import net.minecraft.world.phys.AABB;
 public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEncyclopedia.Entry> {
     private static final String CONTEXT =
             UiText.mark(
-                    "Values a new entity of this type starts with. Babies, the Scale attribute, slime size and equipment change them in game. Starred values change when the entity spawns.");
+                    "Values a new entity of this type starts with. Babies, the Scale attribute, slime size and equipment change them in game. Values marked ~ change when the entity spawns.");
     private final Map<EntityType<?>, ItemStack> icons = new HashMap<>();
     private List<EntityEncyclopedia.Entry> entries;
 
@@ -285,7 +285,7 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
                         new EncyclopediaRows.Cell(
                                 Component.translatable(attribute.value().getDescriptionId())
                                         .getString(),
-                                note.isEmpty() ? value : value + " *",
+                                note.isEmpty() ? value : value + " ~",
                                 TEXT,
                                 attribute.key().identifier()
                                         + (note.isEmpty() ? "" : "\n" + note)));
@@ -313,7 +313,8 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
             List<PocketList.Row> rows, EntityEncyclopedia.Entry entry, EntityMetric.Group group) {
         List<EncyclopediaRows.Cell> cells = new ArrayList<>();
         for (EntityMetric metric : EntityMetric.values())
-            if (metric.section() == group)
+            // Length always equals width, which the row before it shows.
+            if (metric.section() == group && metric != EntityMetric.LENGTH)
                 cells.add(cell(metric, entry.value(metric), metric.note(entry), true));
         EncyclopediaRows.addCells(rows, font, details, cells, width);
     }
@@ -353,13 +354,6 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
                                         details.getWidth(),
                                         details.getHeight()),
                         Component.literal(entry.name()));
-        String size =
-                UiText.format(
-                                "%s × %s × %s",
-                                number(EntityMetric.WIDTH, w),
-                                number(EntityMetric.LENGTH, w),
-                                number(EntityMetric.HEIGHT, h))
-                        + unitSuffix(EntityMetric.WIDTH);
         int[] colors = {AMBER, ModelPreview.EYES};
         return new PocketList.Row(
                 height,
@@ -373,12 +367,11 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
                 (row, graphics, mouseX, mouseY, hovered, delta) -> {
                     int x = row.getContentX();
                     int legendY = row.getContentY() + height - 13;
-                    graphics.text(font, size, x + 3, legendY, TEXT);
                     int legendX = x + row.getContentWidth() - 3;
                     for (int i = 1; i >= 0; i--) {
                         String label = UiText.text(i == 0 ? "Hitbox" : "Eyes");
                         legendX -= font.width(label);
-                        if (legendX < x + font.width(size) + 12) break;
+                        if (legendX < x + 12) break;
                         graphics.text(font, label, legendX, legendY, MUTED);
                         graphics.fill(
                                 legendX - 8, legendY + 1, legendX - 2, legendY + 7, colors[i]);
