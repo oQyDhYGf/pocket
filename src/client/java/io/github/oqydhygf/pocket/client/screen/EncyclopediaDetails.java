@@ -70,7 +70,7 @@ final class EncyclopediaDetails {
         sections.add(
                 new EncyclopediaScreen.Section(
                         UiText.mark("Tags"),
-                        List.of(EncyclopediaRows.tags(font, details, report.tags()))));
+                        EncyclopediaRows.tags(font, details, report.tags(), screen::searchTag)));
         return sections;
     }
 

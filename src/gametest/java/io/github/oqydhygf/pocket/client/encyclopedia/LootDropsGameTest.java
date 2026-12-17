@@ -154,9 +154,33 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                                             "Summon creates the entity"));
             // A #word offers tags as it is typed; Tab takes the first. Compact details hide the
             // search, so Escape goes back to the table first.
+            // The last section's tab brings it to the top, and its tags search when clicked.
+            jumpToSection(context, "Tags");
+            context.waitTick();
+            context.takeScreenshot("entity-tags");
+            context.runOnClient(
+                    client ->
+                            check(
+                                    ((EntityEncyclopediaScreen) client.gui.screen())
+                                            .highlightedSection()
+                                            .equals("Tags"),
+                                    "Jumping to the last section highlights its tab"));
+            clickButton(context, "#undead");
             context.runOnClient(
                     client -> {
-                        if (((EntityEncyclopediaScreen) client.gui.screen()).compactLayout())
+                        var screen = (EntityEncyclopediaScreen) client.gui.screen();
+                        check(
+                                search(screen).getValue().equals("#undead ")
+                                        && screen.shownRows().stream()
+                                                .allMatch(row -> row.tags().contains("#undead")),
+                                "Clicking a tag searches for it");
+                        search(screen).setValue("husk");
+                        screen.openRow(screen.shownRows().getFirst());
+                    });
+            context.runOnClient(
+                    client -> {
+                        if (((EntityEncyclopediaScreen) client.gui.screen()).compactLayout()
+                                && ((EntityEncyclopediaScreen) client.gui.screen()).detailsOpen())
                             client.gui
                                     .screen()
                                     .keyPressed(

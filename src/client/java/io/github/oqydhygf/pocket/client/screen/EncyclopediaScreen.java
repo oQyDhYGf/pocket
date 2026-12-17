@@ -1348,6 +1348,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return EncyclopediaTags.tagWord(word) ? word : null;
     }
 
+    /**
+     * Shows the entries in a tag: the search becomes that tag. Compact details step aside so the
+     * table shows them.
+     */
+    void searchTag(String tag) {
+        search.setValue(tag + " ");
+        if (compact && detailsOpen) closeDetails();
+    }
+
     /** For tests: whether the details replace the table instead of sitting beside it. */
     public boolean compactLayout() {
         return compact;
@@ -1644,6 +1653,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     public String section() {
         return section;
+    }
+
+    /** For tests: the section whose tab is highlighted, following the scroll. */
+    public String highlightedSection() {
+        return readingSection();
     }
 
     /** Opens a row's details as a click would. */

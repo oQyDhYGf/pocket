@@ -305,7 +305,7 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
         sections.add(
                 new Section(
                         UiText.mark("Tags"),
-                        List.of(EncyclopediaRows.tags(font, details, entry.tags()))));
+                        EncyclopediaRows.tags(font, details, entry.tags(), this::searchTag)));
         return sections;
     }
 

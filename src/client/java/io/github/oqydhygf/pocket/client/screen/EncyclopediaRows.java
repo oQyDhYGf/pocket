@@ -5,12 +5,15 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
 /** Heading, label/value and paragraph rows shared by the block and entity encyclopedias. */
@@ -124,15 +127,48 @@ final class EncyclopediaRows {
     }
 
     /** An entry's tags as one wrapped line; searching #name finds everything with a tag. */
-    static PocketList.Row tags(Font font, PocketList list, List<String> tags) {
+    /** Each tag a button that searches for it, wrapped into as many rows as they need. */
+    static List<PocketList.Row> tags(
+            Font font, PocketList list, List<String> tags, Consumer<String> search) {
         if (tags == null)
-            return text(font, list, UiText.mark("Join a world to see tags."), PocketStyle.MUTED);
-        if (tags.isEmpty()) return text(font, list, UiText.mark("No tags."), PocketStyle.MUTED);
-        return PocketList.text(
-                font,
-                list.getRowWidth() - 8,
-                Component.literal(String.join(", ", tags)),
-                PocketStyle.TEXT);
+            return List.of(
+                    text(font, list, UiText.mark("Join a world to see tags."), PocketStyle.MUTED));
+        if (tags.isEmpty())
+            return List.of(text(font, list, UiText.mark("No tags."), PocketStyle.MUTED));
+        int room = list.getRowWidth() - 8;
+        List<PocketList.Row> rows = new ArrayList<>();
+        List<Button> line = new ArrayList<>();
+        int used = 0;
+        for (String tag : tags) {
+            int width = Math.min(room, font.width(tag) + 10);
+            if (used > 0 && used + width > room) {
+                rows.add(tagRow(List.copyOf(line)));
+                line.clear();
+                used = 0;
+            }
+            line.add(
+                    PocketStyle.button(Component.literal(tag), ignored -> search.accept(tag))
+                            .bounds(0, 0, width, PocketStyle.CONTROL_HEIGHT)
+                            .tooltip(Tooltip.create(UiText.component("Search %s", tag)))
+                            .build());
+            used += width + 3;
+        }
+        rows.add(tagRow(List.copyOf(line)));
+        return rows;
+    }
+
+    private static PocketList.Row tagRow(List<Button> buttons) {
+        return new PocketList.Row(
+                PocketStyle.CONTROL_HEIGHT + 3,
+                buttons,
+                row -> {
+                    int x = row.getContentX();
+                    for (Button button : buttons) {
+                        button.setPosition(x, row.getContentY() + 1);
+                        x += button.getWidth() + 3;
+                    }
+                },
+                (row, graphics, mouseX, mouseY, hovered, delta) -> {});
     }
 
     static PocketList.Row text(Font font, PocketList list, String text, int color) {
