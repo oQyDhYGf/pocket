@@ -197,6 +197,25 @@ public final class EncyclopediaInteractionGameTest {
      * arrow keys and rebuilding the details from that state once crashed.
      */
     private static void clickPlainText(ClientGameTestContext context) {
+        // Small windows leave the details short; bring the first plain text below the top in.
+        context.runOnClient(
+                client -> {
+                    PocketList details =
+                            client.gui.screen().children().stream()
+                                    .filter(PocketList.class::isInstance)
+                                    .map(PocketList.class::cast)
+                                    .max(Comparator.comparingInt(PocketList::getX))
+                                    .orElseThrow();
+                    for (var row : details.children())
+                        for (var widget : row.children())
+                            if (widget instanceof ReadableText text
+                                    && text.getY() >= details.getY()) {
+                                details.setScrollAmount(
+                                        details.scrollAmount() + text.getY() - details.getY());
+                                return;
+                            }
+                });
+        context.waitTick();
         double[] point =
                 context.computeOnClient(
                         client -> {

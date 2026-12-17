@@ -72,39 +72,6 @@ final class EncyclopediaDetails {
 
     private void addShapeRows(List<PocketList.Row> rows, BlockReport report) {
         CollisionGeometry geometry = report.geometry();
-        var forms = encyclopedia.variants().forms(screen.selectedBlock().entry());
-        if (forms.size() > 1) {
-            var next =
-                    forms.get((forms.indexOf(screen.selectedBlock().entry()) + 1) % forms.size());
-            String placement =
-                    screen.selectedBlock().entry().equals(forms.getFirst())
-                            ? UiText.mark("Default")
-                            : UiText.mark("Wall");
-            Button switchPlacement =
-                    PocketStyle.button(
-                                    UiText.component("Placement: %s", UiText.text(placement)),
-                                    button -> {
-                                        screen.showBoxes = false;
-                                        screen.requestState(next, next.block().defaultBlockState());
-                                    })
-                            .bounds(0, 0, 100, CONTROL_HEIGHT)
-                            .tooltip(
-                                    Tooltip.create(
-                                            UiText.component(
-                                                    "Switch to %s\n%s", next.name(), next.id())))
-                            .build();
-            rows.add(
-                    new PocketList.Row(
-                                    26,
-                                    List.of(switchPlacement),
-                                    row -> {
-                                        switchPlacement.setX(row.getContentX());
-                                        switchPlacement.setY(row.getContentY() + 2);
-                                        switchPlacement.setWidth(row.getContentWidth());
-                                    },
-                                    (row, graphics, mouseX, mouseY, hovered, delta) -> {})
-                            .withFocusKey("placement"));
-        }
         rows.add(shapeAndStateRow(report));
         addMetricRows(rows, report, "Geometry");
         if (geometry == null) return;
@@ -134,7 +101,7 @@ final class EncyclopediaDetails {
                                     + EncyclopediaScreen.unitSuffix(BlockMetric.TOP_GAP),
                             TEXT,
                             UiText.format(
-                                    "Exposed collision surface gaps in pixels.\nOpen face area: %s%%\nFull boundary face: %s\n%s",
+                                    "Open face area: %s%%\nFull boundary face: %s\n%s",
                                     MetricValue.format(gaps.openFraction() * 100),
                                     UiText.text(report.fullFace(direction) ? "yes" : "no"),
                                     gaps.value().display())));
@@ -178,7 +145,7 @@ final class EncyclopediaDetails {
                                         + coordinate(box.getZsize())
                                         + " px",
                                 AMBER,
-                                "Coordinates and dimensions in pixels; one block = 16 px."));
+                                ""));
                 rows.add(
                         textRow(
                                 "X "
@@ -213,8 +180,6 @@ final class EncyclopediaDetails {
         List<Property<?>> properties = new ArrayList<>(report.state().getProperties());
         int previewWidth = Math.min(150, Math.max(90, details.getRowWidth() / 3));
         int columns = Math.max(1, (details.getRowWidth() - previewWidth - 7) / 91);
-        int rowHeight =
-                Math.max(previewWidth + 4, 29 + ((properties.size() + columns - 1) / columns) * 26);
         List<AbstractWidget> widgets = new ArrayList<>();
         ModelPreview preview =
                 ModelPreview.block(
@@ -244,6 +209,24 @@ final class EncyclopediaDetails {
                                                 "Restore this block's default state and the preview's view.")))
                         .build();
         widgets.add(reset);
+        // Signs, torches and banners have a separate wall block; it shows as one more state.
+        var forms = encyclopedia.variants().forms(screen.selectedBlock().entry());
+        if (forms.size() > 1) {
+            var entry = screen.selectedBlock().entry();
+            var next = forms.get((forms.indexOf(entry) + 1) % forms.size());
+            boolean wall = !entry.equals(forms.getFirst());
+            widgets.add(
+                    PocketStyle.button(
+                                    UiText.component(wall ? "on wall: true" : "on wall: false"),
+                                    button -> {
+                                        screen.showBoxes = false;
+                                        screen.requestState(next, next.block().defaultBlockState());
+                                    })
+                            .bounds(0, 0, 90, CONTROL_HEIGHT)
+                            .tooltip(Tooltip.create(UiText.component("Switch to %s", next.name())))
+                            .build());
+        }
+        int controls = widgets.size() - 1 + properties.size();
         for (Property<?> property : properties) {
             // Long lists, such as 16 rotations or 16 power levels, pick from a menu instead of
             // cycling through every value.
@@ -271,6 +254,7 @@ final class EncyclopediaDetails {
         }
         // Last, so the property buttons keep their indexes.
         widgets.add(preview);
+        int rowHeight = Math.max(previewWidth + 4, 29 + ((controls + columns - 1) / columns) * 26);
         return new PocketList.Row(
                         rowHeight,
                         widgets,
@@ -294,29 +278,17 @@ final class EncyclopediaDetails {
                         },
                         (row, graphics, mouseX, mouseY, hovered, delta) -> {
                             int x = row.getContentX(), y = row.getContentY();
-                            int stateIndex =
-                                    screen.selectedBlock().entry().states().indexOf(report.state())
-                                            + 1;
-                            graphics.text(
-                                    font,
-                                    stateIndex
-                                            + "/"
-                                            + screen.selectedBlock().entry().states().size()
-                                            + "  ·  "
-                                            + (report.geometry() == null
-                                                    ? UiText.text("N/A")
-                                                    : UiText.format(
-                                                            report.geometry().internalBoxes().size()
-                                                                            == 1
-                                                                    ? "%s box"
-                                                                    : "%s boxes",
-                                                            report.geometry()
-                                                                    .internalBoxes()
-                                                                    .size())),
-                                    x + previewWidth + 7,
-                                    y + 8,
-                                    MUTED);
-                            if (properties.isEmpty())
+                            var states = screen.selectedBlock().entry().states();
+                            if (states.size() > 1)
+                                graphics.text(
+                                        font,
+                                        UiText.format(
+                                                "State %s of %s",
+                                                states.indexOf(report.state()) + 1, states.size()),
+                                        x + previewWidth + 7,
+                                        y + 8,
+                                        MUTED);
+                            if (controls == 0)
                                 graphics.text(
                                         font,
                                         UiText.text("No properties"),
