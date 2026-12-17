@@ -79,9 +79,11 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                                     new EntityEncyclopediaScreen(PocketClient.settingsHub())));
             context.waitTicks(2);
             context.runOnClient(
-                    client ->
-                            search((EntityEncyclopediaScreen) client.gui.screen())
-                                    .setValue("zombie"));
+                    client -> {
+                        var screen = (EntityEncyclopediaScreen) client.gui.screen();
+                        search(screen).setValue("zombie");
+                        screen.openRow(screen.shownRows().getFirst());
+                    });
             context.waitTicks(3);
             context.runOnClient(
                     client -> {

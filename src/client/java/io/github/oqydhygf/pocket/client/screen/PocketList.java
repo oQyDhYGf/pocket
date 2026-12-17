@@ -143,6 +143,10 @@ final class PocketList extends StyledList<PocketList.Row> {
             return stableKey;
         }
 
+        int height() {
+            return rowHeight;
+        }
+
         @Override
         protected void position() {
             layout.position(this);

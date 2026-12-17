@@ -137,16 +137,17 @@ final class AccessibilityGameTest {
         context.runOnClient(client -> search(client.gui.screen()).setValue("honey_block"));
         context.waitFor(
                 client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
-        checkSortNarration(context, "▴", "Sort ascending");
-        context.clickScreenButton("▴");
-        checkSortNarration(context, "▾", "Sort descending");
-        context.clickScreenButton("▾");
-        context.clickScreenButton("Filters (0)");
+        context.runOnClient(
+                client ->
+                        ((BlockEncyclopediaScreen) client.gui.screen())
+                                .editFilter(
+                                        io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric
+                                                .HARDNESS));
+        context.waitForScreen(PropertyFilterScreen.class);
         context.runOnClient(
                 client -> {
-                    search(client.gui.screen()).setValue("Hardness");
-                    field(client.gui.screen(), "Hardness minimum").setValue("2");
-                    var maximum = field(client.gui.screen(), "Hardness maximum");
+                    topField(client.gui.screen(), "Hardness minimum").setValue("2");
+                    var maximum = topField(client.gui.screen(), "Hardness maximum");
                     maximum.setValue("1");
                     check(
                             narrationText(maximum).contains("Inclusive maximum; blank means any."),
@@ -155,21 +156,14 @@ final class AccessibilityGameTest {
                     checkLayout(client.gui.screen());
                 });
         context.takeScreenshot("audit-filter-validation");
-        context.clickScreenButton("All");
-        context.waitForScreen(CategoryDropdownScreen.class);
-        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
-        context.waitForScreen(BlockFilterScreen.class);
         checkFilterDraft(context);
         context.getInput().resizeWindow(1280, 720);
         checkFilterDraft(context);
         context.getInput().resizeWindow(640, 480);
         checkFilterDraft(context);
-        context.runOnClient(client -> search(client.gui.screen()).setValue("Light"));
-        context.runOnClient(client -> search(client.gui.screen()).setValue("Hardness"));
-        checkFilterDraft(context);
         context.runOnClient(
                 client -> {
-                    field(client.gui.screen(), "Hardness maximum").setValue("4");
+                    topField(client.gui.screen(), "Hardness maximum").setValue("4");
                     check(
                             client.gui.screen().children().stream()
                                     .noneMatch(
@@ -177,17 +171,18 @@ final class AccessibilityGameTest {
                                                     child instanceof ReadableText reading
                                                             && reading.visible),
                             "Correcting the bound must dismiss validation feedback");
-                    field(client.gui.screen(), "Hardness maximum").setValue("NaN");
+                    topField(client.gui.screen(), "Hardness maximum").setValue("NaN");
                     checkFeedback(client.gui.screen(), "Enter a finite number.");
                     checkFeedback(client.gui.screen(), "Using min 2, max 4.");
-                    field(client.gui.screen(), "Hardness minimum").setValue("3");
+                    topField(client.gui.screen(), "Hardness minimum").setValue("3");
                     checkFeedback(client.gui.screen(), "Using min 3, max 4.");
                 });
-        context.clickScreenButton("Clear all");
-        context.clickScreenButton("Done");
+        context.clickScreenButton("Remove");
+        context.waitForScreen(BlockEncyclopediaScreen.class);
         context.waitFor(
                 client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
-        context.clickScreenButton("Properties");
+        clickButton(context, "Honey Block");
+        context.clickScreenButton("Physics");
         context.runOnClient(
                 client -> {
                     var screen = client.gui.screen();
@@ -227,7 +222,7 @@ final class AccessibilityGameTest {
                     String narration = collector.collectNarrationText(false);
                     check(
                             narration.contains("Piston reaction")
-                                    && narration.contains("normal")
+                                    && narration.contains("Normal")
                                     && narration.contains("piston rules"),
                             "Property narration must include its name, value and explanation");
                     check(
@@ -285,13 +280,12 @@ final class AccessibilityGameTest {
                             "Compact shape preview must have enough vertical space");
                 });
         context.takeScreenshot("audit-compact-shape");
-        context.clickScreenButton("List");
+        context.clickScreenButton("‹ List");
         context.runOnClient(
                 client -> {
                     check(
-                            search(client.gui.screen()).visible
-                                    && search(client.gui.screen()).getWidth() >= 250,
-                            "Returning to the catalog must restore the full-width search");
+                            search(client.gui.screen()).visible,
+                            "Returning to the table must show the search");
                     check(
                             search(client.gui.screen()).getValue().equals("honey_block"),
                             "View switching must preserve the search");
@@ -303,11 +297,11 @@ final class AccessibilityGameTest {
                 client -> {
                     check(
                             !search(client.gui.screen()).visible,
-                            "Selecting a compact catalog entry must open its details");
+                            "Selecting a compact table row must open its details");
                     check(
                             client.gui.screen().getFocused() instanceof AbstractWidget widget
                                     && widget.visible,
-                            "Keyboard focus must move out of the hidden catalog after selection");
+                            "Keyboard focus must move out of the hidden table after selection");
                 });
         for (int windowWidth : new int[] {840, 838, 1280, 640}) {
             context.getInput().resizeWindow(windowWidth, windowWidth == 640 ? 480 : 720);
@@ -330,7 +324,7 @@ final class AccessibilityGameTest {
                                                                 && list.visible)
                                         .count();
                         check(
-                                panes == (screen.width >= 420 ? 2 : 1),
+                                panes == (screen.width - 16 >= 400 ? 2 : 1),
                                 "Resizing must show both wide panes or the selected compact pane");
                     });
         }
@@ -348,37 +342,13 @@ final class AccessibilityGameTest {
         context.runOnClient(
                 client -> {
                     check(
-                            field(client.gui.screen(), "Hardness maximum").getValue().equals("1"),
+                            topField(client.gui.screen(), "Hardness maximum")
+                                    .getValue()
+                                    .equals("1"),
                             "Dropdown cancellation, resize and search must preserve invalid filter drafts");
                     checkFeedback(client.gui.screen(), "Minimum must be ≤ maximum.");
                     checkFeedback(client.gui.screen(), "Using min 2, max Any.");
                     checkLayout(client.gui.screen());
-                });
-    }
-
-    private static void checkSortNarration(
-            ClientGameTestContext context, String symbol, String text) {
-        context.runOnClient(
-                client -> {
-                    var sort =
-                            (AbstractWidget)
-                                    client.gui.screen().children().stream()
-                                            .filter(
-                                                    child ->
-                                                            child
-                                                                            instanceof
-                                                                            net.minecraft.client.gui
-                                                                                            .components
-                                                                                            .Button
-                                                                                    button
-                                                                    && button.getMessage()
-                                                                            .getString()
-                                                                            .equals(symbol))
-                                            .findFirst()
-                                            .orElseThrow();
-                    check(
-                            narrationText(sort).contains(text),
-                            "Sort narration must announce its direction");
                 });
     }
 

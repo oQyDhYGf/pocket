@@ -17,14 +17,22 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.lwjgl.glfw.GLFW;
 
 public final class EncyclopediaInteractionGameTest {
+    private static BlockEncyclopediaScreen screen(net.minecraft.client.Minecraft client) {
+        return (BlockEncyclopediaScreen) client.gui.screen();
+    }
+
+    private static void waitIndexed(ClientGameTestContext context) {
+        context.waitFor(client -> screen(client).indexingComplete());
+    }
+
     public static void verify(ClientGameTestContext context) {
         context.setScreen(() -> new BlockEncyclopediaScreen(null));
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
+        waitIndexed(context);
         context.runOnClient(
                 client -> GameTestSupport.search(client.gui.screen()).setValue("redstone_torch"));
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
+        waitIndexed(context);
+        context.runOnClient(
+                client -> screen(client).openRow(screen(client).shownRows().getFirst()));
         clickPlainText(context);
         context.getInput().pressKey(GLFW.GLFW_KEY_DOWN);
         context.waitTick();
@@ -39,7 +47,7 @@ public final class EncyclopediaInteractionGameTest {
                                     && !(focused instanceof ReadableText),
                             "An arrow key after clicking plain text must move to a control");
                 });
-        // Switching tabs rebuilds the details while the clicked row still holds list focus.
+        // Jumping between sections keeps working while the clicked row still holds list focus.
         clickPlainText(context);
         context.clickScreenButton("Shape");
         context.waitTick();
@@ -49,7 +57,7 @@ public final class EncyclopediaInteractionGameTest {
         boolean first =
                 context.computeOnClient(
                         client ->
-                                ((BlockEncyclopediaScreen) client.gui.screen())
+                                screen(client)
                                         .selectedBlock()
                                         .report()
                                         .state()
@@ -59,7 +67,7 @@ public final class EncyclopediaInteractionGameTest {
         boolean second =
                 context.computeOnClient(
                         client ->
-                                ((BlockEncyclopediaScreen) client.gui.screen())
+                                screen(client)
                                         .selectedBlock()
                                         .report()
                                         .state()
@@ -75,131 +83,81 @@ public final class EncyclopediaInteractionGameTest {
                             list.children().contains(list.getFocused()),
                             "Keyboard focus must belong to the current list");
                     GameTestSupport.search(screen).setValue("torch");
+                    screen(client).setSort(BlockMetric.HEIGHT, false);
                 });
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
-        context.clickScreenButton("Sort");
-        context.waitForScreen(BlockFilterScreen.class);
-        GameTestSupport.clickButton(context, "Height");
-        context.waitForScreen(BlockEncyclopediaScreen.class);
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
+        waitIndexed(context);
         GameTestSupport.clickButton(context, "Soul Torch");
         String before =
-                context.computeOnClient(
-                        client ->
-                                ((BlockEncyclopediaScreen) client.gui.screen())
-                                        .selectedBlock()
-                                        .entry()
-                                        .id());
-        context.clickScreenButton("Sort");
-        context.waitForScreen(BlockFilterScreen.class);
-        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
-        context.waitForScreen(BlockEncyclopediaScreen.class);
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
-        String after =
-                context.computeOnClient(
-                        client ->
-                                ((BlockEncyclopediaScreen) client.gui.screen())
-                                        .selectedBlock()
-                                        .entry()
-                                        .id());
-        check(before.equals(after), "Cancelling Sort must preserve the selected block");
-        context.clickScreenButton("Sort");
-        context.waitForScreen(BlockFilterScreen.class);
-        GameTestSupport.clickButton(context, "Hardness");
-        context.waitForScreen(BlockEncyclopediaScreen.class);
+                context.computeOnClient(client -> screen(client).selectedBlock().entry().id());
         context.runOnClient(
-                client ->
-                        check(
-                                before.equals(
-                                        ((BlockEncyclopediaScreen) client.gui.screen())
-                                                .selectedBlock()
-                                                .entry()
-                                                .id()),
-                                "Changing sort must preserve the selected block"));
-        context.clickScreenButton("Sort");
-        context.waitForScreen(BlockFilterScreen.class);
-        context.clickScreenButton("Name");
-        context.waitForScreen(BlockEncyclopediaScreen.class);
-        context.runOnClient(client -> GameTestSupport.search(client.gui.screen()).setValue("wool"));
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
-        context.runOnClient(client -> focus(client.gui.screen(), "▸ Wool (16)"));
+                client -> {
+                    screen(client).setSort(BlockMetric.HARDNESS, true);
+                    check(
+                            before.equals(screen(client).selectedBlock().entry().id()),
+                            "Changing sort must preserve the selected block");
+                    screen(client).setSort(null, false);
+                    GameTestSupport.search(client.gui.screen()).setValue("wool");
+                });
+        waitIndexed(context);
+        context.runOnClient(client -> focus(client.gui.screen(), "Wool (16)"));
         context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
         context.waitTick();
         context.runOnClient(
                 client ->
                         check(
-                                GameTestSupport.controls(client.gui.screen()).stream()
-                                        .anyMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("▾ Wool (16)")),
+                                hasButton(client.gui.screen(), "Red Wool"),
                                 "Keyboard activation must expand the family"));
         context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
         context.waitTick();
         context.runOnClient(
                 client ->
                         check(
-                                GameTestSupport.controls(client.gui.screen()).stream()
-                                        .anyMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("▸ Wool (16)")),
-                                "Focus must follow the family heading and permit keyboard collapse"));
-        context.clickScreenButton("Filters (0)");
-        context.waitForScreen(BlockFilterScreen.class);
+                                !hasButton(client.gui.screen(), "Red Wool"),
+                                "Focus must follow the family row and permit keyboard collapse"));
         context.runOnClient(
                 client -> {
-                    var list =
-                            (ContainerObjectSelectionList<?>)
-                                    client.gui.screen().children().stream()
-                                            .filter(ContainerObjectSelectionList.class::isInstance)
-                                            .findFirst()
-                                            .orElseThrow();
-                    list.setScrollAmount(100);
-                    check(list.scrollAmount() == 100, "Scroll fixture must have enough rows");
+                    var screen = screen(client);
+                    screen.setFilter(BlockMetric.LIGHT, new PropertyFilter(null, 1.0, null));
+                    screen.setFilter(BlockMetric.HARDNESS, new PropertyFilter(null, null, 5.0));
                 });
-        context.clickScreenButton("All");
-        context.waitForScreen(CategoryDropdownScreen.class);
-        context.takeScreenshot("pocket-dropdown-filters");
-        context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
-        context.waitForScreen(BlockFilterScreen.class);
-        context.runOnClient(
-                client -> {
-                    var list =
-                            (ContainerObjectSelectionList<?>)
-                                    client.gui.screen().children().stream()
-                                            .filter(ContainerObjectSelectionList.class::isInstance)
-                                            .findFirst()
-                                            .orElseThrow();
-                    check(
-                            list.scrollAmount() == 100,
-                            "Cancelling a category dropdown must preserve filter scroll");
-                });
-        context.clickScreenButton("Done");
-        context.waitForScreen(BlockEncyclopediaScreen.class);
-        context.runOnClient(
-                client -> {
-                    var screen = (BlockEncyclopediaScreen) client.gui.screen();
-                    screen.filters().put(BlockMetric.LIGHT, new PropertyFilter(null, 1.0, null));
-                    screen.filters().put(BlockMetric.HARDNESS, new PropertyFilter(null, null, 5.0));
-                    screen.filtersChanged();
-                });
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
+        waitIndexed(context);
         context.runOnClient(client -> GameTestSupport.checkLayout(client.gui.screen()));
         context.takeScreenshot("block-encyclopedia-filter-chips");
-        GameTestSupport.clickButton(context, "Light level: ≥ 1 ×");
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
+        // The × at a chip's end removes it; the rest of the chip edits it.
+        double[] remove =
+                context.computeOnClient(
+                        client -> {
+                            var chip =
+                                    client.gui.screen().children().stream()
+                                            .filter(FilterChip.class::isInstance)
+                                            .map(FilterChip.class::cast)
+                                            .filter(
+                                                    widget ->
+                                                            widget.getMessage()
+                                                                    .getString()
+                                                                    .startsWith(
+                                                                            BlockMetric.LIGHT
+                                                                                    .label()))
+                                            .findFirst()
+                                            .orElseThrow();
+                            var window = client.getWindow();
+                            return new double[] {
+                                (chip.getRight() - 5.0)
+                                        * window.getScreenWidth()
+                                        / window.getGuiScaledWidth(),
+                                (chip.getY() + 9.0)
+                                        * window.getScreenHeight()
+                                        / window.getGuiScaledHeight()
+                            };
+                        });
+        context.getInput().setCursorPos(remove[0], remove[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        context.getInput().setCursorPos(0, 0);
+        waitIndexed(context);
         context.runOnClient(
                 client -> {
-                    var filters = ((BlockEncyclopediaScreen) client.gui.screen()).filters();
+                    var filters = screen(client).filters();
                     check(
                             !filters.containsKey(BlockMetric.LIGHT)
                                     && filters.containsKey(BlockMetric.HARDNESS),
@@ -209,39 +167,29 @@ public final class EncyclopediaInteractionGameTest {
                             "Removing a chip must preserve the block search");
                 });
         context.getInput().resizeWindow(640, 480);
-        context.clickScreenButton("List");
         context.runOnClient(client -> GameTestSupport.checkLayout(client.gui.screen()));
-        context.runOnClient(
-                client -> {
-                    var chips =
-                            (FilterChips)
-                                    client.gui.screen().children().stream()
-                                            .filter(FilterChips.class::isInstance)
-                                            .findFirst()
-                                            .orElseThrow();
-                    chips.children()
-                            .forEach(
-                                    row ->
-                                            row.visitWidgets(
-                                                    widget ->
-                                                            check(
-                                                                    widget.getY() >= chips.getY()
-                                                                            && widget.getBottom()
-                                                                                    <= chips
-                                                                                            .getBottom(),
-                                                                    "A single filter chip must fit completely in its panel")));
-                });
         context.takeScreenshot("block-encyclopedia-filter-chips-minimum");
         context.clickScreenButton("×");
-        context.waitFor(
-                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
+        waitIndexed(context);
         context.runOnClient(
-                client ->
-                        check(
-                                GameTestSupport.search(client.gui.screen()).getValue().isEmpty(),
-                                "Clear search must preserve active filters while clearing text"));
+                client -> {
+                    check(
+                            GameTestSupport.search(client.gui.screen()).getValue().isEmpty(),
+                            "Clear search must clear the text");
+                    check(
+                            screen(client).filters().containsKey(BlockMetric.HARDNESS),
+                            "Clear search must keep the filters");
+                });
         context.getInput().resizeWindow(1280, 720);
         context.setScreen(() -> null);
+    }
+
+    private static boolean hasButton(Screen screen, String label) {
+        return GameTestSupport.controls(screen).stream()
+                .anyMatch(
+                        widget ->
+                                widget instanceof Button
+                                        && widget.getMessage().getString().equals(label));
     }
 
     /**

@@ -54,7 +54,7 @@ public final class NetherGameTest implements FabricClientGameTest {
                     var screen = (EntityEncyclopediaScreen) client.gui.screen();
                     check(screen.matchingCount() > 100, "Every entity type must be listed");
                     GameTestSupport.search(screen).setValue("zombie");
-                    var zombie = screen.selectedEntity();
+                    var zombie = screen.shownRows().getFirst();
                     check(
                             zombie != null && zombie.id().equals("minecraft:zombie"),
                             "An exact name match must come first: " + zombie);
@@ -65,7 +65,7 @@ public final class NetherGameTest implements FabricClientGameTest {
                                     && zombie.value(EntityMetric.MAX_HEALTH).display().equals("20"),
                             "Zombie size and health must come from the game");
                     GameTestSupport.search(screen).setValue("arrow");
-                    var arrow = screen.selectedEntity();
+                    var arrow = screen.shownRows().getFirst();
                     check(
                             arrow != null
                                     && !arrow.living()
@@ -103,7 +103,6 @@ public final class NetherGameTest implements FabricClientGameTest {
         context.runOnClient(client -> client.gui.setScreen(new BlockEncyclopediaScreen(null)));
         context.waitFor(
                 client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete(), 1200);
-        context.clickScreenButton("Shape");
         context.getInput().setCursorPos(0, 0);
         for (String block : new String[] {"oak_stairs", "stone_button", "composter"}) {
             context.runOnClient(
@@ -111,6 +110,11 @@ public final class NetherGameTest implements FabricClientGameTest {
             context.waitFor(
                     client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete(),
                     1200);
+            context.runOnClient(
+                    client -> {
+                        var screen = (BlockEncyclopediaScreen) client.gui.screen();
+                        screen.openRow(screen.shownRows().getFirst());
+                    });
             context.waitTicks(2);
             context.takeScreenshot("preview-" + block);
         }

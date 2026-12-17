@@ -16,6 +16,7 @@ import net.minecraft.world.flag.FeatureFlags;
 public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
+        io.github.oqydhygf.pocket.client.screen.EncyclopediaUiGameTest.entities(context);
         context.runOnClient(
                 client -> {
                     var entries =
@@ -82,7 +83,7 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
 
     private static void despawn(EntityEncyclopediaScreen screen, String name, double expected) {
         GameTestSupport.search(screen).setValue(name);
-        var entry = screen.selectedEntity();
+        var entry = screen.shownRows().isEmpty() ? null : screen.shownRows().getFirst();
         check(entry != null && entry.name().equals(name), "Could not select " + name);
         check(
                 same(entry.value(EntityMetric.DESPAWN_DISTANCE), expected),

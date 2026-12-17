@@ -3,9 +3,7 @@ package io.github.oqydhygf.pocket.client.screen;
 import static io.github.oqydhygf.pocket.client.screen.EncyclopediaStyle.GROUPS;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.AMBER;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.CONTROL_HEIGHT;
-import static io.github.oqydhygf.pocket.client.screen.PocketStyle.GREEN;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
-import static io.github.oqydhygf.pocket.client.screen.PocketStyle.RED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockEncyclopedia;
@@ -46,38 +44,30 @@ final class EncyclopediaDetails {
         this.font = font;
     }
 
-    List<PocketList.Row> rows(
-            BlockReport report, boolean shape, String factGroup, boolean pending) {
-        List<PocketList.Row> rows = new ArrayList<>();
-        if (shape) addShapeRows(rows, report);
-        else
-            for (String group : GROUPS) {
-                if (group.equals("Geometry")
-                        || !factGroup.equals("All") && !factGroup.equals(group)) continue;
-                rows.add(heading(group));
-                if (group.equals("Physics"))
-                    rows.add(
-                            valueRow(
-                                    "Piston reaction",
-                                    switch (report.state().getPistonPushReaction()) {
-                                        case NORMAL -> UiText.text("normal");
-                                        case DESTROY -> UiText.text("destroy");
-                                        case BLOCK -> UiText.text("block");
-                                        case IGNORE -> UiText.text("ignore");
-                                        case PUSH_ONLY -> UiText.text("push only");
-                                    },
-                                    TEXT,
-                                    "Piston reaction; hardness, block entities, and piston rules also affect movability."));
-                addMetricRows(rows, report, group);
-            }
+    PocketList list() {
+        return details;
+    }
+
+    /** Shape first, with the state controls, then one section per property group. */
+    List<EncyclopediaScreen.Section> sections(BlockReport report, boolean pending) {
+        List<EncyclopediaScreen.Section> sections = new ArrayList<>();
+        List<PocketList.Row> shape = new ArrayList<>();
+        addShapeRows(shape, report);
         if (pending) {
-            rows.forEach(
+            shape.forEach(
                     row ->
                             row.children()
                                     .forEach(child -> ((AbstractWidget) child).active = false));
-            rows.add(textRow("Preparing collision geometry…", MUTED));
+            shape.add(textRow("Preparing collision geometry…", MUTED));
         }
-        return rows;
+        sections.add(new EncyclopediaScreen.Section(UiText.mark("Shape"), shape));
+        for (String group : GROUPS) {
+            if (group.equals("Geometry")) continue;
+            List<PocketList.Row> rows = new ArrayList<>();
+            addMetricRows(rows, report, group);
+            sections.add(new EncyclopediaScreen.Section(group, rows));
+        }
+        return sections;
     }
 
     private void addShapeRows(List<PocketList.Row> rows, BlockReport report) {
@@ -116,9 +106,6 @@ final class EncyclopediaDetails {
                             .withFocusKey("placement"));
         }
         rows.add(shapeAndStateRow(report));
-        if (!BlockEncyclopedia.matches(report, screen.filters()))
-            rows.add(textRow("Selected state is outside the filters", AMBER));
-        rows.add(heading("Geometry"));
         addMetricRows(rows, report, "Geometry");
         if (geometry == null) return;
         rows.add(heading("Face gaps"));
@@ -143,7 +130,8 @@ final class EncyclopediaDetails {
             rows.add(
                     valueRow(
                             label,
-                            gaps.value().display(),
+                            EncyclopediaScreen.display(BlockMetric.TOP_GAP, gaps.value())
+                                    + EncyclopediaScreen.unitSuffix(BlockMetric.TOP_GAP),
                             TEXT,
                             UiText.format(
                                     "Exposed collision surface gaps in pixels.\nOpen face area: %s%%\nFull boundary face: %s\n%s",
@@ -257,6 +245,12 @@ final class EncyclopediaDetails {
                         .build();
         widgets.add(reset);
         for (Property<?> property : properties) {
+            // Long lists, such as 16 rotations or 16 power levels, pick from a menu instead of
+            // cycling through every value.
+            if (property.getPossibleValues().size() > 4) {
+                widgets.add(stateDropdown(report.state(), property));
+                continue;
+            }
             widgets.add(
                     PocketStyle.button(
                                     propertyLabel(report.state(), property),
@@ -337,28 +331,39 @@ final class EncyclopediaDetails {
         List<EncyclopediaRows.Cell> cells =
                 Arrays.stream(BlockMetric.values())
                         .filter(metric -> metric.group().equals(group))
-                        .map(metric -> metricCell(report, metric))
+                        .map(
+                                metric ->
+                                        screen.cell(
+                                                metric, report.value(metric), report.note(metric)))
                         .toList();
         EncyclopediaRows.addCells(rows, font, details, cells, screen.width);
     }
 
-    private EncyclopediaRows.Cell metricCell(BlockReport report, BlockMetric metric) {
-        MetricValue value = report.value(metric);
-        int color = !value.available() ? MUTED : metric.binary() ? value.yes() ? GREEN : RED : TEXT;
-        String display =
-                value.display()
-                        + (List.of(BlockMetric.WIDTH, BlockMetric.HEIGHT, BlockMetric.DEPTH)
-                                        .contains(metric)
-                                ? " px"
-                                : "");
-        return new EncyclopediaRows.Cell(
-                metric.label(),
-                display,
-                color,
-                metric.description()
-                        + (report.note(metric).isEmpty() ? "" : "\n" + report.note(metric))
-                        + "\n"
-                        + UiText.format("Value: %s", display));
+    private <T extends Comparable<T>> AbstractWidget stateDropdown(
+            BlockState state, Property<T> property) {
+        List<String> values = property.getPossibleValues().stream().map(property::getName).toList();
+        Button button =
+                CategoryDropdownScreen.button(
+                        screen,
+                        property.getName(),
+                        values.stream().map(value -> property.getName() + ": " + value).toList(),
+                        property.getName() + ": " + property.getName(state.getValue(property)),
+                        choice -> {
+                            String name = choice.substring(property.getName().length() + 2);
+                            property.getValue(name)
+                                    .ifPresent(
+                                            value ->
+                                                    screen.selectState(
+                                                            state.setValue(property, value)));
+                        },
+                        0,
+                        0,
+                        90);
+        button.setTooltip(
+                Tooltip.create(
+                        UiText.component(
+                                "%s: choose one of %s values", property.getName(), values.size())));
+        return button;
     }
 
     private PocketList.Row heading(String text) {

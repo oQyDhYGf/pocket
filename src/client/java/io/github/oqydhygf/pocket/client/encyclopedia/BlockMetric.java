@@ -111,7 +111,7 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Full side face",
             "Geometry",
             true,
-            "At least one side face is fully solid. The Shape tab shows each side."),
+            "At least one side face is fully solid. The Shape section shows each side."),
     OPAQUE("Opaque", "Light", true, "Occlusion shape fills a complete block."),
     OPACITY(
             "Opacity",
@@ -160,7 +160,7 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Side gap",
             "Geometry",
             false,
-            "Pixels from the sides to exposed collision surfaces. The Shape tab shows each face and its open area.");
+            "Pixels from the sides to exposed collision surfaces. The Shape section shows each face and its open area.");
 
     private final String label;
     private final String group;

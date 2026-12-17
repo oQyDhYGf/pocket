@@ -394,7 +394,12 @@ public final class SiteScenes implements FabricClientGameTest {
         GameTestSupport.clickButton(c, "Lantern");
         shot(c, "saved");
         c.setScreen(() -> new EntityEncyclopediaScreen(PocketClient.settingsHub()));
-        c.runOnClient(mc -> GameTestSupport.search(mc.gui.screen()).setValue("zombie"));
+        c.runOnClient(
+                mc -> {
+                    var screen = (EntityEncyclopediaScreen) mc.gui.screen();
+                    GameTestSupport.search(screen).setValue("zombie");
+                    screen.openRow(screen.shownRows().getFirst());
+                });
         shot(c, "zombie");
         c.setScreen(() -> new PocketSettingsScreen(null, PocketClient.settings()));
         GameTestSupport.clickButton(c, "Ranges");

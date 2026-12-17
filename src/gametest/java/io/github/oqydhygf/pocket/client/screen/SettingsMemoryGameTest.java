@@ -85,6 +85,11 @@ final class SettingsMemoryGameTest {
         context.runOnClient(client -> search(client.gui.screen()).setValue("stone"));
         context.waitFor(
                 client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
+        context.runOnClient(
+                client -> {
+                    var screen = (BlockEncyclopediaScreen) client.gui.screen();
+                    screen.openRow(screen.shownRows().getFirst());
+                });
         Screen blocks = context.computeOnClient(client -> client.gui.screen());
         context.runOnClient(
                 client -> {
@@ -104,7 +109,7 @@ final class SettingsMemoryGameTest {
         String selected =
                 context.computeOnClient(
                         client -> ((BlockEncyclopediaScreen) blocks).selectedBlock().entry().id());
-        context.clickScreenButton("Sort");
+        context.clickScreenButton("+ Filter");
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(BlockEncyclopediaScreen.class);
         checkBlocks(context, blocks, scroll, selected);
@@ -112,12 +117,12 @@ final class SettingsMemoryGameTest {
         context.getInput().pressKey(GLFW.GLFW_KEY_U);
         context.waitForScreen(BlockEncyclopediaScreen.class);
         checkBlocks(context, blocks, scroll, selected);
-        context.clickScreenButton("Done");
+        context.runOnClient(client -> client.gui.screen().onClose());
         context.waitForScreen(PocketSettingsScreen.class);
         context.clickScreenButton("Blocks");
         context.waitForScreen(BlockEncyclopediaScreen.class);
         checkBlocks(context, blocks, scroll, selected);
-        context.clickScreenButton("Done");
+        context.runOnClient(client -> client.gui.screen().onClose());
         context.waitForScreen(PocketSettingsScreen.class);
     }
 

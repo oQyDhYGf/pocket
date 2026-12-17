@@ -106,14 +106,13 @@ public final class ComplexStateGameTest implements ModInitializer {
         context.setScreen(() -> new BlockEncyclopediaScreen(null));
         context.waitFor(
                 client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
-        context.clickScreenButton("Shape");
         var state =
                 context.computeOnClient(
                         client -> {
                             var block = fixture;
                             var index = BlockEncyclopedia.instance();
                             var screen = (BlockEncyclopediaScreen) client.gui.screen();
-                            screen.selectBlock(
+                            screen.openRow(
                                     new BlockEncyclopedia.Match(
                                             new BlockEncyclopedia.Entry(
                                                     block, "pocket-gametest:complex-state"),

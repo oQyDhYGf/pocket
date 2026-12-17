@@ -1,0 +1,1272 @@
+package io.github.oqydhygf.pocket.client.screen;
+
+import static io.github.oqydhygf.pocket.client.screen.EncyclopediaStyle.slot;
+import static io.github.oqydhygf.pocket.client.screen.PocketStyle.AMBER;
+import static io.github.oqydhygf.pocket.client.screen.PocketStyle.CONTROL_HEIGHT;
+import static io.github.oqydhygf.pocket.client.screen.PocketStyle.GREEN;
+import static io.github.oqydhygf.pocket.client.screen.PocketStyle.LINE;
+import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
+import static io.github.oqydhygf.pocket.client.screen.PocketStyle.RED;
+import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
+
+import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaProperty;
+import io.github.oqydhygf.pocket.client.encyclopedia.MetricValue;
+import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
+import io.github.oqydhygf.pocket.text.UiText;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+
+/**
+ * The shared encyclopedia: a table of entries whose columns come from the filters, the sort and the
+ * reader's own picks, and a detail pane that opens beside it. Every property is a column, a sort
+ * key, a filter and a detail row, so blocks and entities only supply their data.
+ *
+ * @param <R> one row of the table, such as a block's matching state or an entity type
+ */
+public abstract class EncyclopediaScreen<R> extends Screen {
+    static final int ROW_HEIGHT = 20;
+    private static final int HEADER_HEIGHT = 14;
+    private static final int ICON_WIDTH = 22;
+
+    /** One switch for every length on both screens: pixels, or blocks when off. */
+    static boolean pixels = true;
+
+    protected final Screen parent;
+    final LinkedHashMap<EncyclopediaProperty<?>, PropertyFilter> filters = new LinkedHashMap<>();
+    protected String query = "";
+    protected boolean anyState;
+    EncyclopediaProperty<?> sort;
+    boolean descending;
+
+    /** Columns in the reader's order; which are shown follows {@link #wantsColumn}. */
+    final List<EncyclopediaProperty<?>> columnOrder = new ArrayList<>();
+
+    final Set<EncyclopediaProperty<?>> manualColumns = new LinkedHashSet<>();
+    final Set<EncyclopediaProperty<?>> hiddenColumns = new HashSet<>();
+    private int columnScroll;
+
+    protected R selected;
+    private boolean detailsOpen;
+    private String section = "";
+    private final Set<String> expandedFamilies = new HashSet<>();
+    private List<R> shown = List.of();
+
+    protected int left, panelWidth, tableWidth, detailLeft, detailWidth, bottom;
+    private boolean compact;
+    private int toolbarBottom, countY, headerY;
+
+    /** Where the details header starts: under the tabs when it replaces the table. */
+    private int detailY() {
+        return compact ? 32 : headerY;
+    }
+
+    /** The row whose details the list's scroll belongs to, so rebuilding keeps it. */
+    private R scrolledFor;
+
+    private int laidOutWidth;
+
+    private EditBox search;
+    private SearchClearButton clearSearch;
+    private Button filterButton, columnsButton, matchButton, unitButton, infoButton;
+    private final List<Button> chips = new ArrayList<>();
+    protected PocketList table;
+    protected PocketList details;
+    private Button closeDetails;
+    private final List<Button> jumpButtons = new ArrayList<>();
+    private Button warningButton;
+    private int detailsTop;
+    private List<Column> layoutColumns = List.of();
+    private int nameWidth, overflowLeft, overflowRight;
+    private boolean needsSearch = true;
+
+    protected EncyclopediaScreen(Component title, Screen parent) {
+        super(title);
+        this.parent = parent;
+    }
+
+    // What each encyclopedia supplies.
+
+    protected abstract AppTabs.Tab tab();
+
+    /** Every property, in the order pickers list them. */
+    protected abstract List<? extends EncyclopediaProperty<?>> properties();
+
+    protected abstract MetricValue value(R row, EncyclopediaProperty<?> property);
+
+    protected abstract String name(R row);
+
+    protected abstract String id(R row);
+
+    protected abstract void icon(GuiGraphicsExtractor graphics, R row, int x, int y);
+
+    /** Starts a search for {@link #query} and {@link #filters}. */
+    protected abstract void startSearch();
+
+    /** Continues the search; called every tick, including while a filter editor is open. */
+    protected void advanceSearch() {}
+
+    protected abstract boolean searchComplete();
+
+    protected abstract int searchProgress();
+
+    protected abstract List<R> results();
+
+    protected abstract int total();
+
+    protected abstract boolean same(R first, R second);
+
+    /** The details, one section per jump bar entry. */
+    protected abstract List<Section> sections(R row);
+
+    /** Plural noun for the count line, already translated, such as "blocks". */
+    protected abstract String noun();
+
+    /** How the values were measured, for the ? button. */
+    protected abstract String context();
+
+    protected boolean anyStateSupported() {
+        return false;
+    }
+
+    /** Families to fold rows into when sorted by name, or null for none. */
+    protected List<Family<R>> families(List<R> rows) {
+        return null;
+    }
+
+    /** Rows shown when nothing matches; the base says to change the search or a filter. */
+    protected List<PocketList.Row> emptyRows() {
+        return List.of(
+                EncyclopediaRows.text(
+                        font,
+                        table,
+                        UiText.mark("Nothing matches. Change the search or remove a filter."),
+                        MUTED));
+    }
+
+    /** A note pinned above the details, with an action, or null. */
+    protected Warning warning(R row) {
+        return null;
+    }
+
+    /** Called when a row is chosen in the table. */
+    protected void rowSelected(R row) {}
+
+    protected void tickDetails() {}
+
+    record Family<R>(String key, String label, List<R> members) {}
+
+    record Section(String title, List<PocketList.Row> rows) {}
+
+    record Warning(String text, String action, Runnable run) {}
+
+    private record Column(EncyclopediaProperty<?> property, int x, int width) {}
+
+    // Lifecycle.
+
+    @Override
+    public void added() {
+        if (parent instanceof PocketSettingsScreen settings) settings.remember(this);
+    }
+
+    @Override
+    protected void init() {
+        double tableScroll = table == null ? 0 : table.scrollAmount();
+        // Rows change height with the width, so after a resize the details come back by
+        // section; at the same size, such as returning from a popup, they keep their scroll.
+        boolean sameDetails = details != null && detailsOpen && scrolledFor == selected;
+        double detailScroll = sameDetails && width == laidOutWidth ? details.scrollAmount() : -1;
+        if (sameDetails) {
+            String current = currentSection();
+            if (current != null) section = current;
+        }
+        laidOutWidth = width;
+        chips.clear();
+        jumpButtons.clear();
+        panelWidth = Math.min(width - 16, 1100);
+        left = (width - panelWidth) / 2;
+        compact = panelWidth < 400;
+        bottom = height - 6;
+        AppTabs.add(this::addRenderableWidget, tab(), parent);
+
+        int right = left + panelWidth;
+        columnsButton =
+                addRenderableWidget(
+                        PocketStyle.button(
+                                        UiText.component("Columns"),
+                                        button ->
+                                                minecraft.gui.setScreen(
+                                                        new EncyclopediaColumnsScreen(this)))
+                                .bounds(right - 70, 32, 70, CONTROL_HEIGHT)
+                                .tooltip(
+                                        Tooltip.create(
+                                                UiText.component(
+                                                        "Choose, hide and order the table's columns")))
+                                .build());
+        filterButton =
+                addRenderableWidget(
+                        PocketStyle.button(UiText.component("+ Filter"), button -> pickFilter())
+                                .bounds(right - 70 - 4 - 56, 32, 56, CONTROL_HEIGHT)
+                                .tooltip(Tooltip.create(UiText.component("Add a filter")))
+                                .build());
+        // "?" and the unit switch sit with the other table tools, clear of the details.
+        unitButton =
+                addRenderableWidget(
+                        PocketStyle.button(
+                                        unitLabel(),
+                                        button -> {
+                                            pixels = !pixels;
+                                            button.setMessage(unitLabel());
+                                            refreshTable();
+                                            refreshDetailsInPlace();
+                                        })
+                                .bounds(filterButton.getX() - 4 - 40, 32, 40, CONTROL_HEIGHT)
+                                .tooltip(
+                                        Tooltip.create(
+                                                UiText.component(
+                                                        "Show lengths in pixels or in blocks. One block is 16 px.")))
+                                .build());
+        infoButton =
+                addRenderableWidget(
+                        PocketStyle.button(
+                                        UiText.component("?"),
+                                        button ->
+                                                InfoPopupScreen.open(
+                                                        this,
+                                                        UiText.mark("Measurement context"),
+                                                        context()))
+                                .bounds(unitButton.getX() - 4 - 19, 32, 19, CONTROL_HEIGHT)
+                                .tooltip(Tooltip.create(UiText.component(context())))
+                                .createNarration(ignored -> UiText.component("Measurement context"))
+                                .build());
+        int searchWidth =
+                compact ? infoButton.getX() - left - 30 : Math.clamp(panelWidth / 4, 110, 220);
+        search =
+                addRenderableWidget(
+                        new PocketEditBox(
+                                font,
+                                left + 1,
+                                32,
+                                searchWidth,
+                                CONTROL_HEIGHT,
+                                UiText.component("Search %s", noun())));
+        search.setMaxLength(160);
+        search.setHint(UiText.component("Search %s…", noun()));
+        search.setValue(query);
+        search.setResponder(
+                value -> {
+                    if (value.equals(query)) return;
+                    query = value;
+                    expandedFamilies.clear();
+                    runSearch();
+                });
+        clearSearch = addRenderableWidget(new SearchClearButton(search));
+        layoutChips();
+
+        detailWidth = compact ? panelWidth : Math.clamp(panelWidth * 3 / 5, 220, 560);
+        detailLeft = compact ? left : right - detailWidth;
+        tableWidth = !compact && detailsOpen ? panelWidth - detailWidth - 6 : panelWidth;
+        matchButton =
+                addRenderableWidget(
+                        PocketStyle.button(
+                                        matchLabel(),
+                                        button -> {
+                                            anyState = !anyState;
+                                            button.setMessage(matchLabel());
+                                            needsSearch = true;
+                                        })
+                                .bounds(left + tableWidth - 84, countY - 4, 84, CONTROL_HEIGHT)
+                                .tooltip(
+                                        Tooltip.create(
+                                                UiText.component(
+                                                        "Default state: each block's default state must pass every filter. Any state: one of its states must.")))
+                                .build());
+
+        headerY = countY + 12;
+        int tableTop = headerY + HEADER_HEIGHT;
+        table =
+                addRenderableWidget(
+                        new PocketList(
+                                minecraft,
+                                left,
+                                tableTop,
+                                tableWidth,
+                                Math.max(28, bottom - tableTop)));
+
+        closeDetails =
+                addRenderableWidget(
+                        PocketStyle.button(
+                                        UiText.component(compact ? "‹ List" : "×"),
+                                        button -> closeDetails())
+                                .bounds(
+                                        compact ? detailLeft : detailLeft + detailWidth - 19,
+                                        detailY(),
+                                        compact ? 48 : 19,
+                                        CONTROL_HEIGHT)
+                                .tooltip(Tooltip.create(UiText.component("Close the details")))
+                                .build());
+        detailsTop = detailY() + 26;
+        details =
+                addRenderableWidget(
+                        new PocketList(
+                                minecraft,
+                                detailLeft,
+                                detailsTop,
+                                detailWidth,
+                                Math.max(28, bottom - detailsTop)));
+        if (needsSearch || results() == null) runSearch();
+        else refreshTable();
+        refreshDetails();
+        table.setScrollAmount(tableScroll);
+        if (detailScroll >= 0) details.setScrollAmount(detailScroll);
+        updateVisibility();
+    }
+
+    @Override
+    public void tick() {
+        if (needsSearch) runSearch();
+        if (!searchComplete()) {
+            int before = results().size();
+            advanceSearch();
+            if (searchComplete() || results().size() != before) refreshTable();
+        }
+        tickDetails();
+    }
+
+    private void runSearch() {
+        needsSearch = false;
+        startSearch();
+        refreshTable();
+    }
+
+    /** Re-runs the search after a filter, the query or the state mode changed. */
+    public void filtersChanged() {
+        syncColumns();
+        needsSearch = true;
+        if (search != null) rebuild();
+    }
+
+    /** Lays the widgets out again, keeping scroll positions. */
+    void rebuild() {
+        if (minecraft != null) rebuildWidgets();
+    }
+
+    private Component unitLabel() {
+        return UiText.component(pixels ? "px" : "blocks");
+    }
+
+    private Component matchLabel() {
+        return UiText.component(anyState ? "Any state" : "Default state");
+    }
+
+    private void updateVisibility() {
+        boolean tableVisible = !compact || !detailsOpen;
+        boolean detailVisible = detailsOpen && selected != null;
+        setVisible(
+                tableVisible, table, search, filterButton, columnsButton, unitButton, infoButton);
+        clearSearch.visible = tableVisible;
+        for (Button chip : chips) setVisible(tableVisible, chip);
+        setVisible(tableVisible && anyStateSupported() && activeFilters() > 0, matchButton);
+        setVisible(detailVisible, details, closeDetails);
+        for (Button button : jumpButtons) setVisible(detailVisible, button);
+        if (warningButton != null) setVisible(detailVisible, warningButton);
+    }
+
+    private static void setVisible(boolean visible, AbstractWidget... widgets) {
+        for (AbstractWidget widget : widgets) {
+            if (widget == null) continue;
+            widget.visible = visible;
+            widget.active = visible;
+        }
+    }
+
+    // Filters.
+
+    int activeFilters() {
+        return (int) filters.values().stream().filter(PropertyFilter::active).count();
+    }
+
+    void pickFilter() {
+        minecraft.gui.setScreen(
+                new PropertyPickerScreen(
+                        this,
+                        UiText.component("Add a filter"),
+                        properties(),
+                        property -> editFilter(property)));
+    }
+
+    void editFilter(EncyclopediaProperty<?> property) {
+        minecraft.gui.setScreen(new PropertyFilterScreen<>(this, property));
+    }
+
+    PropertyFilter filter(EncyclopediaProperty<?> property) {
+        return filters.getOrDefault(property, PropertyFilter.any());
+    }
+
+    /** Applies a filter as it is edited; an inactive one is removed. */
+    void setFilter(EncyclopediaProperty<?> property, PropertyFilter filter) {
+        if (filter.active()) {
+            boolean added = !filters.containsKey(property);
+            filters.put(property, filter);
+            if (added && showsColumn(property, filter)) touchColumn(property);
+        } else {
+            filters.remove(property);
+            hiddenColumns.remove(property);
+        }
+        filtersChanged();
+    }
+
+    void removeFilter(EncyclopediaProperty<?> property) {
+        filters.remove(property);
+        hiddenColumns.remove(property);
+        filtersChanged();
+    }
+
+    /** Count text for the editors; the search keeps running while they are open. */
+    String countText() {
+        if (!searchComplete()) return UiText.format("Searching… %s%%", searchProgress());
+        int count = shown.size();
+        return UiText.format(count == 1 ? "%s match" : "%s matches", count);
+    }
+
+    /** Ranges and several choices tell rows apart, so they get a column; one pinned value not. */
+    static boolean showsColumn(EncyclopediaProperty<?> property, PropertyFilter filter) {
+        if (!filter.active()) return false;
+        return switch (property.kind()) {
+            case FLAG -> false;
+            case NUMBER -> filter.min() == null || !filter.min().equals(filter.max());
+            case CHOICE -> filter.choices().size() > 1 || filter.negated();
+        };
+    }
+
+    private void layoutChips() {
+        for (Button chip : chips) removeWidget(chip);
+        chips.clear();
+        int x = clearSearch.getRight() + 6, y = 32;
+        int lineEnd = compact ? left + panelWidth : infoButton.getX() - 6;
+        if (compact && activeFilters() > 0) {
+            x = left;
+            y = 32 + CONTROL_HEIGHT + 4;
+        }
+        for (var entry : filters.entrySet()) {
+            if (!entry.getValue().active()) continue;
+            EncyclopediaProperty<?> property = entry.getKey();
+            String label = chipLabel(property, entry.getValue());
+            int chipWidth = Math.min(panelWidth, font.width(label) + 22);
+            if (x + chipWidth > lineEnd && x > left) {
+                x = left;
+                y += CONTROL_HEIGHT + 4;
+                lineEnd = left + panelWidth;
+            }
+            Button chip =
+                    addRenderableWidget(new FilterChip(this, property, label, x, y, chipWidth));
+            chips.add(chip);
+            x += chipWidth + 4;
+        }
+        toolbarBottom = y + CONTROL_HEIGHT;
+        countY = toolbarBottom + 8;
+    }
+
+    String chipLabel(EncyclopediaProperty<?> property, PropertyFilter filter) {
+        String value;
+        if (filter.flag() != null) value = UiText.text(filter.flag() ? "Yes" : "No");
+        else if (!filter.choices().isEmpty())
+            value =
+                    String.join(
+                            ", ",
+                            filter.choices().stream()
+                                    .sorted()
+                                    .map(index -> optionLabel(property, index))
+                                    .toList());
+        else if (filter.min() == null) value = "≤ " + number(property, filter.max());
+        else if (filter.max() == null) value = "≥ " + number(property, filter.min());
+        else if (filter.min().equals(filter.max())) value = number(property, filter.min());
+        else value = number(property, filter.min()) + "–" + number(property, filter.max());
+        return UiText.format(filter.negated() ? "%s: not %s" : "%s: %s", property.label(), value);
+    }
+
+    static String optionLabel(EncyclopediaProperty<?> property, int index) {
+        var options = property.options();
+        return index >= 0 && index < options.size() ? UiText.text(options.get(index)) : "?";
+    }
+
+    // Units.
+
+    /** A stored value in the unit the reader chose. */
+    static double toShown(EncyclopediaProperty<?> property, double value) {
+        return switch (property.unit()) {
+            case PIXELS -> pixels ? value : value / 16;
+            case BLOCKS -> pixels ? value * 16 : value;
+            default -> value;
+        };
+    }
+
+    static double fromShown(EncyclopediaProperty<?> property, double value) {
+        return switch (property.unit()) {
+            case PIXELS -> pixels ? value : value * 16;
+            case BLOCKS -> pixels ? value / 16 : value;
+            default -> value;
+        };
+    }
+
+    static String unitSuffix(EncyclopediaProperty<?> property) {
+        return switch (property.unit()) {
+            case PIXELS, BLOCKS -> pixels ? " px" : " " + UiText.text("blocks");
+            case TICKS -> " " + UiText.text("ticks");
+            case NONE -> "";
+        };
+    }
+
+    static String number(EncyclopediaProperty<?> property, double stored) {
+        return MetricValue.format(round(toShown(property, stored)));
+    }
+
+    private static double round(double value) {
+        return Math.round(value * 10_000) / 10_000.0;
+    }
+
+    /** A value as the table and details show it, in the chosen unit. */
+    static String display(EncyclopediaProperty<?> property, MetricValue value) {
+        if (!value.available() || property.kind() != EncyclopediaProperty.Kind.NUMBER)
+            return value.display();
+        if (property.unit() != EncyclopediaProperty.Unit.PIXELS
+                && property.unit() != EncyclopediaProperty.Unit.BLOCKS) return value.display();
+        boolean native_ = property.unit() == EncyclopediaProperty.Unit.PIXELS ? pixels : !pixels;
+        if (native_) return value.display();
+        return value.min() == value.max()
+                ? number(property, value.min())
+                : number(property, value.min()) + "–" + number(property, value.max());
+    }
+
+    static int color(EncyclopediaProperty<?> property, MetricValue value) {
+        if (!value.available()) return MUTED;
+        if (property.kind() == EncyclopediaProperty.Kind.FLAG) return value.yes() ? GREEN : RED;
+        return TEXT;
+    }
+
+    // Sorting and columns.
+
+    void setSort(EncyclopediaProperty<?> property, boolean descending) {
+        sort = property;
+        this.descending = descending;
+        if (property != null) touchColumn(property);
+        columnScroll = 0;
+        rebuild();
+    }
+
+    /** Moves a column to the front, where a newly used property is easiest to see. */
+    void touchColumn(EncyclopediaProperty<?> property) {
+        columnOrder.remove(property);
+        columnOrder.addFirst(property);
+    }
+
+    boolean wantsColumn(EncyclopediaProperty<?> property) {
+        return property == sort
+                || manualColumns.contains(property)
+                || showsColumn(property, filter(property));
+    }
+
+    /** Adds columns that newly want a place, in front, and keeps the reader's order otherwise. */
+    private void syncColumns() {
+        for (var property : properties())
+            if (wantsColumn(property) && !columnOrder.contains(property))
+                columnOrder.addFirst(property);
+    }
+
+    /** The shown columns in order, before fitting them to the width. */
+    List<EncyclopediaProperty<?>> visibleColumns() {
+        syncColumns();
+        return columnOrder.stream()
+                .filter(property -> wantsColumn(property) && !hiddenColumns.contains(property))
+                .toList();
+    }
+
+    /** Columns that fit beside the names from the first one on, for the Columns panel. */
+    int fittingColumns() {
+        return fit(visibleColumns(), 0).size();
+    }
+
+    void showColumn(EncyclopediaProperty<?> property, boolean show) {
+        if (show) {
+            hiddenColumns.remove(property);
+            if (!wantsColumn(property)) manualColumns.add(property);
+            if (!columnOrder.contains(property)) columnOrder.add(property);
+        } else {
+            manualColumns.remove(property);
+            if (wantsColumn(property)) hiddenColumns.add(property);
+        }
+        rebuild();
+    }
+
+    void moveColumn(EncyclopediaProperty<?> property, int delta) {
+        var visible = visibleColumns();
+        int index = visible.indexOf(property);
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= visible.size()) return;
+        var other = visible.get(target);
+        int a = columnOrder.indexOf(property), b = columnOrder.indexOf(other);
+        columnOrder.set(a, other);
+        columnOrder.set(b, property);
+        rebuild();
+    }
+
+    /** Wide enough for the label and a sort arrow, so headers rarely shorten. */
+    private int columnWidth(EncyclopediaProperty<?> property) {
+        return Math.clamp(font.width(property.label()) + font.width(" ▾") + 12, 44, 116);
+    }
+
+    private int minimumNameWidth() {
+        return detailsOpen && !compact ? 64 : 96;
+    }
+
+    /**
+     * Columns from {@code from} that fit beside the names. Room is kept for the "› n" marker when
+     * some scroll off, and the first column narrows rather than leave the table without one.
+     */
+    private List<Column> fit(List<EncyclopediaProperty<?>> columns, int from) {
+        int available = tableWidth - 17 - ICON_WIDTH - minimumNameWidth();
+        int total = 0;
+        for (int i = from; i < columns.size(); i++) total += columnWidth(columns.get(i));
+        if (total > available) available -= 18;
+        List<Column> fitted = new ArrayList<>();
+        int used = 0;
+        for (int i = from; i < columns.size(); i++) {
+            int width = columnWidth(columns.get(i));
+            if (used + width > available) {
+                if (fitted.isEmpty() && available >= 36)
+                    fitted.add(new Column(columns.get(i), 0, available));
+                break;
+            }
+            fitted.add(new Column(columns.get(i), used, width));
+            used += width;
+        }
+        return fitted;
+    }
+
+    /**
+     * Columns sit right after the names, which take what the longest shown name needs, so values
+     * stay next to what they describe instead of across an empty gap.
+     */
+    private void layoutColumns() {
+        var columns = visibleColumns();
+        columnScroll = Math.clamp(columnScroll, 0, Math.max(0, columns.size() - 1));
+        var fitted = fit(columns, columnScroll);
+        int used = fitted.isEmpty() ? 0 : fitted.getLast().x() + fitted.getLast().width();
+        int room = tableWidth - 17 - ICON_WIDTH - used;
+        int longest = minimumNameWidth();
+        for (R row : results()) longest = Math.max(longest, font.width(name(row)) + 26);
+        nameWidth = fitted.isEmpty() ? room : Math.min(room, longest);
+        List<Column> placed = new ArrayList<>();
+        for (Column column : fitted)
+            placed.add(
+                    new Column(
+                            column.property(),
+                            ICON_WIDTH + nameWidth + column.x(),
+                            column.width()));
+        layoutColumns = placed;
+        overflowLeft = columnScroll;
+        overflowRight = columns.size() - columnScroll - fitted.size();
+        int fits = fittingColumns();
+        columnsButton.setMessage(
+                columns.size() > fits || !hiddenColumns.isEmpty()
+                        ? UiText.component("Columns %s/%s", fits, columns.size())
+                        : UiText.component("Columns"));
+    }
+
+    private List<R> sorted(List<R> rows) {
+        Comparator<R> byName = Comparator.comparing(row -> name(row).toLowerCase(Locale.ROOT));
+        Comparator<R> order;
+        if (sort == null) order = descending ? byName.reversed() : byName;
+        else {
+            Comparator<R> byValue = Comparator.comparingDouble(row -> value(row, sort).min());
+            if (descending) byValue = byValue.reversed();
+            order =
+                    Comparator.<R, Boolean>comparing(row -> !value(row, sort).available())
+                            .thenComparing(byValue)
+                            .thenComparing(byName);
+        }
+        if (sort == null && !query.isBlank()) {
+            String exact = query.strip().toLowerCase(Locale.ROOT);
+            order =
+                    Comparator.<R, Boolean>comparing(
+                                    row ->
+                                            !name(row).toLowerCase(Locale.ROOT).equals(exact)
+                                                    && !id(row).endsWith(":" + exact))
+                            .thenComparing(order);
+        }
+        return rows.stream().sorted(order.thenComparing(this::id)).toList();
+    }
+
+    // Table.
+
+    void refreshTable() {
+        if (table == null) return;
+        double scroll = table.scrollAmount();
+        layoutColumns();
+        shown = sorted(results());
+        // A search fills in over several ticks, so only a finished one can drop the selection.
+        if (selected != null
+                && searchComplete()
+                && shown.stream().noneMatch(row -> same(row, selected))) {
+            selected = null;
+            detailsOpen = false;
+            refreshDetails();
+            updateVisibility();
+        }
+        List<PocketList.Row> rows = new ArrayList<>();
+        var families = sort == null ? families(shown) : null;
+        if (families != null) {
+            for (var family : families) {
+                if (family.members().size() > 1) rows.add(familyRow(family));
+                if (family.members().size() == 1 || expandedFamilies.contains(family.key()))
+                    for (R row : family.members())
+                        rows.add(entryRow(row, family.members().size() > 1));
+            }
+        } else for (R row : shown) rows.add(entryRow(row, false));
+        if (shown.isEmpty()) {
+            if (searchComplete()) rows.addAll(emptyRows());
+            else rows.add(EncyclopediaRows.text(font, table, UiText.mark("Indexing…"), MUTED));
+        }
+        table.populate(rows);
+        table.setScrollAmount(scroll);
+    }
+
+    private PocketList.Row entryRow(R row, boolean nested) {
+        Button button =
+                new Button(
+                        0,
+                        0,
+                        100,
+                        ROW_HEIGHT - 1,
+                        Component.literal(name(row)),
+                        ignored -> open(row),
+                        narration -> narration.get()) {
+                    @Override
+                    protected void extractContents(
+                            GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+                        boolean active = selected != null && same(row, selected) && detailsOpen;
+                        drawRow(this, graphics, active, nested ? 8 : 0, name(row), null);
+                        icon(graphics, row, getX() + (nested ? 10 : 2), getY() + 1);
+                        for (Column column : layoutColumns) {
+                            MetricValue value = value(row, column.property());
+                            cell(
+                                    graphics,
+                                    getX() + column.x(),
+                                    getY(),
+                                    column.width(),
+                                    display(column.property(), value),
+                                    color(column.property(), value));
+                        }
+                    }
+                };
+        button.setTooltip(Tooltip.create(Component.literal(name(row) + "\n" + id(row))));
+        return EncyclopediaRows.tableRow(button).withFocusKey(id(row));
+    }
+
+    private PocketList.Row familyRow(Family<R> family) {
+        boolean expanded = expandedFamilies.contains(family.key());
+        Button button =
+                new Button(
+                        0,
+                        0,
+                        100,
+                        ROW_HEIGHT - 1,
+                        UiText.component(
+                                "%s (%s)", UiText.text(family.label()), family.members().size()),
+                        ignored -> {
+                            if (!expandedFamilies.add(family.key()))
+                                expandedFamilies.remove(family.key());
+                            refreshTable();
+                        },
+                        narration -> narration.get()) {
+                    @Override
+                    protected void extractContents(
+                            GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+                        drawRow(
+                                this,
+                                graphics,
+                                false,
+                                0,
+                                UiText.format(
+                                        "%s (%s)",
+                                        UiText.text(family.label()), family.members().size()),
+                                expanded);
+                        icon(graphics, family.members().getFirst(), getX() + 2, getY() + 1);
+                        for (Column column : layoutColumns) {
+                            String text = null;
+                            int color = TEXT;
+                            for (R member : family.members()) {
+                                MetricValue value = value(member, column.property());
+                                String shown = display(column.property(), value);
+                                if (text == null) {
+                                    text = shown;
+                                    color = color(column.property(), value);
+                                } else if (!text.equals(shown)) {
+                                    text = UiText.text("varies");
+                                    color = MUTED;
+                                    break;
+                                }
+                            }
+                            cell(
+                                    graphics,
+                                    getX() + column.x(),
+                                    getY(),
+                                    column.width(),
+                                    text,
+                                    color);
+                        }
+                    }
+                };
+        button.setTooltip(
+                Tooltip.create(
+                        UiText.component(
+                                expanded ? "Fold %s" : "Show the %s members of %s",
+                                family.members().size(),
+                                UiText.text(family.label()))));
+        return EncyclopediaRows.tableRow(button).withFocusKey(List.of("family", family.key()));
+    }
+
+    private void drawRow(
+            Button button,
+            GuiGraphicsExtractor graphics,
+            boolean active,
+            int indent,
+            String name,
+            Boolean expanded) {
+        PocketStyle.row(
+                graphics,
+                button.getX(),
+                button.getY(),
+                button.getWidth(),
+                button.getHeight(),
+                button.isHovered(),
+                active);
+        if (active)
+            graphics.fill(
+                    button.getX(), button.getY(), button.getX() + 2, button.getBottom(), AMBER);
+        if (button.isFocused() && minecraft.getLastInputType().isKeyboard())
+            graphics.outline(
+                    button.getX(),
+                    button.getY(),
+                    button.getWidth(),
+                    button.getHeight(),
+                    PocketStyle.SIGNAL);
+        int textX = button.getX() + ICON_WIDTH + indent;
+        int textWidth = nameWidth - indent - 4 - (expanded == null ? 0 : 10);
+        graphics.text(
+                font,
+                PocketStyle.fit(font, name, textWidth),
+                textX,
+                button.getY() + 6,
+                TEXT,
+                false);
+        if (expanded != null)
+            PocketStyle.chevron(
+                    graphics,
+                    button.getX() + ICON_WIDTH + nameWidth - 8,
+                    button.getY() + 9,
+                    expanded,
+                    MUTED);
+    }
+
+    private void cell(
+            GuiGraphicsExtractor graphics, int x, int y, int width, String text, int color) {
+        graphics.fill(x, y + 3, x + 1, y + ROW_HEIGHT - 4, LINE);
+        String fitted = PocketStyle.fit(font, text, width - 8);
+        graphics.text(font, fitted, x + width - 4 - font.width(fitted), y + 6, color, false);
+    }
+
+    // Details.
+
+    private void open(R row) {
+        boolean wasOpen = detailsOpen;
+        rememberSection();
+        selected = row;
+        detailsOpen = true;
+        rowSelected(row);
+        if (!wasOpen) rebuild();
+        else refreshDetails();
+        if (compact) setFocused(details);
+    }
+
+    void closeDetails() {
+        detailsOpen = false;
+        rebuild();
+        setFocused(table);
+    }
+
+    /** Rebuilds the details where the reader is, such as when drops arrive from the server. */
+    protected void refreshDetailsInPlace() {
+        if (details == null) return;
+        double scroll = details.scrollAmount();
+        refreshDetails();
+        details.setScrollAmount(scroll);
+    }
+
+    /** Rebuilds the details for {@link #selected}, landing in the section the reader was in. */
+    protected void refreshDetails() {
+        if (details == null) return;
+        for (Button button : jumpButtons) removeWidget(button);
+        jumpButtons.clear();
+        if (warningButton != null) removeWidget(warningButton);
+        warningButton = null;
+        if (selected == null || !detailsOpen) {
+            details.populate(List.of());
+            updateVisibility();
+            return;
+        }
+        List<Section> sections = sections(selected);
+        // Jump bar, then an optional warning, then the rows.
+        int y = detailY() + 26;
+        int x = detailLeft;
+        int available = detailWidth;
+        for (Section part : sections) {
+            Component label = UiText.component(part.title());
+            int buttonWidth = Math.max(28, font.width(label) + 10);
+            if (x + buttonWidth > detailLeft + available) {
+                x = detailLeft;
+                y += CONTROL_HEIGHT - 1;
+            }
+            Button jump =
+                    addRenderableWidget(
+                            PocketStyle.button(label, button -> jumpTo(part.title()))
+                                    .segment()
+                                    .bounds(x, y, buttonWidth, CONTROL_HEIGHT)
+                                    .build());
+            PocketStyle.selected(jump, () -> section.equals(part.title()));
+            jumpButtons.add(jump);
+            x += buttonWidth - 1;
+        }
+        y += CONTROL_HEIGHT + 4;
+        Warning warning = warning(selected);
+        if (warning != null) {
+            int buttonWidth = font.width(UiText.component(warning.action())) + 12;
+            warningButton =
+                    addRenderableWidget(
+                            PocketStyle.button(
+                                            UiText.component(warning.action()),
+                                            button -> warning.run().run())
+                                    .bounds(
+                                            detailLeft + detailWidth - buttonWidth,
+                                            y,
+                                            buttonWidth,
+                                            CONTROL_HEIGHT)
+                                    .tooltip(Tooltip.create(UiText.component(warning.text())))
+                                    .build());
+            y += CONTROL_HEIGHT + 4;
+        }
+        detailsTop = y;
+        details.updateSizeAndPosition(
+                detailWidth, Math.max(28, bottom - detailsTop), detailLeft, detailsTop);
+        List<PocketList.Row> rows = new ArrayList<>();
+        for (Section part : sections) {
+            rows.add(
+                    EncyclopediaRows.heading(font, part.title())
+                            .withFocusKey("section:" + part.title()));
+            rows.addAll(part.rows());
+        }
+        details.populate(rows);
+        scrollToSection(sections, section);
+        scrolledFor = selected;
+        updateVisibility();
+    }
+
+    private void rememberSection() {
+        if (details == null || selected == null || !detailsOpen) return;
+        String current = currentSection();
+        if (current != null) section = current;
+    }
+
+    /** The section whose heading is at or above the top of the visible details. */
+    private String currentSection() {
+        double scroll = details.scrollAmount();
+        String found = null;
+        int y = 0;
+        for (var child : details.children()) {
+            Object key = child.focusKey();
+            if (key instanceof String text && text.startsWith("section:")) {
+                if (y <= scroll + 2 || found == null) found = text.substring(8);
+                else break;
+            }
+            y += child.height();
+        }
+        return found;
+    }
+
+    private void scrollToSection(List<Section> sections, String title) {
+        if (title.isEmpty() || sections.stream().noneMatch(part -> part.title().equals(title))) {
+            section = sections.isEmpty() ? "" : sections.getFirst().title();
+            details.setScrollAmount(0);
+            return;
+        }
+        int y = 0;
+        for (var child : details.children()) {
+            if (("section:" + title).equals(child.focusKey())) break;
+            y += child.height();
+        }
+        details.setScrollAmount(y);
+        section = title;
+    }
+
+    private void jumpTo(String title) {
+        section = title;
+        int y = 0;
+        for (var child : details.children()) {
+            if (("section:" + title).equals(child.focusKey())) break;
+            y += child.height();
+        }
+        details.setScrollAmount(y);
+    }
+
+    /** Detail cells: the label, the value in the chosen unit, and the explanation. */
+    EncyclopediaRows.Cell cell(EncyclopediaProperty<?> property, MetricValue value, String note) {
+        return cell(property, value, note, false);
+    }
+
+    /** {@code varies}: the note says how spawned entries differ, which a star marks. */
+    EncyclopediaRows.Cell cell(
+            EncyclopediaProperty<?> property, MetricValue value, String note, boolean varies) {
+        String shown = display(property, value);
+        boolean length =
+                property.unit() == EncyclopediaProperty.Unit.PIXELS
+                        || property.unit() == EncyclopediaProperty.Unit.BLOCKS;
+        if (value.available() && length && property.kind() == EncyclopediaProperty.Kind.NUMBER)
+            shown += unitSuffix(property);
+        if (varies && !note.isEmpty()) shown += " *";
+        String tooltip = property.description();
+        if (!note.isEmpty()) tooltip = tooltip.isEmpty() ? note : tooltip + "\n" + note;
+        return new EncyclopediaRows.Cell(property.label(), shown, color(property, value), tooltip);
+    }
+
+    // Input and drawing.
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        boolean tableVisible = !compact || !detailsOpen;
+        if (tableVisible
+                && event.y() >= headerY
+                && event.y() < headerY + HEADER_HEIGHT
+                && event.x() >= left
+                && event.x() < left + tableWidth) {
+            headerClicked(event);
+            return true;
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    private void headerClicked(MouseButtonEvent event) {
+        int x = (int) event.x() - table.getRowLeft();
+        if (overflowLeft > 0 && x >= ICON_WIDTH + nameWidth - 12 && x < ICON_WIDTH + nameWidth) {
+            columnScroll--;
+            refreshTable();
+            return;
+        }
+        if (overflowRight > 0 && x >= tableWidth - 17 - 4) {
+            columnScroll++;
+            refreshTable();
+            return;
+        }
+        for (Column column : layoutColumns)
+            if (x >= column.x() && x < column.x() + column.width()) {
+                if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
+                    minecraft.gui.setScreen(
+                            new ColumnMenuScreen(
+                                    this, column.property(), (int) event.x(), (int) event.y()));
+                else setSort(column.property(), sort == column.property() ? !descending : true);
+                return;
+            }
+        if (x < ICON_WIDTH + nameWidth) setSort(null, sort == null && !descending);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        boolean overTable =
+                table != null
+                        && table.visible
+                        && x >= left
+                        && x < left + tableWidth
+                        && y >= headerY
+                        && y < bottom;
+        boolean sideways = scrollX != 0 || minecraft.hasShiftDown() && scrollY != 0;
+        if (overTable && sideways && overflowLeft + overflowRight > 0) {
+            double amount = scrollX != 0 ? -scrollX : -scrollY;
+            columnScroll += amount > 0 ? 1 : -1;
+            refreshTable();
+            return true;
+        }
+        return super.mouseScrolled(x, y, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (event.key() == GLFW.GLFW_KEY_ESCAPE && detailsOpen) {
+            closeDetails();
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
+    @Override
+    public void extractRenderState(
+            GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+        AppTabs.extractBar(graphics, width);
+        clearSearch.visible = search.visible;
+        boolean tableVisible = !compact || !detailsOpen;
+        if (tableVisible) {
+            graphics.text(font, countLine(), left + 2, countY, MUTED, false);
+            drawHeader(graphics, mouseX, mouseY);
+        }
+        if (detailsOpen && selected != null) drawDetailHeader(graphics, mouseX, mouseY);
+        super.extractRenderState(graphics, mouseX, mouseY, delta);
+    }
+
+    private String countLine() {
+        if (!searchComplete()) return UiText.format("Indexing %s… %s%%", noun(), searchProgress());
+        String sorted =
+                UiText.format(
+                        "sorted by %s %s",
+                        sort == null ? UiText.text("name") : sort.label(), descending ? "▾" : "▴");
+        String text = UiText.format("%s of %s · %s", shown.size(), total(), sorted);
+        int room = (matchButton.visible ? matchButton.getX() : left + tableWidth) - left - 8;
+        return PocketStyle.fit(font, text, room);
+    }
+
+    private void drawHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        int x = table.getRowLeft(), y = headerY;
+        graphics.fill(left, y + HEADER_HEIGHT - 1, left + tableWidth, y + HEADER_HEIGHT, LINE);
+        String name = UiText.text("Name") + (sort == null ? (descending ? " ▾" : " ▴") : "");
+        graphics.text(font, name, x + ICON_WIDTH, y + 3, sort == null ? TEXT : MUTED, false);
+        if (overflowLeft > 0)
+            graphics.text(font, "‹", x + ICON_WIDTH + nameWidth - 8, y + 3, AMBER, false);
+        for (Column column : layoutColumns) {
+            var property = column.property();
+            boolean sorted = property == sort;
+            boolean filtered = filter(property).active();
+            String label = property.label();
+            // Filtered columns are amber; the arrow marks the sort.
+            String suffix = sorted ? (descending ? " ▾" : " ▴") : "";
+            String text =
+                    PocketStyle.fit(font, label, column.width() - 6 - font.width(suffix)) + suffix;
+            graphics.text(
+                    font,
+                    text,
+                    x + column.x() + column.width() - 4 - font.width(text),
+                    y + 3,
+                    sorted ? TEXT : filtered ? AMBER : MUTED,
+                    false);
+            if (mouseX >= x + column.x()
+                    && mouseX < x + column.x() + column.width()
+                    && mouseY >= y
+                    && mouseY < y + HEADER_HEIGHT)
+                graphics.setTooltipForNextFrame(
+                        font,
+                        font.split(
+                                UiText.component(
+                                        property.label()
+                                                + unitSuffix(property)
+                                                + (property.description().isEmpty()
+                                                        ? ""
+                                                        : "\n" + property.description())
+                                                + "\n"
+                                                + UiText.text(
+                                                        "Click to sort; right-click for more.")),
+                                Math.min(300, width - 24)),
+                        mouseX,
+                        mouseY);
+        }
+        if (overflowRight > 0) {
+            String more = UiText.format("› %s", overflowRight);
+            graphics.text(
+                    font, more, left + tableWidth - 6 - font.width(more), y + 3, AMBER, false);
+        }
+    }
+
+    private void drawDetailHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        int x = compact ? detailLeft + 52 : detailLeft, y = detailY() - 2;
+        slot(graphics, x, y, 22);
+        icon(graphics, selected, x + 3, y + 3);
+        int textRight = compact ? detailLeft + detailWidth : closeDetails.getX() - 4;
+        graphics.text(
+                font,
+                PocketStyle.fit(font, name(selected), textRight - x - 27),
+                x + 27,
+                y + 2,
+                TEXT,
+                false);
+        graphics.text(
+                font,
+                PocketStyle.fit(font, id(selected).replace("minecraft:", ""), textRight - x - 27),
+                x + 27,
+                y + 13,
+                MUTED,
+                false);
+        Warning warning = warning(selected);
+        if (warning != null && warningButton != null) {
+            int wy = warningButton.getY();
+            graphics.fill(detailLeft, wy, detailLeft + 2, wy + CONTROL_HEIGHT, AMBER);
+            graphics.text(
+                    font,
+                    PocketStyle.fit(font, warning.text(), warningButton.getX() - detailLeft - 10),
+                    detailLeft + 6,
+                    wy + 5,
+                    AMBER,
+                    false);
+        }
+    }
+
+    @Override
+    public void onClose() {
+        minecraft.gui.setScreen(parent);
+    }
+
+    // For tests.
+
+    public R selectedRow() {
+        return selected;
+    }
+
+    public int matchingCount() {
+        return shown.size();
+    }
+
+    public boolean indexingComplete() {
+        return searchComplete() && !needsSearch;
+    }
+
+    public boolean detailsOpen() {
+        return detailsOpen;
+    }
+
+    public Map<EncyclopediaProperty<?>, PropertyFilter> activeFilterMap() {
+        return filters;
+    }
+
+    public String section() {
+        return section;
+    }
+
+    /** Opens a row's details as a click would. */
+    public void openRow(R row) {
+        open(row);
+    }
+
+    public List<R> shownRows() {
+        return shown;
+    }
+}

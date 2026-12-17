@@ -182,6 +182,19 @@ final class EncyclopediaRows {
                     graphics, button.getRight() - 8, button.getY() + 15, expanded, MUTED);
     }
 
+    /** Wraps a table row's button, which draws its own cells. */
+    static PocketList.Row tableRow(Button button) {
+        return new PocketList.Row(
+                EncyclopediaScreen.ROW_HEIGHT,
+                List.of(button),
+                row -> {
+                    button.setX(row.getContentX());
+                    button.setY(row.getContentY());
+                    button.setWidth(row.getContentWidth());
+                },
+                (row, graphics, mouseX, mouseY, hovered, delta) -> {});
+    }
+
     /** Wraps a catalog button in a standard 33px list row. */
     static PocketList.Row catalogRow(Button button) {
         return new PocketList.Row(

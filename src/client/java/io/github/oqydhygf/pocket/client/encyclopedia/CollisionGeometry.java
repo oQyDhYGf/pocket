@@ -1,6 +1,5 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
-import io.github.oqydhygf.pocket.text.UiText;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.List;
@@ -17,9 +16,7 @@ public final class CollisionGeometry {
             return new MetricValue(
                     pixels.getFirst(),
                     pixels.getLast(),
-                    UiText.format(
-                            "%s px",
-                            String.join(", ", pixels.stream().map(MetricValue::format).toList())));
+                    String.join(", ", pixels.stream().map(MetricValue::format).toList()));
         }
     }
 
