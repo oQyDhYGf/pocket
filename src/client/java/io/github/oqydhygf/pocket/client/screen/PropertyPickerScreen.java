@@ -22,7 +22,7 @@ import net.minecraft.network.chat.Component;
  * picks one and closes instead. The search also reads descriptions, so "piston" finds Movable.
  */
 final class PropertyPickerScreen<R> extends ModalOverlayScreen {
-    private static final int ROW = 26;
+    private static final int ROW = CONTROL_HEIGHT + 2;
 
     private final EncyclopediaScreen<R> encyclopedia;
     private final EncyclopediaProperty<?> replacing;
@@ -162,7 +162,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                         int x = getX() + 4;
                         if (checklist()) {
                             PocketStyle.checkbox(
-                                    graphics, x, getY() + 3, encyclopedia.isColumn(property));
+                                    graphics, x, getY() + 4, encyclopedia.isColumn(property));
                             x += 16;
                         }
                         // A set filter shows as the chip does, so unchecking never hides one.
@@ -177,7 +177,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                 font,
                                 PocketStyle.fit(font, property.label(), room),
                                 x,
-                                getY() + 3,
+                                getY() + 5,
                                 TEXT,
                                 false);
                         if (!condition.isEmpty())
@@ -185,24 +185,15 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                     font,
                                     PocketStyle.fit(font, condition, conditionWidth),
                                     getRight() - 4 - conditionWidth,
-                                    getY() + 3,
+                                    getY() + 5,
                                     AMBER,
                                     false);
-                        String description = property.description();
-                        int descriptionRoom = getRight() - 4 - x;
-                        graphics.text(
-                                font,
-                                PocketStyle.fit(font, description, descriptionRoom),
-                                x,
-                                getY() + 14,
-                                MUTED,
-                                false);
-                        // One line shows; the rest of a cut description is on hover.
-                        if (isHovered() && font.width(description) > descriptionRoom)
+                        // The description is one hover away, so the list stays scannable.
+                        if (isHovered() && !property.description().isEmpty())
                             graphics.setTooltipForNextFrame(
                                     font,
                                     font.split(
-                                            Component.literal(description),
+                                            Component.literal(property.description()),
                                             Math.min(300, width - 24)),
                                     mouseX,
                                     mouseY);
