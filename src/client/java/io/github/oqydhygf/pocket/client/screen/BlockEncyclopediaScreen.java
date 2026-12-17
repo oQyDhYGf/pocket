@@ -76,6 +76,7 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
                 BlockMetric.LIGHT,
                 BlockMetric.MOVABLE,
                 BlockMetric.FULL_CUBE,
+                BlockMetric.TOP_SUPPORT,
                 BlockMetric.HEIGHT,
                 BlockMetric.CONDUCTIVE,
                 BlockMetric.EMITS_POWER,
