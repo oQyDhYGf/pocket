@@ -357,7 +357,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         CONTROL_HEIGHT)
                                 .build());
         Component giveLabel = UiText.component(giveLabel());
-        int giveWidth = font.width(giveLabel) + 16;
+        // Wide enough for what it says once used, such as "Summoned".
+        int giveWidth =
+                Math.max(font.width(giveLabel), font.width(UiText.component(givenLabel()))) + 16;
         give =
                 addRenderableWidget(
                         PocketStyle.button(giveLabel, button -> give())
