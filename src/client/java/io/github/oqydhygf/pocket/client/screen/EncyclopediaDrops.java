@@ -95,24 +95,37 @@ final class EncyclopediaDrops {
             }
         for (int i = 0; i < LEVELS.length; i++) label = Math.max(label, font.width(levelLabel(i)));
         // Columns as wide as their contents; the item names get the rest.
-        var columns = new Widths(countSlot, Math.max(label, chanceSlot + 6 + countSlot) + 14);
+        var columns =
+                new Widths(
+                        countSlot,
+                        Math.max(label, chanceSlot + 6 + countSlot) + 14,
+                        Math.max(label, chanceSlot) + 14);
         rows.add(headerRow(font, screenWidth, report.estimated(), columns));
         for (var drop : report.drops())
             rows.add(dropRow(font, screenWidth, drop, report.estimated(), columns));
     }
 
-    /** The count slot and column width every row shares. */
-    private record Widths(int countSlot, int column) {
-        /** Right edges of the level columns, and the room left for the item name. */
+    /**
+     * The count slot and column widths every row shares. Where counts would squeeze item names
+     * below {@link #MIN_NAME}, the columns show only chances; each tooltip still has the counts.
+     */
+    private record Widths(int countSlot, int column, int chanceColumn) {
+        private static final int MIN_NAME = 100;
+
+        /** Right edges of the level columns, the room left for the item name, and the counts. */
         Columns at(int x, int width) {
+            boolean counts = width - ICON - LEVELS.length * column - 6 >= MIN_NAME;
+            int each = counts ? column : chanceColumn;
             int[] rights = new int[LEVELS.length];
             for (int i = 0; i < LEVELS.length; i++)
-                rights[i] = x + width - 4 - (LEVELS.length - 1 - i) * column;
-            return new Columns(rights, width - ICON - LEVELS.length * column - 6);
+                rights[i] = x + width - 4 - (LEVELS.length - 1 - i) * each;
+            return new Columns(
+                    rights, width - ICON - LEVELS.length * each - 6, counts ? countSlot : -6);
         }
     }
 
-    private record Columns(int[] rights, int nameWidth) {}
+    /** {@code countSlot} is -6 when counts are hidden, so chances end at the column's edge. */
+    private record Columns(int[] rights, int nameWidth, int countSlot) {}
 
     /** Column labels; hovering explains what the numbers mean, so the table stays compact. */
     private static PocketList.Row headerRow(
@@ -189,7 +202,7 @@ final class EncyclopediaDrops {
                             for (int i = 0; i < LEVELS.length && i < drop.odds().size(); i++) {
                                 var odds = drop.odds().get(i);
                                 int right = columns.rights()[i];
-                                int chanceRight = right - widths.countSlot() - 6;
+                                int chanceRight = right - columns.countSlot() - 6;
                                 String chance = percent(odds.chance(), estimated);
                                 if (odds.chance() <= 0) {
                                     graphics.text(
@@ -200,13 +213,14 @@ final class EncyclopediaDrops {
                                             PocketStyle.FAINT);
                                     continue;
                                 }
-                                String count = count(odds);
                                 graphics.text(
                                         font,
                                         chance,
                                         chanceRight - font.width(chance),
                                         middle,
                                         TEXT);
+                                if (columns.countSlot() < 0) continue;
+                                String count = count(odds);
                                 graphics.text(
                                         font, count, right - font.width(count), middle, MUTED);
                             }
