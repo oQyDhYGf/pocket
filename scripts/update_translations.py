@@ -80,7 +80,8 @@ def messages(source, metric_enum=False):
         elif name == "color" and len(arguments) == 3:
             positions = (1,)
         elif metric_enum and len(arguments) == 4 and name.isupper():
-            positions = (0, 1, 3)
+            # (label, group, binary, description) or (label, group, description, options).
+            positions = (0, 1, 2, 3)
         else:
             positions = METADATA.get(name, ())
         for position in positions:

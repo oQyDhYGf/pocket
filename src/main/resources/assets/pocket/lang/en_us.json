@@ -671,6 +671,7 @@
   "pocket.text.hostile_mobs.3fec28f9": "Hostile mobs",
   "pocket.text.hostile_mobs_animals_water_and_ambient_mobs_other_living_ent.3941061a": "Hostile mobs, animals, water and ambient mobs, other living entities, or objects.",
   "pocket.text.hover_outline_color.82fb7e01": "Hover outline color",
+  "pocket.text.how_a_piston_treats_it_hardness_block_entities_and_piston_ru.8084fb7a": "How a piston treats it. Hardness, block entities and piston rules also decide whether it moves.",
   "pocket.text.how_far_away_players_receive_it_in_blocks_measured_horizonta.ca0bd46b": "How far away players receive it, in blocks, measured horizontally. The server's view distance caps it.",
   "pocket.text.how_far_from_your_eyes_your_crosshair_can_target_projectiles.1a73ba4e": "How far from your eyes your crosshair can target projectiles. At 0 it passes through them. Cannot exceed your normal reach.",
   "pocket.text.how_far_the_2d_map_zooms_in_how_many_pixels_one_block_covers.95db2138": "How far the 2D map zooms in: how many pixels one block covers at the closest zoom.",
