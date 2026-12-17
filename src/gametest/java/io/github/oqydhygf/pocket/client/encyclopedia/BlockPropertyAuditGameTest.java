@@ -475,6 +475,16 @@ final class BlockPropertyAuditGameTest {
         choice(index, BlockMetric.MAP_COLOR, "None", Blocks.AIR);
         choice(index, BlockMetric.MAP_COLOR, "White terracotta", Blocks.DYED_TERRACOTTA.white());
         choice(index, BlockMetric.MAP_COLOR, "Glow lichen", Blocks.VERDANT_FROGLIGHT);
+        check(
+                index.report(Blocks.OAK_LOG.defaultBlockState()).tags().contains("#logs"),
+                "Block tags list vanilla tags without their namespace");
+        var logs = index.search("#logs_that_burn", Map.of(), false);
+        while (!logs.complete()) logs.advance();
+        check(
+                logs.matches().stream().anyMatch(match -> match.entry().block() == Blocks.OAK_LOG)
+                        && logs.matches().stream()
+                                .noneMatch(match -> match.entry().block() == Blocks.CRIMSON_STEM),
+                "#logs_that_burn finds burnable logs only");
         // Every state reads every new value, and every block that needs a tool has one.
         var missing = new ArrayList<String>();
         for (var entry : index.entries())

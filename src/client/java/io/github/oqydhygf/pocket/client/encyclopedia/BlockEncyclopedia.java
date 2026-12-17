@@ -222,7 +222,10 @@ public final class BlockEncyclopedia {
                 String searchable = (entry.id() + " " + entry.name()).toLowerCase(Locale.ROOT);
                 boolean textMatch = true;
                 for (String term : terms)
-                    if (!searchable.contains(term)) {
+                    if (EncyclopediaTags.tagWord(term)
+                            ? !EncyclopediaTags.matches(
+                                    BuiltInRegistries.BLOCK.wrapAsHolder(entry.block()), term)
+                            : !searchable.contains(term)) {
                         textMatch = false;
                         break;
                     }

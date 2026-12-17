@@ -128,6 +128,11 @@ public final class EntityEncyclopedia {
                     : Double.NaN;
         }
 
+        /** Its tags, vanilla ones without their namespace; null outside a world. */
+        public List<String> tags() {
+            return EncyclopediaTags.names(BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(type));
+        }
+
         /** Every attribute this type starts with, in registry order. */
         public List<Holder.Reference<Attribute>> attributeList() {
             if (attributes == null) return List.of();
@@ -177,7 +182,10 @@ public final class EntityEncyclopedia {
         }
     }
 
-    /** Entries whose name or ID contains every word of the query, optionally of one kind. */
+    /**
+     * Entries whose name or ID contains every word of the query, optionally of one kind. Words
+     * starting with # match tags instead.
+     */
     public static List<Entry> search(List<Entry> entries, String query, Kind kind) {
         String[] words = query.toLowerCase(Locale.ROOT).trim().split("\\s+");
         return entries.stream()
@@ -185,7 +193,13 @@ public final class EntityEncyclopedia {
                 .filter(
                         entry -> {
                             String text = entry.searchText();
-                            for (String word : words) if (!text.contains(word)) return false;
+                            for (String word : words)
+                                if (EncyclopediaTags.tagWord(word)
+                                        ? !EncyclopediaTags.matches(
+                                                BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(
+                                                        entry.type()),
+                                                word)
+                                        : !text.contains(word)) return false;
                             return true;
                         })
                 .toList();

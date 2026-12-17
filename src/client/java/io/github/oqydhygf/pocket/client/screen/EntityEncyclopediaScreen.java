@@ -292,6 +292,11 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
         List<PocketList.Row> spawning = new ArrayList<>();
         addMetrics(spawning, entry, EntityMetric.Group.SPAWNING);
         sections.add(new Section(UiText.mark("Spawning"), spawning));
+
+        sections.add(
+                new Section(
+                        UiText.mark("Tags"),
+                        List.of(EncyclopediaRows.tags(font, details, entry.tags()))));
         return sections;
     }
 

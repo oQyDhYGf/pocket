@@ -67,6 +67,10 @@ final class EncyclopediaDetails {
             addMetricRows(rows, report, group);
             sections.add(new EncyclopediaScreen.Section(group, rows));
         }
+        sections.add(
+                new EncyclopediaScreen.Section(
+                        UiText.mark("Tags"),
+                        List.of(EncyclopediaRows.tags(font, details, report.tags()))));
         return sections;
     }
 

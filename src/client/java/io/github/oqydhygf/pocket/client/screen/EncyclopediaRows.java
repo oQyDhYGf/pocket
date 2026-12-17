@@ -123,6 +123,18 @@ final class EncyclopediaRows {
                                         .collect(Collectors.joining("\n"))));
     }
 
+    /** An entry's tags as one wrapped line; searching #name finds everything with a tag. */
+    static PocketList.Row tags(Font font, PocketList list, List<String> tags) {
+        if (tags == null)
+            return text(font, list, UiText.mark("Join a world to see tags."), PocketStyle.MUTED);
+        if (tags.isEmpty()) return text(font, list, UiText.mark("No tags."), PocketStyle.MUTED);
+        return PocketList.text(
+                font,
+                list.getRowWidth() - 8,
+                Component.literal(String.join(", ", tags)),
+                PocketStyle.TEXT);
+    }
+
     static PocketList.Row text(Font font, PocketList list, String text, int color) {
         return PocketList.text(font, list.getRowWidth() - 8, UiText.component(text), color);
     }

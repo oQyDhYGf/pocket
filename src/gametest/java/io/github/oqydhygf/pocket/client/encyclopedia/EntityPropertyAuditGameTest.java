@@ -33,6 +33,9 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
                                     !metric.note(entry(entries, "zombie")).isEmpty(),
                                     metric + " must say it needs a world");
                         }
+                    check(
+                            EntityEncyclopedia.search(entries, "#undead", null).isEmpty(),
+                            "Tag search finds nothing before tags are bound");
                 });
         try (TestSingleplayerContext game = GameTestSupport.createWorld(context)) {
             context.runOnClient(
@@ -124,6 +127,19 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
         check(
                 EntityMetric.UNDEAD.note(entry(entries, "zombie")).isEmpty(),
                 "World values need no note");
+        check(
+                entry(entries, "zombie").tags().contains("#undead")
+                        && entry(entries, "zombie").tags().stream()
+                                .allMatch(tag -> tag.startsWith("#")),
+                "Tags list vanilla tags without their namespace");
+        var undead = EntityEncyclopedia.search(entries, "#undead", null);
+        check(
+                undead.stream().anyMatch(entry -> entry.id().equals("minecraft:phantom"))
+                        && undead.stream().noneMatch(entry -> entry.id().equals("minecraft:cow")),
+                "#undead finds the undead and only them");
+        check(
+                EntityEncyclopedia.search(entries, "#minecraft:skeletons stray", null).size() == 1,
+                "Tag words combine with name words");
     }
 
     private static void despawn(EntityEncyclopediaScreen screen, String name, double expected) {

@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.EntityTypes;
@@ -376,6 +377,11 @@ public final class BlockReport {
 
     public BlockState state() {
         return state;
+    }
+
+    /** The block's tags, vanilla ones without their namespace; null outside a world. */
+    public List<String> tags() {
+        return EncyclopediaTags.names(BuiltInRegistries.BLOCK.wrapAsHolder(state.getBlock()));
     }
 
     public CollisionGeometry geometry() {
