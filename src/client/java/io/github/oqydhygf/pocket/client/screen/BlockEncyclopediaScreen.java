@@ -64,6 +64,23 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
         return List.of(BlockMetric.HARDNESS, BlockMetric.BLAST_RESISTANCE, BlockMetric.LIGHT);
     }
 
+    /** What players look up most: mining, explosions, light, pistons, shape and redstone. */
+    @Override
+    protected List<? extends EncyclopediaProperty<?>> featuredProperties() {
+        return List.of(
+                BlockMetric.HARDNESS,
+                BlockMetric.BLAST_RESISTANCE,
+                BlockMetric.LIGHT,
+                BlockMetric.MOVABLE,
+                BlockMetric.FULL_CUBE,
+                BlockMetric.HEIGHT,
+                BlockMetric.CONDUCTIVE,
+                BlockMetric.SPAWNABLE,
+                BlockMetric.FLAMMABLE,
+                BlockMetric.WATERLOGGABLE,
+                BlockMetric.FALLING);
+    }
+
     @Override
     protected MetricValue value(BlockEncyclopedia.Match row, EncyclopediaProperty<?> property) {
         return property instanceof BlockMetric metric

@@ -149,10 +149,7 @@ final class AccessibilityGameTest {
                     topField(client.gui.screen(), "Hardness minimum").setValue("2");
                     var maximum = topField(client.gui.screen(), "Hardness maximum");
                     maximum.setValue("1");
-                    check(
-                            narrationText(maximum).contains("Inclusive maximum; blank means any."),
-                            "Invalid bound must retain its tooltip");
-                    checkFeedback(client.gui.screen(), "Minimum must be ≤ maximum.");
+                    checkFeedback(client.gui.screen(), "Min is above max.");
                     checkLayout(client.gui.screen());
                 });
         context.takeScreenshot("audit-filter-validation");
@@ -173,9 +170,9 @@ final class AccessibilityGameTest {
                             "Correcting the bound must dismiss validation feedback");
                     topField(client.gui.screen(), "Hardness maximum").setValue("NaN");
                     checkFeedback(client.gui.screen(), "Enter a finite number.");
-                    checkFeedback(client.gui.screen(), "Using min 2, max 4.");
+                    checkFeedback(client.gui.screen(), "Using 2 to 4.");
                     topField(client.gui.screen(), "Hardness minimum").setValue("3");
-                    checkFeedback(client.gui.screen(), "Using min 3, max 4.");
+                    checkFeedback(client.gui.screen(), "Using 3 to 4.");
                 });
         context.clickScreenButton("Remove");
         context.waitForScreen(BlockEncyclopediaScreen.class);
@@ -346,8 +343,8 @@ final class AccessibilityGameTest {
                                     .getValue()
                                     .equals("1"),
                             "Dropdown cancellation, resize and search must preserve invalid filter drafts");
-                    checkFeedback(client.gui.screen(), "Minimum must be ≤ maximum.");
-                    checkFeedback(client.gui.screen(), "Using min 2, max Any.");
+                    checkFeedback(client.gui.screen(), "Min is above max.");
+                    checkFeedback(client.gui.screen(), "Using 2 to any.");
                     checkLayout(client.gui.screen());
                 });
     }

@@ -31,7 +31,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     private List<FormattedCharSequence> description = List.of();
     private String minText, maxText;
     private String error = "";
-    private int filterHeadingY, bodyY, countY, sortY, moveY, moveX;
+    private int labelX, filterY, countX, countY, columnY, sortY, dividerY, fieldX, fieldWidth;
     private ReadableText feedback;
 
     PropertyEditorScreen(EncyclopediaScreen<R> encyclopedia, EncyclopediaProperty<?> property) {
@@ -51,11 +51,12 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         encyclopedia.setFilter(property, filter);
     }
 
-    private int bodyRows() {
+    /** Rows of filter controls, plus the "hide instead" box under a number range. */
+    private int filterRows() {
         return switch (property.kind()) {
             case FLAG -> 1;
             case NUMBER -> 2;
-            case CHOICE -> (property.options().size() + 1) / 2 + 1;
+            case CHOICE -> (property.options().size() + 1) / 2;
         };
     }
 
@@ -70,31 +71,118 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         int panelHeight =
                 30
                         + description.size() * 10
-                        + 8
+                        + 10
+                        + filterRows() * step
+                        + 14
                         + 2 * step
-                        + 16
-                        + bodyRows() * step
-                        + 24
+                        + 8
                         + step
-                        + 8;
+                        + 4;
         layoutPanel(panel, Math.min(this.height - 12, panelHeight));
-        int x = panelX + 12, inner = panelWidth - 24;
-        int y = panelY + 30 + description.size() * 10 + 8;
+        // Labels sit in a column on the left; every control starts at the same edge.
+        labelX = panelX + 12;
+        int x =
+                labelX
+                        + 8
+                        + List.of("Filter", "Column", "Sort").stream()
+                                .mapToInt(label -> font.width(UiText.component(label)))
+                                .max()
+                                .orElse(0);
+        int inner = panelX + panelWidth - 12 - x;
+        int y = panelY + 30 + description.size() * 10 + 10;
 
-        // In the table: column, position and sort.
-        boolean column = encyclopedia.isColumn(property);
-        SwitchButton show =
+        filterY = y;
+        switch (property.kind()) {
+            case FLAG -> {
+                // Any, Yes, No: clearing the filter is a choice like the others.
+                Boolean[] values = {null, true, false};
+                String[] labels = {"Any", "Yes", "No"};
+                int segment = (inner + 2) / 3;
+                for (int i = 0; i < 3; i++) {
+                    Boolean value = values[i];
+                    Button button =
+                            addRenderableWidget(
+                                    PocketStyle.button(
+                                                    UiText.component(labels[i]),
+                                                    ignored ->
+                                                            apply(
+                                                                    value == null
+                                                                            ? PropertyFilter.any()
+                                                                            : new PropertyFilter(
+                                                                                    value, null,
+                                                                                    null)))
+                                            .segment()
+                                            .bounds(
+                                                    x + i * (segment - 1),
+                                                    y,
+                                                    i == 2 ? inner - 2 * (segment - 1) : segment,
+                                                    CONTROL_HEIGHT)
+                                            .build());
+                    PocketStyle.selected(
+                            button, () -> java.util.Objects.equals(value, current().flag()));
+                }
+                y += step;
+            }
+            case NUMBER -> {
+                int unit = unitWidth();
+                fieldWidth = (inner - 14 - unit) / 2;
+                fieldX = x;
+                addRenderableWidget(numberField(x, y, fieldWidth, true));
+                addRenderableWidget(numberField(x + fieldWidth + 14, y, fieldWidth, false));
+                y += step;
+                PocketCheckbox hide =
+                        addRenderableWidget(
+                                new PocketCheckbox(
+                                        UiText.component("Hide these instead"),
+                                        () -> current().negated(),
+                                        ignored ->
+                                                apply(
+                                                        current()
+                                                                .withNegated(
+                                                                        !current().negated()))));
+                hide.setPosition(x - 4, y);
+                y += step;
+            }
+            case CHOICE -> {
+                var options = property.options();
+                int columnWidth = (inner - 4) / 2;
+                for (int i = 0; i < options.size(); i++) {
+                    int option = i;
+                    Button button =
+                            addRenderableWidget(
+                                    PocketStyle.button(
+                                                    UiText.component(options.get(i)),
+                                                    ignored -> toggleChoice(option))
+                                            .toggle()
+                                            .bounds(
+                                                    x + (i % 2) * (columnWidth + 4),
+                                                    y + (i / 2) * step,
+                                                    columnWidth,
+                                                    CONTROL_HEIGHT)
+                                            .build());
+                    PocketStyle.selected(button, () -> current().choices().contains(option));
+                }
+                y += (options.size() + 1) / 2 * step;
+            }
+        }
+        // The match count, or why the range is not applied.
+        countY = y;
+        countX = x;
+        feedback = addRenderableWidget(new ReadableText(Component.literal(error)));
+        feedback.setRectangle(panelWidth - 24, 12, labelX, countY);
+        updateFeedback();
+        y += 14;
+
+        columnY = y;
+        PocketCheckbox column =
                 addRenderableWidget(
-                        new SwitchButton(
-                                UiText.component(column ? "On" : "Off"),
-                                UiText.component("Show as a column"),
+                        new PocketCheckbox(
+                                UiText.component("Show"),
                                 () -> encyclopedia.isColumn(property),
-                                ignored -> {
-                                    encyclopedia.showColumn(
-                                            property, !encyclopedia.isColumn(property));
-                                    rebuildWidgets();
-                                }));
-        show.setPosition(x, y);
+                                ignored ->
+                                        encyclopedia.showColumn(
+                                                property, !encyclopedia.isColumn(property))));
+        column.setPosition(x - 4, y);
         var order = List.copyOf(encyclopedia.chosen.keySet());
         int index = order.indexOf(property);
         Button right =
@@ -121,14 +209,11 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                 .tooltip(Tooltip.create(UiText.component("Move left")))
                                 .createNarration(ignored -> UiText.component("Move left"))
                                 .build());
-        moveY = y;
-        moveX = left.getX();
         left.active = index > 0;
         right.active = index >= 0 && index < order.size() - 1;
         y += step;
+
         sortY = y;
-        int sortX = x + font.width(UiText.component("Sort")) + 8;
-        int sortWidth = x + inner - sortX;
         for (int i = 0; i < 2; i++) {
             boolean descending = i == 1;
             String label = EncyclopediaScreen.direction(property, descending);
@@ -151,103 +236,18 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                             })
                                     .segment()
                                     .bounds(
-                                            sortX + i * (sortWidth / 2 - 1),
+                                            x + i * (inner / 2 - 1),
                                             y,
-                                            sortWidth / 2 + (i == 0 ? 0 : sortWidth % 2),
+                                            inner / 2 + (i == 0 ? 0 : inner % 2 + 1),
                                             CONTROL_HEIGHT)
                                     .build());
             PocketStyle.selected(
                     sortButton,
                     () -> encyclopedia.sort == property && encyclopedia.descending == descending);
         }
-        y += step;
-
-        // The filter.
-        filterHeadingY = y + 2;
-        y += 16;
-        bodyY = y;
-        switch (property.kind()) {
-            case FLAG -> {
-                for (int i = 0; i < 2; i++) {
-                    boolean value = i == 0;
-                    Button button =
-                            addRenderableWidget(
-                                    PocketStyle.button(
-                                                    UiText.component(value ? "Yes" : "No"),
-                                                    ignored ->
-                                                            apply(
-                                                                    Boolean.valueOf(value)
-                                                                                    .equals(
-                                                                                            current()
-                                                                                                    .flag())
-                                                                            ? PropertyFilter.any()
-                                                                            : new PropertyFilter(
-                                                                                    value, null,
-                                                                                    null)))
-                                            .segment()
-                                            .bounds(
-                                                    x + i * (inner / 2 - 1),
-                                                    y,
-                                                    inner / 2,
-                                                    CONTROL_HEIGHT)
-                                            .build());
-                    PocketStyle.selected(
-                            button, () -> Boolean.valueOf(value).equals(current().flag()));
-                }
-                y += step;
-            }
-            case NUMBER -> {
-                int field = (inner - 20) / 2;
-                addRenderableWidget(numberField(x, y, field, true));
-                addRenderableWidget(numberField(x + field + 20, y, field, false));
-                y += step;
-            }
-            case CHOICE -> {
-                var options = property.options();
-                int columnWidth = (inner - 4) / 2;
-                for (int i = 0; i < options.size(); i++) {
-                    int option = i;
-                    Button button =
-                            addRenderableWidget(
-                                    PocketStyle.button(
-                                                    UiText.component(options.get(i)),
-                                                    ignored -> toggleChoice(option))
-                                            .toggle()
-                                            .bounds(
-                                                    x + (i % 2) * (columnWidth + 4),
-                                                    y + (i / 2) * step,
-                                                    columnWidth,
-                                                    CONTROL_HEIGHT)
-                                            .build());
-                    PocketStyle.selected(button, () -> current().choices().contains(option));
-                }
-                y += (options.size() + 1) / 2 * step;
-            }
-        }
-        if (property.kind() != EncyclopediaProperty.Kind.FLAG) {
-            // A switch like the column one: off is the normal case, not an error.
-            SwitchButton not =
-                    addRenderableWidget(
-                            new SwitchButton(
-                                    UiText.component(current().negated() ? "On" : "Off"),
-                                    UiText.component("Exclude these instead"),
-                                    () -> current().negated(),
-                                    ignored -> {
-                                        apply(current().withNegated(!current().negated()));
-                                        rebuildWidgets();
-                                    }));
-            not.setPosition(x, y);
-            not.setTooltip(
-                    Tooltip.create(UiText.component("Keep the entries this filter would reject.")));
-            y += step;
-        }
-        countY = y + 2;
-        // Errors are readable text, so screen readers hear them; the count is drawn.
-        feedback = addRenderableWidget(new ReadableText(Component.literal(error)));
-        feedback.setRectangle(inner, 20, x, countY);
-        updateFeedback();
 
         int buttonsY = panelY + this.panelHeight - CONTROL_HEIGHT - 8;
+        dividerY = buttonsY - 8;
         Button remove =
                 addRenderableWidget(
                         PocketStyle.button(
@@ -257,33 +257,22 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                             onClose();
                                         })
                                 .danger()
-                                .bounds(x, buttonsY, 60, CONTROL_HEIGHT)
-                                .tooltip(
-                                        Tooltip.create(
-                                                UiText.component(
-                                                        "Take %s out of the table: its column, filter and sort.",
-                                                        property.label())))
+                                .bounds(labelX, buttonsY, 60, CONTROL_HEIGHT)
                                 .build());
         addRenderableWidget(
                 PocketStyle.button(
                                 UiText.component("Replace…"),
                                 ignored ->
                                         minecraft.gui.setScreen(
-                                                new PropertyPickerScreen(
+                                                new PropertyPickerScreen<>(
                                                         encyclopedia,
-                                                        UiText.component(
-                                                                "Replace %s", property.label()),
-                                                        encyclopedia.properties(),
-                                                        encyclopedia.chosen.keySet(),
+                                                        property,
                                                         replacement -> {
                                                             encyclopedia.replaceProperty(
                                                                     property, replacement);
                                                             encyclopedia.editProperty(replacement);
                                                         })))
                         .bounds(remove.getRight() + 4, buttonsY, 64, CONTROL_HEIGHT)
-                        .tooltip(
-                                Tooltip.create(
-                                        UiText.component("Put another property in this place")))
                         .build());
         addRenderableWidget(
                 PocketStyle.button(UiText.component("Done"), ignored -> onClose())
@@ -297,6 +286,11 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                             .map(EditBox.class::cast)
                             .findFirst()
                             .orElseThrow());
+    }
+
+    private int unitWidth() {
+        String unit = EncyclopediaScreen.unitSuffix(property).strip();
+        return unit.isEmpty() ? 0 : font.width(unit) + 6;
     }
 
     private void toggleChoice(int index) {
@@ -317,12 +311,6 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         field.setMaxLength(24);
         field.setHint(UiText.component(lower ? "Min" : "Max"));
         field.setValue(lower ? minText : maxText);
-        field.setTooltip(
-                Tooltip.create(
-                        UiText.component(
-                                lower
-                                        ? "Inclusive minimum; blank means any."
-                                        : "Inclusive maximum; blank means any.")));
         field.setResponder(
                 text -> {
                     if (lower) minText = text;
@@ -354,7 +342,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
             problem = reason(maxText);
         }
         if (problem.isEmpty() && min != null && max != null && min > max)
-            problem = UiText.text("Minimum must be ≤ maximum.");
+            problem = UiText.text("Min is above max.");
         else if (!(min != null && max != null && min > max))
             apply(new PropertyFilter(null, min, max, Set.of(), applied.negated()));
         error = problem;
@@ -363,7 +351,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
 
     private static String reason(String text) {
         return UiText.text(
-                isNumber(text) ? "Enter a finite number." : "Enter a number, or leave blank.");
+                isNumber(text) ? "Enter a finite number." : "Enter a number or leave it blank.");
     }
 
     private static boolean isNumber(String text) {
@@ -375,7 +363,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         }
     }
 
-    /** The error and the range still in use, which stays until the input is valid. */
+    /** The error and the range still in use, read out and drawn in place of the count. */
     private void updateFeedback() {
         if (feedback == null) return;
         PropertyFilter applied = current();
@@ -385,13 +373,13 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                         : error
                                 + " "
                                 + UiText.format(
-                                        "Using min %s, max %s.",
+                                        "Using %s to %s.",
                                         applied.min() == null
-                                                ? UiText.text("Any")
+                                                ? UiText.text("any")
                                                 : EncyclopediaScreen.number(
                                                         property, applied.min()),
                                         applied.max() == null
-                                                ? UiText.text("Any")
+                                                ? UiText.text("any")
                                                 : EncyclopediaScreen.number(
                                                         property, applied.max()));
         feedback.setMessage(Component.literal(message));
@@ -415,41 +403,30 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         int y = panelY + 30;
         for (var line : description) {
-            graphics.text(font, line, panelX + 12, y, MUTED, false);
+            graphics.text(font, line, labelX, y, MUTED, false);
             y += 10;
         }
-        graphics.text(font, UiText.text("Sort"), panelX + 12, sortY + 5, TEXT, false);
-        var order = List.copyOf(encyclopedia.chosen.keySet());
-        int position = order.indexOf(property);
-        if (position >= 0 && order.size() > 1) {
-            String place = UiText.format("Place %s of %s", position + 1, order.size());
-            graphics.text(font, place, moveX - 6 - font.width(place), moveY + 5, MUTED, false);
-        }
-        String heading = UiText.text("Filter");
-        String unit = EncyclopediaScreen.unitSuffix(property).strip();
-        if (property.kind() == EncyclopediaProperty.Kind.NUMBER && !unit.isEmpty())
-            heading = UiText.format("Filter, in %s", unit);
-        PocketStyle.section(graphics, font, heading, panelX + 12, filterHeadingY, panelWidth - 24);
+        graphics.text(font, UiText.text("Filter"), labelX, filterY + 5, TEXT, false);
+        graphics.text(font, UiText.text("Column"), labelX, columnY + 5, TEXT, false);
+        graphics.text(font, UiText.text("Sort"), labelX, sortY + 5, TEXT, false);
         if (property.kind() == EncyclopediaProperty.Kind.NUMBER) {
-            int field = (panelWidth - 24 - 20) / 2;
-            graphics.centeredText(font, "–", panelX + 12 + field + 10, bodyY + 5, MUTED);
+            graphics.centeredText(font, "–", fieldX + fieldWidth + 7, filterY + 5, MUTED);
+            String unit = EncyclopediaScreen.unitSuffix(property).strip();
+            if (!unit.isEmpty())
+                graphics.text(
+                        font, unit, fieldX + 2 * fieldWidth + 14 + 6, filterY + 5, MUTED, false);
         }
-        if (error.isEmpty())
+        if (!error.isEmpty())
             graphics.text(
                     font,
-                    current().active()
-                            ? encyclopedia.countText()
-                            : UiText.text("No filter; every entry shows."),
-                    panelX + 12,
+                    PocketStyle.fit(font, feedback.getMessage().getString(), panelWidth - 24),
+                    labelX,
                     countY,
-                    current().active() ? GREEN : MUTED,
+                    RED,
                     false);
-        else {
-            int lineY = countY;
-            for (var line : font.split(feedback.getMessage(), panelWidth - 24)) {
-                graphics.text(font, line, panelX + 12, lineY, RED, false);
-                lineY += 10;
-            }
-        }
+        else if (current().active())
+            graphics.text(font, encyclopedia.countText(), countX, countY, GREEN, false);
+        graphics.fill(
+                panelX + 1, dividerY, panelX + panelWidth - 1, dividerY + 1, PocketStyle.LINE);
     }
 }

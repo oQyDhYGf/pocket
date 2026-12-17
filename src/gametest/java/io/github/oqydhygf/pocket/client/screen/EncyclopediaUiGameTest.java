@@ -60,7 +60,7 @@ public final class EncyclopediaUiGameTest {
                             "Sorting must leave the column order alone");
                 });
 
-        // One picker adds a property; its editor then sets the column, sort and filter.
+        // "+ Add" opens a checklist: checking adds the column at once, and it stays open.
         // Description search: "piston" finds Movable, whose label does not say it.
         context.clickScreenButton("+ Add");
         context.waitForScreen(PropertyPickerScreen.class);
@@ -71,9 +71,34 @@ public final class EncyclopediaUiGameTest {
                                     && PropertyPickerScreen.matches(BlockMetric.FLUSHED, "water")
                                     && !PropertyPickerScreen.matches(BlockMetric.LIGHT, "piston"),
                             "The property search must read descriptions");
-                    GameTestSupport.search(client.gui.screen()).setValue("piston");
+                    checkLayout(client.gui.screen());
+                });
+        context.takeScreenshot("encyclopedia-picker");
+        context.runOnClient(
+                client -> GameTestSupport.search(client.gui.screen()).setValue("piston"));
+        GameTestSupport.clickButton(context, BlockMetric.MOVABLE.label());
+        context.runOnClient(
+                client -> {
+                    check(
+                            client.gui.screen() instanceof PropertyPickerScreen<?>,
+                            "The checklist stays open for more picks");
+                    var screen = (BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen());
+                    check(screen.isColumn(BlockMetric.MOVABLE), "Checking adds the column at once");
                 });
         GameTestSupport.clickButton(context, BlockMetric.MOVABLE.label());
+        context.runOnClient(
+                client ->
+                        check(
+                                !((BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen()))
+                                        .chosen.containsKey(BlockMetric.MOVABLE),
+                                "Unchecking takes it out again"));
+        GameTestSupport.clickButton(context, BlockMetric.MOVABLE.label());
+        context.takeScreenshot("encyclopedia-picker-search");
+        context.clickScreenButton("Done");
+        context.waitForScreen(BlockEncyclopediaScreen.class);
+
+        // The chip opens the property's editor: filter, column and sort.
+        context.clickScreenButton(BlockMetric.MOVABLE.label());
         context.waitForScreen(PropertyEditorScreen.class);
         context.clickScreenButton("Yes");
         context.runOnClient(
@@ -83,11 +108,11 @@ public final class EncyclopediaUiGameTest {
                     check(
                             screen.filter(BlockMetric.MOVABLE).flag() == Boolean.TRUE
                                     && screen.isColumn(BlockMetric.MOVABLE),
-                            "The new property is a column, and its filter applies at once");
+                            "The filter applies at once");
                 });
         context.takeScreenshot("encyclopedia-property-editor");
-        // A yes/no filter makes a column of identical values; turn it off but keep the filter.
-        context.clickScreenButton("On");
+        // A yes/no filter makes a column of identical values; hide it but keep the filter.
+        context.clickScreenButton("Show");
         context.runOnClient(
                 client -> {
                     var screen = (BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen());

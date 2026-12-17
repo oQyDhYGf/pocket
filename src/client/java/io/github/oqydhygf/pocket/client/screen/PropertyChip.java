@@ -5,7 +5,6 @@ import io.github.oqydhygf.pocket.text.UiText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -37,21 +36,6 @@ final class PropertyChip extends Button {
                 narration -> UiText.component("%s. Press to edit.", label));
         this.screen = screen;
         this.property = property;
-        boolean column = screen.isColumn(property);
-        boolean filtering = screen.filter(property).active();
-        String state =
-                column && filtering
-                        ? UiText.mark("A column and a filter.")
-                        : column
-                                ? UiText.mark("A column.")
-                                : filtering
-                                        ? UiText.mark("A filter without a column.")
-                                        : UiText.mark("Neither a column nor a filter yet.");
-        setTooltip(
-                Tooltip.create(
-                        UiText.component(
-                                "%s\n%s\nClick to change it; × removes it.",
-                                label, UiText.text(state))));
     }
 
     EncyclopediaProperty<?> property() {

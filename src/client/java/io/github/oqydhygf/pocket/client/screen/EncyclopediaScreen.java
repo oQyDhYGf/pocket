@@ -153,6 +153,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return List.of();
     }
 
+    /** Properties the picker lists first, most useful first. */
+    protected List<? extends EncyclopediaProperty<?>> featuredProperties() {
+        return defaultColumns();
+    }
+
     /** Families to fold rows into when sorted by name, or null for none. */
     protected List<Family<R>> families(List<R> rows) {
         return null;
@@ -222,28 +227,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                 addRenderableWidget(
                         PocketStyle.button(UiText.component("+ Add"), button -> pickProperty())
                                 .bounds(right - 48, 32, 48, CONTROL_HEIGHT)
-                                .tooltip(
-                                        Tooltip.create(
-                                                UiText.component(
-                                                        "Add a property as a column or a filter")))
                                 .build());
-        // "?" and the unit switch sit with the other table tools, clear of the details.
-        unitButton =
-                addRenderableWidget(
-                        PocketStyle.button(
-                                        unitLabel(),
-                                        button -> {
-                                            pixels = !pixels;
-                                            button.setMessage(unitLabel());
-                                            refreshTable();
-                                            refreshDetailsInPlace();
-                                        })
-                                .bounds(addButton.getX() - 4 - 84, 32, 84, CONTROL_HEIGHT)
-                                .tooltip(
-                                        Tooltip.create(
-                                                UiText.component(
-                                                        "Show lengths in pixels or in blocks. One block is 16 px.")))
-                                .build());
+        // "?" sits with the other table tools, clear of the details.
         infoButton =
                 addRenderableWidget(
                         PocketStyle.button(
@@ -418,19 +403,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return (int) filters.values().stream().filter(PropertyFilter::active).count();
     }
 
-    /** Adds a property as a column, then opens its editor to filter or sort by it too. */
+    /** Opens the column checklist; checked properties join the table at once. */
     void pickProperty() {
-        minecraft.gui.setScreen(
-                new PropertyPickerScreen(
-                        this,
-                        UiText.component("Add a column or filter"),
-                        properties(),
-                        chosen.keySet(),
-                        property -> {
-                            if (!chosen.containsKey(property)) chosen.put(property, true);
-                            rebuild();
-                            editProperty(property);
-                        }));
+        minecraft.gui.setScreen(new PropertyPickerScreen<>(this));
     }
 
     /** Swaps a chosen property for another in the same place; the old filter goes with it. */
@@ -517,6 +492,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     String chipLabel(EncyclopediaProperty<?> property, PropertyFilter filter) {
+        return UiText.format("%s: %s", property.label(), condition(property, filter));
+    }
+
+    /** What a filter keeps, such as "≤ 16" or "not Wood, Stone". */
+    String condition(EncyclopediaProperty<?> property, PropertyFilter filter) {
         String value;
         if (filter.flag() != null) value = UiText.text(filter.flag() ? "Yes" : "No");
         else if (!filter.choices().isEmpty())
@@ -531,7 +511,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         else if (filter.max() == null) value = "≥ " + number(property, filter.min());
         else if (filter.min().equals(filter.max())) value = number(property, filter.min());
         else value = number(property, filter.min()) + "–" + number(property, filter.max());
-        return UiText.format(filter.negated() ? "%s: not %s" : "%s: %s", property.label(), value);
+        return filter.negated() ? UiText.format("not %s", value) : value;
     }
 
     static String optionLabel(EncyclopediaProperty<?> property, int index) {
@@ -1254,10 +1234,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                 + unitSuffix(property)
                                                 + (property.description().isEmpty()
                                                         ? ""
-                                                        : "\n" + property.description())
-                                                + "\n"
-                                                + UiText.text(
-                                                        "Click to sort. Right-click to filter, hide or move.")),
+                                                        : "\n" + property.description())),
                                 Math.min(300, width - 24)),
                         mouseX,
                         mouseY);

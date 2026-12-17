@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.client.screen;
 
+import static io.github.oqydhygf.pocket.client.screen.PocketStyle.AMBER;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.CONTROL_HEIGHT;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
@@ -9,41 +10,53 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * A searchable, grouped list of properties. The search also reads each property's description, so
- * "piston" finds Movable and "water" finds Gets flushed.
+ * The encyclopedia's properties, most used first, each with what it measures. In the table's own
+ * picker each row is a checkbox for its column, and changes show at once; replacing a property
+ * picks one and closes instead. The search also reads descriptions, so "piston" finds Movable.
  */
-final class PropertyPickerScreen extends ModalOverlayScreen {
-    private final List<? extends EncyclopediaProperty<?>> properties;
-    private final Set<? extends EncyclopediaProperty<?>> chosen;
+final class PropertyPickerScreen<R> extends ModalOverlayScreen {
+    private static final int ROW = 26;
+
+    private final EncyclopediaScreen<R> encyclopedia;
+    private final EncyclopediaProperty<?> replacing;
     private final Consumer<EncyclopediaProperty<?>> pick;
     private String query = "";
     private PocketList list;
 
+    /** The checklist of columns. */
+    PropertyPickerScreen(EncyclopediaScreen<R> encyclopedia) {
+        super(encyclopedia, UiText.component("Columns"));
+        this.encyclopedia = encyclopedia;
+        this.replacing = null;
+        this.pick = null;
+    }
+
+    /** Picks the property that takes {@code replacing}'s place. */
     PropertyPickerScreen(
-            Screen parent,
-            Component title,
-            List<? extends EncyclopediaProperty<?>> properties,
-            Set<? extends EncyclopediaProperty<?>> chosen,
+            EncyclopediaScreen<R> encyclopedia,
+            EncyclopediaProperty<?> replacing,
             Consumer<EncyclopediaProperty<?>> pick) {
-        super(parent, title);
-        this.properties = properties;
-        this.chosen = Set.copyOf(chosen);
+        super(encyclopedia, UiText.component("Replace %s", replacing.label()));
+        this.encyclopedia = encyclopedia;
+        this.replacing = replacing;
         this.pick = pick;
+    }
+
+    private boolean checklist() {
+        return pick == null;
     }
 
     @Override
     protected void init() {
-        layoutPanel(Math.min(width - 20, 340), Math.min(height - 12, 320));
+        layoutPanel(Math.min(width - 20, 360), Math.min(height - 12, 340));
+        int buttonsY = panelY + panelHeight - CONTROL_HEIGHT - 8;
         EditBox search =
                 addRenderableWidget(
                         new PocketEditBox(
@@ -53,7 +66,7 @@ final class PropertyPickerScreen extends ModalOverlayScreen {
                                 panelWidth - 44,
                                 CONTROL_HEIGHT,
                                 UiText.component("Search properties")));
-        search.setHint(UiText.component("Search names and descriptions…"));
+        search.setHint(UiText.component("Search…"));
         search.setValue(query);
         search.setResponder(
                 value -> {
@@ -68,26 +81,30 @@ final class PropertyPickerScreen extends ModalOverlayScreen {
                                 panelX + 6,
                                 panelY + 54,
                                 panelWidth - 12,
-                                panelHeight - 60));
+                                buttonsY - 6 - (panelY + 54)));
+        addRenderableWidget(
+                PocketStyle.button(
+                                UiText.component(checklist() ? "Done" : "Cancel"),
+                                ignored -> onClose())
+                        .primary()
+                        .bounds(panelX + panelWidth - 72, buttonsY, 60, CONTROL_HEIGHT)
+                        .build());
         populate();
         setInitialFocus(search);
     }
 
     private void populate() {
         if (list == null) return;
+        var featured = encyclopedia.featuredProperties();
         var groups = new LinkedHashMap<String, List<EncyclopediaProperty<?>>>();
-        for (var property : properties) {
-            String text =
-                    property.label()
-                            + " "
-                            + UiText.text(property.group())
-                            + " "
-                            + property.description()
-                            + " "
-                            + property.id().replace('_', ' ');
-            if (!PocketSearch.matches(query, text)) continue;
-            groups.computeIfAbsent(property.group(), ignored -> new ArrayList<>()).add(property);
-        }
+        String common = UiText.mark("Most used");
+        for (var property : featured)
+            if (matches(property, query) && property != replacing)
+                groups.computeIfAbsent(common, ignored -> new ArrayList<>()).add(property);
+        for (var property : encyclopedia.properties())
+            if (!featured.contains(property) && matches(property, query) && property != replacing)
+                groups.computeIfAbsent(property.group(), ignored -> new ArrayList<>())
+                        .add(property);
         List<PocketList.Row> rows = new ArrayList<>();
         groups.forEach(
                 (group, members) -> {
@@ -101,19 +118,36 @@ final class PropertyPickerScreen extends ModalOverlayScreen {
         list.populate(rows);
     }
 
+    /** Checking shows the column; unchecking takes it out, but keeps a filter that is set. */
+    private void toggle(EncyclopediaProperty<?> property) {
+        if (!encyclopedia.isColumn(property)) encyclopedia.showColumn(property, true);
+        else if (encyclopedia.filter(property).active()) encyclopedia.showColumn(property, false);
+        else encyclopedia.removeProperty(property);
+    }
+
     private PocketList.Row propertyRow(EncyclopediaProperty<?> property) {
         Button button =
                 new Button(
                         0,
                         0,
                         100,
-                        CONTROL_HEIGHT,
+                        ROW - 2,
                         Component.literal(property.label()),
                         ignored -> {
-                            minecraft.gui.setScreen(parent);
-                            pick.accept(property);
+                            if (checklist()) toggle(property);
+                            else {
+                                onClose();
+                                pick.accept(property);
+                            }
                         },
-                        narration -> narration.get()) {
+                        narration ->
+                                checklist()
+                                        ? UiText.component(
+                                                encyclopedia.isColumn(property)
+                                                        ? "%s, a column"
+                                                        : "%s, not a column",
+                                                property.label())
+                                        : narration.get()) {
                     @Override
                     protected void extractContents(
                             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
@@ -125,37 +159,57 @@ final class PropertyPickerScreen extends ModalOverlayScreen {
                                 getHeight(),
                                 isHoveredOrFocused(),
                                 false);
+                        int x = getX() + 4;
+                        if (checklist()) {
+                            PocketStyle.checkbox(
+                                    graphics, x, getY() + 3, encyclopedia.isColumn(property));
+                            x += 16;
+                        }
+                        // A set filter shows as the chip does, so unchecking never hides one.
+                        var filter = encyclopedia.filter(property);
+                        String condition =
+                                filter.active() ? encyclopedia.condition(property, filter) : "";
+                        int conditionWidth =
+                                condition.isEmpty() ? 0 : Math.min(font.width(condition), 90);
+                        int room =
+                                getRight() - 4 - x - (conditionWidth == 0 ? 0 : conditionWidth + 8);
                         graphics.text(
                                 font,
-                                PocketStyle.fit(font, property.label(), getWidth() - 60),
-                                getX() + 4,
-                                getY() + 5,
+                                PocketStyle.fit(font, property.label(), room),
+                                x,
+                                getY() + 3,
                                 TEXT,
                                 false);
-                        // What the filter will ask for, or that it is already in the table.
-                        boolean inTable = chosen.contains(property);
-                        String kind =
-                                UiText.text(
-                                        inTable
-                                                ? UiText.mark("in the table")
-                                                : switch (property.kind()) {
-                                                    case FLAG -> UiText.mark("yes or no");
-                                                    case NUMBER -> UiText.mark("number");
-                                                    case CHOICE -> UiText.mark("one of several");
-                                                });
+                        if (!condition.isEmpty())
+                            graphics.text(
+                                    font,
+                                    PocketStyle.fit(font, condition, conditionWidth),
+                                    getRight() - 4 - conditionWidth,
+                                    getY() + 3,
+                                    AMBER,
+                                    false);
+                        String description = property.description();
+                        int descriptionRoom = getRight() - 4 - x;
                         graphics.text(
                                 font,
-                                kind,
-                                getRight() - 4 - font.width(kind),
-                                getY() + 5,
-                                inTable ? PocketStyle.AMBER : MUTED,
+                                PocketStyle.fit(font, description, descriptionRoom),
+                                x,
+                                getY() + 14,
+                                MUTED,
                                 false);
+                        // One line shows; the rest of a cut description is on hover.
+                        if (isHovered() && font.width(description) > descriptionRoom)
+                            graphics.setTooltipForNextFrame(
+                                    font,
+                                    font.split(
+                                            Component.literal(description),
+                                            Math.min(300, width - 24)),
+                                    mouseX,
+                                    mouseY);
                     }
                 };
-        if (!property.description().isEmpty())
-            button.setTooltip(Tooltip.create(Component.literal(property.description())));
         return new PocketList.Row(
-                        CONTROL_HEIGHT + 2,
+                        ROW,
                         List.of(button),
                         row -> {
                             button.setX(row.getContentX());
@@ -167,10 +221,15 @@ final class PropertyPickerScreen extends ModalOverlayScreen {
     }
 
     @Override
+    public void tick() {
+        encyclopedia.tick();
+    }
+
+    @Override
     protected void drawPanelContent(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {}
 
-    /** For tests: the properties a search for {@code text} keeps. */
+    /** For tests: whether a search for {@code text} keeps the property. */
     static boolean matches(EncyclopediaProperty<?> property, String text) {
         return PocketSearch.matches(
                 text,

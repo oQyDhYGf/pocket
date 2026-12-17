@@ -92,6 +92,22 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
         return List.of(EntityMetric.MAX_HEALTH, EntityMetric.WIDTH, EntityMetric.HEIGHT);
     }
 
+    /** What players look up most: health, size, kind and how dangerous it is. */
+    @Override
+    protected List<? extends EncyclopediaProperty<?>> featuredProperties() {
+        return List.of(
+                EntityMetric.MAX_HEALTH,
+                EntityMetric.WIDTH,
+                EntityMetric.HEIGHT,
+                EntityMetric.KIND,
+                EntityMetric.ATTACK_DAMAGE,
+                EntityMetric.ARMOR,
+                EntityMetric.MOVEMENT_SPEED,
+                EntityMetric.FIRE_IMMUNE,
+                EntityMetric.EYE_HEIGHT,
+                EntityMetric.PEACEFUL);
+    }
+
     @Override
     protected MetricValue value(EntityEncyclopedia.Entry row, EncyclopediaProperty<?> property) {
         return property instanceof EntityMetric metric

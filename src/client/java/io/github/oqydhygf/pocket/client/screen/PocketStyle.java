@@ -165,6 +165,20 @@ final class PocketStyle {
         chevron(graphics, x + width - 9, y + height / 2, !open, active ? MUTED : FAINT);
     }
 
+    /** A 10-pixel box, amber with a check mark when checked. */
+    static void checkbox(GuiGraphicsExtractor graphics, int x, int y, boolean checked) {
+        if (!checked) {
+            graphics.outline(x, y, 10, 10, LINE_STRONG);
+            return;
+        }
+        graphics.fill(x, y, x + 10, y + 10, AMBER);
+        // The short stroke down to the corner, then the long one up to the right.
+        for (int i = 0; i < 2; i++)
+            graphics.fill(x + 2 + i, y + 5 + i, x + 4 + i, y + 6 + i, ON_FILL);
+        for (int i = 0; i < 4; i++)
+            graphics.fill(x + 4 + i, y + 6 - i, x + 6 + i, y + 7 - i, ON_FILL);
+    }
+
     /** A small V (or caret) pointing down when {@code down}, else right. */
     static void chevron(GuiGraphicsExtractor graphics, int cx, int cy, boolean down, int color) {
         for (int i = 0; i < 3; i++) {
