@@ -35,19 +35,34 @@ public final class EncyclopediaUiGameTest {
         context.clickScreenButton("Blocks");
         context.waitForScreen(BlockEncyclopediaScreen.class);
         waitIndexed(context);
+        var defaults =
+                java.util.List.of(
+                        BlockMetric.HARDNESS, BlockMetric.BLAST_RESISTANCE, BlockMetric.LIGHT);
         context.runOnClient(
                 client -> {
                     var screen = blocks(client);
                     check(!screen.detailsOpen(), "The table starts without details");
                     check(
-                            screen.visibleColumns().isEmpty(),
-                            "No column shows before a filter, sort or pick asks for one");
+                            screen.visibleColumns().equals(defaults),
+                            "A new table starts with a few useful columns: "
+                                    + screen.visibleColumns());
                     checkLayout(screen);
                 });
         fullscreenShots(context, "encyclopedia-table");
 
+        // Sorting orders the rows and never moves a column.
+        context.runOnClient(
+                client -> {
+                    var screen = blocks(client);
+                    screen.setSort(BlockMetric.LIGHT, true);
+                    check(
+                            screen.visibleColumns().equals(defaults),
+                            "Sorting must leave the column order alone");
+                });
+
+        // One picker adds a property; its editor then sets the column, sort and filter.
         // Description search: "piston" finds Movable, whose label does not say it.
-        context.clickScreenButton("+ Filter");
+        context.clickScreenButton("+ Add");
         context.waitForScreen(PropertyPickerScreen.class);
         context.runOnClient(
                 client -> {
@@ -59,106 +74,95 @@ public final class EncyclopediaUiGameTest {
                     GameTestSupport.search(client.gui.screen()).setValue("piston");
                 });
         GameTestSupport.clickButton(context, BlockMetric.MOVABLE.label());
-        context.waitForScreen(PropertyFilterScreen.class);
+        context.waitForScreen(PropertyEditorScreen.class);
         context.clickScreenButton("Yes");
         context.runOnClient(
                 client -> {
-                    var screen = (PropertyFilterScreen<?>) client.gui.screen();
-                    checkLayout(screen);
+                    checkLayout(client.gui.screen());
+                    var screen = (BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen());
+                    check(
+                            screen.filter(BlockMetric.MOVABLE).flag() == Boolean.TRUE
+                                    && screen.isColumn(BlockMetric.MOVABLE),
+                            "The new property is a column, and its filter applies at once");
                 });
-        context.takeScreenshot("encyclopedia-filter-editor");
+        context.takeScreenshot("encyclopedia-property-editor");
+        // A yes/no filter makes a column of identical values; turn it off but keep the filter.
+        context.clickScreenButton("On");
+        context.runOnClient(
+                client -> {
+                    var screen = (BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen());
+                    check(
+                            !screen.isColumn(BlockMetric.MOVABLE)
+                                    && screen.filter(BlockMetric.MOVABLE).active(),
+                            "Hiding the column keeps the filter");
+                });
         context.clickScreenButton("Done");
         context.waitForScreen(BlockEncyclopediaScreen.class);
         waitIndexed(context);
         context.runOnClient(
                 client -> {
                     var screen = blocks(client);
-                    check(
-                            screen.filter(BlockMetric.MOVABLE).flag() == Boolean.TRUE,
-                            "The editor must apply its choice");
-                    check(
-                            screen.visibleColumns().isEmpty(),
-                            "A yes/no filter pins one value, so it adds no column");
-                    screen.setFilter(BlockMetric.MOVABLE, PropertyFilter.any());
-                    // Ranges tell rows apart, so each one adds a column in front.
                     screen.setFilter(BlockMetric.HARDNESS, new PropertyFilter(null, 30.0, null));
-                    screen.setFilter(BlockMetric.LIGHT, new PropertyFilter(null, 0.0, 10.0));
-                });
-        waitIndexed(context);
-        context.runOnClient(
-                client -> {
-                    var screen = blocks(client);
+                    // A property chosen earlier keeps its place when it starts filtering.
                     check(
-                            screen.visibleColumns()
-                                    .equals(
-                                            java.util.List.of(
-                                                    BlockMetric.LIGHT, BlockMetric.HARDNESS)),
-                            "Newer filter columns come first: " + screen.visibleColumns());
+                            screen.visibleColumns().equals(defaults),
+                            "Filtering keeps the column order");
                     check(
                             screen.shownRows().stream()
                                     .allMatch(
                                             row ->
                                                     row.report().value(BlockMetric.HARDNESS).max()
-                                                            >= 30),
-                            "Every row must pass the filter");
-                    screen.setSort(BlockMetric.HARDNESS, true);
+                                                                    >= 30
+                                                            && row.report()
+                                                                    .value(BlockMetric.MOVABLE)
+                                                                    .yes()),
+                            "Every row must pass the filters");
+                    screen.moveProperty(BlockMetric.LIGHT, -2);
+                    screen.moveProperty(BlockMetric.LIGHT, -1);
                     check(
-                            screen.visibleColumns().getFirst() == BlockMetric.HARDNESS,
-                            "The sort column moves to the front");
+                            screen.visibleColumns().getFirst() == BlockMetric.LIGHT,
+                            "Chips, and so columns, can be moved");
+                    screen.replaceProperty(BlockMetric.BLAST_RESISTANCE, BlockMetric.FRICTION);
+                    check(
+                            screen.visibleColumns().get(2) == BlockMetric.FRICTION,
+                            "A replacement takes the old column's place: "
+                                    + screen.visibleColumns());
                     checkLayout(screen);
                 });
         fullscreenShots(context, "encyclopedia-filter-columns");
+        context.runOnClient(
+                client -> {
+                    var screen = blocks(client);
+                    screen.editProperty(BlockMetric.HARDNESS);
+                });
+        context.waitForScreen(PropertyEditorScreen.class);
+        context.runOnClient(client -> checkLayout(client.gui.screen()));
+        context.takeScreenshot("encyclopedia-number-editor");
+        context.clickScreenButton("Done");
 
-        // More range filters than fit: the rest scroll, and every column can be hidden.
+        // More columns than fit: the rest scroll sideways.
         context.runOnClient(
                 client -> {
                     var screen = blocks(client);
                     for (BlockMetric metric :
                             new BlockMetric[] {
-                                BlockMetric.BLAST_RESISTANCE,
                                 BlockMetric.OPACITY,
                                 BlockMetric.WIDTH,
                                 BlockMetric.HEIGHT,
                                 BlockMetric.DEPTH,
                                 BlockMetric.TOP_GAP,
                                 BlockMetric.SIDE_GAP
-                            }) screen.setFilter(metric, new PropertyFilter(null, 0.0, null));
-                });
-        waitIndexed(context);
-        context.runOnClient(
-                client -> {
-                    var screen = blocks(client);
+                            }) screen.showColumn(metric, true);
                     int shown = screen.visibleColumns().size();
                     int fits = screen.fittingColumns();
                     check(shown == 9 && fits < shown, "Nine columns must overflow: " + fits);
-                    screen.showColumn(BlockMetric.HARDNESS, false);
+                    screen.removeProperty(BlockMetric.HARDNESS);
                     check(
-                            !screen.visibleColumns().contains(BlockMetric.HARDNESS)
-                                    && screen.filter(BlockMetric.HARDNESS).active(),
-                            "Hiding a column keeps its filter");
-                    check(
-                            screen.wantsColumn(BlockMetric.HARDNESS),
-                            "Even the sort column can be hidden");
-                    screen.showColumn(BlockMetric.HARDNESS, true);
-                    int index = screen.visibleColumns().indexOf(BlockMetric.HARDNESS);
-                    screen.moveColumn(BlockMetric.HARDNESS, 1);
-                    check(
-                            screen.visibleColumns().indexOf(BlockMetric.HARDNESS) == index + 1,
-                            "Columns can be moved");
+                            !screen.chosen.containsKey(BlockMetric.HARDNESS)
+                                    && !screen.filter(BlockMetric.HARDNESS).active(),
+                            "Removing a property drops its column and filter");
                 });
-        String columns =
-                context.computeOnClient(
-                        client ->
-                                io.github.oqydhygf.pocket.text.UiText.format(
-                                        "Columns %s/%s",
-                                        blocks(client).fittingColumns(),
-                                        blocks(client).visibleColumns().size()));
-        context.clickScreenButton(columns);
-        context.waitForScreen(EncyclopediaColumnsScreen.class);
-        context.runOnClient(client -> checkLayout(client.gui.screen()));
-        context.takeScreenshot("encyclopedia-columns-panel");
-        context.clickScreenButton("Done");
-        context.waitForScreen(BlockEncyclopediaScreen.class);
+        waitIndexed(context);
         fullscreenShots(context, "encyclopedia-overflow");
 
         lamp(context);
@@ -173,6 +177,7 @@ public final class EncyclopediaUiGameTest {
                 client -> {
                     var screen = blocks(client);
                     screen.filters().clear();
+                    screen.chosen.clear();
                     screen.anyState = false;
                     screen.setSort(null, false);
                     GameTestSupport.search(screen).setValue("redstone_lamp");

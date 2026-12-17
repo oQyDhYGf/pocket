@@ -140,10 +140,10 @@ final class AccessibilityGameTest {
         context.runOnClient(
                 client ->
                         ((BlockEncyclopediaScreen) client.gui.screen())
-                                .editFilter(
+                                .editProperty(
                                         io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric
                                                 .HARDNESS));
-        context.waitForScreen(PropertyFilterScreen.class);
+        context.waitForScreen(PropertyEditorScreen.class);
         context.runOnClient(
                 client -> {
                     topField(client.gui.screen(), "Hardness minimum").setValue("2");

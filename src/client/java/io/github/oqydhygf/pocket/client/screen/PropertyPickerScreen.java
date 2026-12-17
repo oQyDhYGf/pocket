@@ -9,6 +9,7 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -23,6 +24,7 @@ import net.minecraft.network.chat.Component;
  */
 final class PropertyPickerScreen extends ModalOverlayScreen {
     private final List<? extends EncyclopediaProperty<?>> properties;
+    private final Set<? extends EncyclopediaProperty<?>> chosen;
     private final Consumer<EncyclopediaProperty<?>> pick;
     private String query = "";
     private PocketList list;
@@ -31,9 +33,11 @@ final class PropertyPickerScreen extends ModalOverlayScreen {
             Screen parent,
             Component title,
             List<? extends EncyclopediaProperty<?>> properties,
+            Set<? extends EncyclopediaProperty<?>> chosen,
             Consumer<EncyclopediaProperty<?>> pick) {
         super(parent, title);
         this.properties = properties;
+        this.chosen = Set.copyOf(chosen);
         this.pick = pick;
     }
 
@@ -128,19 +132,23 @@ final class PropertyPickerScreen extends ModalOverlayScreen {
                                 getY() + 5,
                                 TEXT,
                                 false);
+                        // What the filter will ask for, or that it is already in the table.
+                        boolean inTable = chosen.contains(property);
                         String kind =
                                 UiText.text(
-                                        switch (property.kind()) {
-                                            case FLAG -> UiText.mark("yes/no");
-                                            case NUMBER -> UiText.mark("number");
-                                            case CHOICE -> UiText.mark("choice");
-                                        });
+                                        inTable
+                                                ? UiText.mark("in the table")
+                                                : switch (property.kind()) {
+                                                    case FLAG -> UiText.mark("yes or no");
+                                                    case NUMBER -> UiText.mark("number");
+                                                    case CHOICE -> UiText.mark("one of several");
+                                                });
                         graphics.text(
                                 font,
                                 kind,
                                 getRight() - 4 - font.width(kind),
                                 getY() + 5,
-                                MUTED,
+                                inTable ? PocketStyle.AMBER : MUTED,
                                 false);
                     }
                 };

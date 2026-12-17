@@ -109,7 +109,7 @@ final class SettingsMemoryGameTest {
         String selected =
                 context.computeOnClient(
                         client -> ((BlockEncyclopediaScreen) blocks).selectedBlock().entry().id());
-        context.clickScreenButton("+ Filter");
+        context.clickScreenButton("+ Add");
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.waitForScreen(BlockEncyclopediaScreen.class);
         checkBlocks(context, blocks, scroll, selected);

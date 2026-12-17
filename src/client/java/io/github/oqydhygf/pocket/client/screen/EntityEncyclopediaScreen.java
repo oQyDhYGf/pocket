@@ -88,6 +88,11 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
     }
 
     @Override
+    protected List<? extends EncyclopediaProperty<?>> defaultColumns() {
+        return List.of(EntityMetric.MAX_HEALTH, EntityMetric.WIDTH, EntityMetric.HEIGHT);
+    }
+
+    @Override
     protected MetricValue value(EntityEncyclopedia.Entry row, EncyclopediaProperty<?> property) {
         return property instanceof EntityMetric metric
                 ? row.value(metric)

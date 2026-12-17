@@ -129,8 +129,8 @@ public final class EncyclopediaInteractionGameTest {
                         client -> {
                             var chip =
                                     client.gui.screen().children().stream()
-                                            .filter(FilterChip.class::isInstance)
-                                            .map(FilterChip.class::cast)
+                                            .filter(PropertyChip.class::isInstance)
+                                            .map(PropertyChip.class::cast)
                                             .filter(
                                                     widget ->
                                                             widget.getMessage()

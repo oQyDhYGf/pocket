@@ -60,6 +60,11 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
     }
 
     @Override
+    protected List<? extends EncyclopediaProperty<?>> defaultColumns() {
+        return List.of(BlockMetric.HARDNESS, BlockMetric.BLAST_RESISTANCE, BlockMetric.LIGHT);
+    }
+
+    @Override
     protected MetricValue value(BlockEncyclopedia.Match row, EncyclopediaProperty<?> property) {
         return property instanceof BlockMetric metric
                 ? row.report().value(metric)

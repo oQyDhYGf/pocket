@@ -17,7 +17,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,11 +54,13 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     EncyclopediaProperty<?> sort;
     boolean descending;
 
-    /** Columns in the reader's order; which are shown follows {@link #wantsColumn}. */
-    final List<EncyclopediaProperty<?>> columnOrder = new ArrayList<>();
+    /**
+     * The properties the reader works with, each one chip, in column order. True shows it as a
+     * column; false keeps only its filter. Every filtered property is here.
+     */
+    final LinkedHashMap<EncyclopediaProperty<?>, Boolean> chosen = new LinkedHashMap<>();
 
-    final Set<EncyclopediaProperty<?>> manualColumns = new LinkedHashSet<>();
-    final Set<EncyclopediaProperty<?>> hiddenColumns = new HashSet<>();
+    private boolean defaultsChosen;
     private int columnScroll;
 
     protected R selected;
@@ -84,7 +85,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     private EditBox search;
     private SearchClearButton clearSearch;
-    private Button filterButton, columnsButton, matchButton, unitButton, infoButton;
+    private Button addButton, matchButton, unitButton, infoButton;
     private final List<Button> chips = new ArrayList<>();
     protected PocketList table;
     protected PocketList details;
@@ -93,6 +94,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private Button warningButton;
     private int detailsTop;
     private List<Column> layoutColumns = List.of();
+    private static final int OVERFLOW_ROOM = 22;
     private int nameWidth, overflowLeft, overflowRight;
     private boolean needsSearch = true;
 
@@ -143,6 +145,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     protected boolean anyStateSupported() {
         return false;
+    }
+
+    /** The columns a new table starts with; the reader can remove or replace each one. */
+    protected List<? extends EncyclopediaProperty<?>> defaultColumns() {
+        return List.of();
     }
 
     /** Families to fold rows into when sorted by name, or null for none. */
@@ -205,25 +212,19 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         bottom = height - 6;
         AppTabs.add(this::addRenderableWidget, tab(), parent);
 
+        if (!defaultsChosen) {
+            defaultsChosen = true;
+            for (var property : defaultColumns()) chosen.put(property, true);
+        }
         int right = left + panelWidth;
-        columnsButton =
+        addButton =
                 addRenderableWidget(
-                        PocketStyle.button(
-                                        UiText.component("Columns"),
-                                        button ->
-                                                minecraft.gui.setScreen(
-                                                        new EncyclopediaColumnsScreen(this)))
-                                .bounds(right - 70, 32, 70, CONTROL_HEIGHT)
+                        PocketStyle.button(UiText.component("+ Add"), button -> pickProperty())
+                                .bounds(right - 48, 32, 48, CONTROL_HEIGHT)
                                 .tooltip(
                                         Tooltip.create(
                                                 UiText.component(
-                                                        "Choose, hide and order the table's columns")))
-                                .build());
-        filterButton =
-                addRenderableWidget(
-                        PocketStyle.button(UiText.component("+ Filter"), button -> pickFilter())
-                                .bounds(right - 70 - 4 - 56, 32, 56, CONTROL_HEIGHT)
-                                .tooltip(Tooltip.create(UiText.component("Add a filter")))
+                                                        "Add a property as a column or a filter")))
                                 .build());
         // "?" and the unit switch sit with the other table tools, clear of the details.
         unitButton =
@@ -236,7 +237,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                             refreshTable();
                                             refreshDetailsInPlace();
                                         })
-                                .bounds(filterButton.getX() - 4 - 40, 32, 40, CONTROL_HEIGHT)
+                                .bounds(addButton.getX() - 4 - 84, 32, 84, CONTROL_HEIGHT)
                                 .tooltip(
                                         Tooltip.create(
                                                 UiText.component(
@@ -256,7 +257,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                 .createNarration(ignored -> UiText.component("Measurement context"))
                                 .build());
         int searchWidth =
-                compact ? infoButton.getX() - left - 30 : Math.clamp(panelWidth / 4, 110, 220);
+                compact ? infoButton.getX() - left - 30 : Math.clamp(panelWidth / 5, 100, 170);
         search =
                 addRenderableWidget(
                         new PocketEditBox(
@@ -378,7 +379,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     /** Re-runs the search after a filter, the query or the state mode changed. */
     public void filtersChanged() {
-        syncColumns();
         needsSearch = true;
         if (search != null) rebuild();
     }
@@ -389,7 +389,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     private Component unitLabel() {
-        return UiText.component(pixels ? "px" : "blocks");
+        return UiText.component(pixels ? "Units: px" : "Units: blocks");
     }
 
     private Component matchLabel() {
@@ -399,8 +399,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private void updateVisibility() {
         boolean tableVisible = !compact || !detailsOpen;
         boolean detailVisible = detailsOpen && selected != null;
-        setVisible(
-                tableVisible, table, search, filterButton, columnsButton, unitButton, infoButton);
+        setVisible(tableVisible, table, search, addButton, unitButton, infoButton);
         clearSearch.visible = tableVisible;
         for (Button chip : chips) setVisible(tableVisible, chip);
         setVisible(tableVisible && anyStateSupported() && activeFilters() > 0, matchButton);
@@ -423,39 +422,57 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return (int) filters.values().stream().filter(PropertyFilter::active).count();
     }
 
-    void pickFilter() {
+    /** Adds a property as a column, then opens its editor to filter or sort by it too. */
+    void pickProperty() {
         minecraft.gui.setScreen(
                 new PropertyPickerScreen(
                         this,
-                        UiText.component("Add a filter"),
+                        UiText.component("Add a column or filter"),
                         properties(),
-                        property -> editFilter(property)));
+                        chosen.keySet(),
+                        property -> {
+                            if (!chosen.containsKey(property)) chosen.put(property, true);
+                            rebuild();
+                            editProperty(property);
+                        }));
     }
 
-    void editFilter(EncyclopediaProperty<?> property) {
-        minecraft.gui.setScreen(new PropertyFilterScreen<>(this, property));
+    /** Swaps a chosen property for another in the same place; the old filter goes with it. */
+    void replaceProperty(EncyclopediaProperty<?> old, EncyclopediaProperty<?> replacement) {
+        if (old == replacement) return;
+        var entries = new ArrayList<>(chosen.entrySet());
+        chosen.clear();
+        for (var entry : entries) {
+            if (entry.getKey() == replacement) continue;
+            if (entry.getKey() == old) chosen.put(replacement, entry.getValue());
+            else chosen.put(entry.getKey(), entry.getValue());
+        }
+        filters.remove(old);
+        if (sort == old) sort = null;
+        filtersChanged();
+    }
+
+    void editProperty(EncyclopediaProperty<?> property) {
+        minecraft.gui.setScreen(new PropertyEditorScreen<>(this, property));
     }
 
     PropertyFilter filter(EncyclopediaProperty<?> property) {
         return filters.getOrDefault(property, PropertyFilter.any());
     }
 
-    /** Applies a filter as it is edited; an inactive one is removed. */
+    /** Applies a filter as it is edited; the property stays chosen when its filter clears. */
     void setFilter(EncyclopediaProperty<?> property, PropertyFilter filter) {
-        if (filter.active()) {
-            boolean added = !filters.containsKey(property);
-            filters.put(property, filter);
-            if (added && showsColumn(property, filter)) touchColumn(property);
-        } else {
-            filters.remove(property);
-            hiddenColumns.remove(property);
-        }
+        chosen.putIfAbsent(property, true);
+        if (filter.active()) filters.put(property, filter);
+        else filters.remove(property);
         filtersChanged();
     }
 
-    void removeFilter(EncyclopediaProperty<?> property) {
+    /** Takes a property out of the table: its column, its filter and its sort. */
+    void removeProperty(EncyclopediaProperty<?> property) {
+        chosen.remove(property);
         filters.remove(property);
-        hiddenColumns.remove(property);
+        if (sort == property) sort = null;
         filtersChanged();
     }
 
@@ -463,45 +480,44 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     String countText() {
         if (!searchComplete()) return UiText.format("Searching… %s%%", searchProgress());
         int count = shown.size();
-        return UiText.format(count == 1 ? "%s match" : "%s matches", count);
+        return UiText.format(count == 1 ? "%s match" : "%s matches", grouped(count));
     }
 
-    /** Ranges and several choices tell rows apart, so they get a column; one pinned value not. */
-    static boolean showsColumn(EncyclopediaProperty<?> property, PropertyFilter filter) {
-        if (!filter.active()) return false;
-        return switch (property.kind()) {
-            case FLAG -> false;
-            case NUMBER -> filter.min() == null || !filter.min().equals(filter.max());
-            case CHOICE -> filter.choices().size() > 1 || filter.negated();
-        };
+    static String grouped(int count) {
+        return String.format(Locale.ROOT, "%,d", count);
     }
 
+    /** One chip per chosen property, in column order, wrapping under the search box. */
     private void layoutChips() {
         for (Button chip : chips) removeWidget(chip);
         chips.clear();
         int x = clearSearch.getRight() + 6, y = 32;
         int lineEnd = compact ? left + panelWidth : infoButton.getX() - 6;
-        if (compact && activeFilters() > 0) {
+        if (compact && !chosen.isEmpty()) {
             x = left;
             y = 32 + CONTROL_HEIGHT + 4;
         }
-        for (var entry : filters.entrySet()) {
-            if (!entry.getValue().active()) continue;
-            EncyclopediaProperty<?> property = entry.getKey();
-            String label = chipLabel(property, entry.getValue());
-            int chipWidth = Math.min(panelWidth, font.width(label) + 22);
+        for (var property : chosen.keySet()) {
+            String label = chipLabel(property);
+            int chipWidth = Math.min(panelWidth, font.width(label) + 24);
             if (x + chipWidth > lineEnd && x > left) {
                 x = left;
                 y += CONTROL_HEIGHT + 4;
                 lineEnd = left + panelWidth;
             }
             Button chip =
-                    addRenderableWidget(new FilterChip(this, property, label, x, y, chipWidth));
+                    addRenderableWidget(new PropertyChip(this, property, label, x, y, chipWidth));
             chips.add(chip);
             x += chipWidth + 4;
         }
         toolbarBottom = y + CONTROL_HEIGHT;
         countY = toolbarBottom + 8;
+    }
+
+    /** The property's name, and its condition when it filters. */
+    String chipLabel(EncyclopediaProperty<?> property) {
+        PropertyFilter filter = filter(property);
+        return filter.active() ? chipLabel(property, filter) : property.label();
     }
 
     String chipLabel(EncyclopediaProperty<?> property, PropertyFilter filter) {
@@ -583,67 +599,47 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     // Sorting and columns.
 
+    /** Orders the rows; the columns stay where the reader put them. */
     void setSort(EncyclopediaProperty<?> property, boolean descending) {
         sort = property;
         this.descending = descending;
-        if (property != null) touchColumn(property);
-        columnScroll = 0;
         rebuild();
     }
 
-    /** Moves a column to the front, where a newly used property is easiest to see. */
-    void touchColumn(EncyclopediaProperty<?> property) {
-        columnOrder.remove(property);
-        columnOrder.addFirst(property);
-    }
-
-    boolean wantsColumn(EncyclopediaProperty<?> property) {
-        return property == sort
-                || manualColumns.contains(property)
-                || showsColumn(property, filter(property));
-    }
-
-    /** Adds columns that newly want a place, in front, and keeps the reader's order otherwise. */
-    private void syncColumns() {
-        for (var property : properties())
-            if (wantsColumn(property) && !columnOrder.contains(property))
-                columnOrder.addFirst(property);
+    boolean isColumn(EncyclopediaProperty<?> property) {
+        return chosen.getOrDefault(property, false);
     }
 
     /** The shown columns in order, before fitting them to the width. */
     List<EncyclopediaProperty<?>> visibleColumns() {
-        syncColumns();
-        return columnOrder.stream()
-                .filter(property -> wantsColumn(property) && !hiddenColumns.contains(property))
+        return chosen.entrySet().stream()
+                .filter(Map.Entry::getValue)
+                .map(Map.Entry::getKey)
                 .toList();
     }
 
-    /** Columns that fit beside the names from the first one on, for the Columns panel. */
+    /** Columns that fit beside the names from the first one on. */
     int fittingColumns() {
         return fit(visibleColumns(), 0).size();
     }
 
+    /** Shows or hides a property's column; a new property joins at the end. */
     void showColumn(EncyclopediaProperty<?> property, boolean show) {
-        if (show) {
-            hiddenColumns.remove(property);
-            if (!wantsColumn(property)) manualColumns.add(property);
-            if (!columnOrder.contains(property)) columnOrder.add(property);
-        } else {
-            manualColumns.remove(property);
-            if (wantsColumn(property)) hiddenColumns.add(property);
-        }
+        chosen.put(property, show);
         rebuild();
     }
 
-    void moveColumn(EncyclopediaProperty<?> property, int delta) {
-        var visible = visibleColumns();
-        int index = visible.indexOf(property);
+    /** Moves a chip, and with it the column, {@code delta} places among the chips. */
+    void moveProperty(EncyclopediaProperty<?> property, int delta) {
+        var order = new ArrayList<>(chosen.keySet());
+        int index = order.indexOf(property);
         int target = index + delta;
-        if (index < 0 || target < 0 || target >= visible.size()) return;
-        var other = visible.get(target);
-        int a = columnOrder.indexOf(property), b = columnOrder.indexOf(other);
-        columnOrder.set(a, other);
-        columnOrder.set(b, property);
+        if (index < 0 || target < 0 || target >= order.size()) return;
+        order.remove(index);
+        order.add(target, property);
+        var shown = new LinkedHashMap<>(chosen);
+        chosen.clear();
+        for (var key : order) chosen.put(key, shown.get(key));
         rebuild();
     }
 
@@ -664,7 +660,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         int available = tableWidth - 17 - ICON_WIDTH - minimumNameWidth();
         int total = 0;
         for (int i = from; i < columns.size(); i++) total += columnWidth(columns.get(i));
-        if (total > available) available -= 18;
+        if (total > available) available -= OVERFLOW_ROOM;
         List<Column> fitted = new ArrayList<>();
         int used = 0;
         for (int i = from; i < columns.size(); i++) {
@@ -689,7 +685,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         columnScroll = Math.clamp(columnScroll, 0, Math.max(0, columns.size() - 1));
         var fitted = fit(columns, columnScroll);
         int used = fitted.isEmpty() ? 0 : fitted.getLast().x() + fitted.getLast().width();
-        int room = tableWidth - 17 - ICON_WIDTH - used;
+        boolean overflows = columnScroll + fitted.size() < columns.size();
+        // Wider names must not take the room kept for the "› n" marker.
+        int room = tableWidth - 17 - ICON_WIDTH - used - (overflows ? OVERFLOW_ROOM : 0);
         int longest = minimumNameWidth();
         for (R row : results()) longest = Math.max(longest, font.width(name(row)) + 26);
         nameWidth = fitted.isEmpty() ? room : Math.min(room, longest);
@@ -703,11 +701,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         layoutColumns = placed;
         overflowLeft = columnScroll;
         overflowRight = columns.size() - columnScroll - fitted.size();
-        int fits = fittingColumns();
-        columnsButton.setMessage(
-                columns.size() > fits || !hiddenColumns.isEmpty()
-                        ? UiText.component("Columns %s/%s", fits, columns.size())
-                        : UiText.component("Columns"));
     }
 
     private List<R> sorted(List<R> rows) {
@@ -1099,17 +1092,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             refreshTable();
             return;
         }
-        if (overflowRight > 0 && x >= tableWidth - 17 - 4) {
+        if (overflowRight > 0 && x >= tableWidth - 17 - OVERFLOW_ROOM) {
             columnScroll++;
             refreshTable();
             return;
         }
         for (Column column : layoutColumns)
             if (x >= column.x() && x < column.x() + column.width()) {
-                if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT)
-                    minecraft.gui.setScreen(
-                            new ColumnMenuScreen(
-                                    this, column.property(), (int) event.x(), (int) event.y()));
+                // Clicking sorts and clicking again reverses; the columns never move.
+                if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) editProperty(column.property());
                 else setSort(column.property(), sort == column.property() ? !descending : true);
                 return;
             }
@@ -1158,15 +1149,34 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }
 
+    /**
+     * How many rows show, and the sort when no column header can show it: the sort arrow lives in
+     * the header of the sorted column.
+     */
     private String countLine() {
         if (!searchComplete()) return UiText.format("Indexing %s… %s%%", noun(), searchProgress());
-        String sorted =
-                UiText.format(
-                        "sorted by %s %s",
-                        sort == null ? UiText.text("name") : sort.label(), descending ? "▾" : "▴");
-        String text = UiText.format("%s of %s · %s", shown.size(), total(), sorted);
+        String text =
+                shown.size() == total()
+                        ? UiText.format("%s %s", grouped(total()), noun())
+                        : UiText.format(
+                                "%s of %s %s", grouped(shown.size()), grouped(total()), noun());
+        if (sort != null && !layoutColumns.stream().anyMatch(column -> column.property() == sort))
+            text =
+                    UiText.format(
+                            "%s, sorted by %s %s", text, sort.label(), direction(sort, descending));
         int room = (matchButton.visible ? matchButton.getX() : left + tableWidth) - left - 8;
         return PocketStyle.fit(font, text, room);
+    }
+
+    /** How a sort direction reads for the property's kind of value. */
+    static String direction(EncyclopediaProperty<?> property, boolean descending) {
+        if (property == null) return UiText.text(descending ? "Z to A" : "A to Z");
+        return UiText.text(
+                switch (property.kind()) {
+                    case NUMBER -> descending ? "high to low" : "low to high";
+                    case FLAG -> descending ? "yes first" : "no first";
+                    case CHOICE -> descending ? "last option first" : "first option first";
+                });
     }
 
     private void drawHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
@@ -1207,7 +1217,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                         : "\n" + property.description())
                                                 + "\n"
                                                 + UiText.text(
-                                                        "Click to sort; right-click for more.")),
+                                                        "Click to sort. Right-click to filter, hide or move.")),
                                 Math.min(300, width - 24)),
                         mouseX,
                         mouseY);
