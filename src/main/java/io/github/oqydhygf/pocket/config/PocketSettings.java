@@ -16,12 +16,15 @@ public final class PocketSettings {
                     UiText.mark("Portals"),
                     UiText.mark("Scan rendering"),
                     UiText.mark("Map"),
+                    UiText.mark("Encyclopedias"),
                     UiText.mark("Rendering"));
     public static final int ITEM_GROUPS = 4;
 
     // Choice values: saved in the config as written here and compared by the code that reads them.
     public static final String RADIUS_ENTITY_EFFECT = UiText.mark("Entity effect");
     public static final String RADIUS_EXPLOSION_POWER = UiText.mark("Explosion power");
+    public static final String UNIT_PIXELS = UiText.mark("Pixels");
+    public static final String UNIT_BLOCKS = UiText.mark("Blocks");
     public static final String HITBOXES_TARGETED = UiText.mark("Targeted block");
     public static final String HITBOXES_NEARBY = UiText.mark("Nearby blocks");
     public static final String CONTEXT_INSPECTION = UiText.mark("Inspection");
@@ -134,6 +137,8 @@ public final class PocketSettings {
     public final Setting<Boolean> rangeLabels;
     public final Setting<Double> sphereSegments;
     public final Setting<Double> sphereLineDensity;
+    public final Setting<String> blockLengthUnit;
+    public final Setting<String> entityLengthUnit;
     public final Setting<Boolean> expandedSearch;
     public final Setting<Double> mapSurfaceCacheMb;
     public final Setting<Double> mapVoxelCacheMb;
@@ -1090,6 +1095,26 @@ public final class PocketSettings {
                                 16,
                                 true)
                         .inSection("Sphere visualization", 20);
+        blockLengthUnit =
+                store.register(
+                                Setting.choice(
+                                        "encyclopedia.blockUnit",
+                                        "Encyclopedias",
+                                        "Block lengths",
+                                        "Sizes and gaps in the block encyclopedia. One block is 16 px.",
+                                        UNIT_PIXELS,
+                                        List.of(UNIT_PIXELS, UNIT_BLOCKS)))
+                        .inSection("Units", 0);
+        entityLengthUnit =
+                store.register(
+                                Setting.choice(
+                                        "encyclopedia.entityUnit",
+                                        "Encyclopedias",
+                                        "Entity lengths",
+                                        "Hitboxes and heights in the entity encyclopedia. One block is 16 px.",
+                                        UNIT_BLOCKS,
+                                        List.of(UNIT_PIXELS, UNIT_BLOCKS)))
+                        .inSection("Units", 1);
         mapRecord =
                 toggle(
                                 "map.record",

@@ -58,7 +58,8 @@ class SettingFacesTest {
                         && settings.scansActive()
                         && settings.blockHitboxesActive());
         for (String tab : PocketSettings.CATEGORY_ORDER)
-            if (!tab.equals("Projectiles"))
+            // Projectiles and Encyclopedias hold choices with nothing to switch off.
+            if (!tab.equals("Projectiles") && !tab.equals("Encyclopedias"))
                 assertEquals(
                         Boolean.class,
                         settings.store.settings().stream()

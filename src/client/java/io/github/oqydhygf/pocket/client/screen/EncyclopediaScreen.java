@@ -9,9 +9,12 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.RED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
+import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaProperty;
+import io.github.oqydhygf.pocket.client.encyclopedia.EntityMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.MetricValue;
 import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
+import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -44,9 +47,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     static final int ROW_HEIGHT = 20;
     private static final int HEADER_HEIGHT = 14;
     private static final int ICON_WIDTH = 22;
-
-    /** One switch for every length on both screens: pixels, or blocks when off. */
-    static boolean pixels = true;
 
     protected final Screen parent;
     final LinkedHashMap<EncyclopediaProperty<?>, PropertyFilter> filters = new LinkedHashMap<>();
@@ -86,7 +86,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     private EditBox search;
     private SearchClearButton clearSearch;
-    private Button addButton, matchButton, unitButton, infoButton;
+    private Button addButton, matchButton, infoButton;
     private final List<Button> chips = new ArrayList<>();
     protected PocketList table;
     protected PocketList details;
@@ -253,8 +253,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                         this,
                                                         UiText.mark("Measurement context"),
                                                         context()))
-                                .bounds(unitButton.getX() - 4 - 19, 32, 19, CONTROL_HEIGHT)
-                                .tooltip(Tooltip.create(UiText.component(context())))
+                                .bounds(addButton.getX() - 4 - 19, 32, 19, CONTROL_HEIGHT)
                                 .createNarration(ignored -> UiText.component("Measurement context"))
                                 .build());
         int searchWidth =
@@ -389,10 +388,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         if (minecraft != null) rebuildWidgets();
     }
 
-    private Component unitLabel() {
-        return UiText.component(pixels ? "Units: px" : "Units: blocks");
-    }
-
     private Component matchLabel() {
         return UiText.component(anyState ? "Any state" : "Default state");
     }
@@ -400,7 +395,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private void updateVisibility() {
         boolean tableVisible = !compact || !detailsOpen;
         boolean detailVisible = detailsOpen && selected != null;
-        setVisible(tableVisible, table, search, addButton, unitButton, infoButton);
+        setVisible(tableVisible, table, search, addButton, infoButton);
         clearSearch.visible = tableVisible;
         for (Button chip : chips) setVisible(tableVisible, chip);
         setVisible(tableVisible && anyStateSupported() && activeFilters() > 0, matchButton);
@@ -546,26 +541,36 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     // Units.
 
+    /** Whether lengths of this property's encyclopedia show in pixels; each has its own setting. */
+    static boolean pixels(EncyclopediaProperty<?> property) {
+        var settings = PocketClient.settings();
+        var unit =
+                property instanceof EntityMetric
+                        ? settings.entityLengthUnit
+                        : settings.blockLengthUnit;
+        return PocketSettings.UNIT_PIXELS.equals(unit.get());
+    }
+
     /** A stored value in the unit the reader chose. */
     static double toShown(EncyclopediaProperty<?> property, double value) {
         return switch (property.unit()) {
-            case PIXELS -> pixels ? value : value / 16;
-            case BLOCKS -> pixels ? value * 16 : value;
+            case PIXELS -> pixels(property) ? value : value / 16;
+            case BLOCKS -> pixels(property) ? value * 16 : value;
             default -> value;
         };
     }
 
     static double fromShown(EncyclopediaProperty<?> property, double value) {
         return switch (property.unit()) {
-            case PIXELS -> pixels ? value : value * 16;
-            case BLOCKS -> pixels ? value / 16 : value;
+            case PIXELS -> pixels(property) ? value : value * 16;
+            case BLOCKS -> pixels(property) ? value / 16 : value;
             default -> value;
         };
     }
 
     static String unitSuffix(EncyclopediaProperty<?> property) {
         return switch (property.unit()) {
-            case PIXELS, BLOCKS -> pixels ? " px" : " " + UiText.text("blocks");
+            case PIXELS, BLOCKS -> pixels(property) ? " px" : " " + UiText.text("blocks");
             case TICKS -> " " + UiText.text("ticks");
             case NONE -> "";
         };
@@ -585,7 +590,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             return value.display();
         if (property.unit() != EncyclopediaProperty.Unit.PIXELS
                 && property.unit() != EncyclopediaProperty.Unit.BLOCKS) return value.display();
-        boolean native_ = property.unit() == EncyclopediaProperty.Unit.PIXELS ? pixels : !pixels;
+        boolean native_ =
+                property.unit() == EncyclopediaProperty.Unit.PIXELS
+                        ? pixels(property)
+                        : !pixels(property);
         if (native_) return value.display();
         return value.min() == value.max()
                 ? number(property, value.min())
