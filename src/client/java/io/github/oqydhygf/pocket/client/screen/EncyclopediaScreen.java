@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -804,9 +805,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         UiText.component(
                                 "%s (%s)", UiText.text(family.label()), family.members().size()),
                         ignored -> {
-                            if (!expandedFamilies.add(family.key()))
-                                expandedFamilies.remove(family.key());
+                            if (expandedFamilies.remove(family.key())) {
+                                refreshTable();
+                                return;
+                            }
+                            // Unfolding also opens the family's main member, so a family row
+                            // leads to details like any other row.
+                            expandedFamilies.add(family.key());
                             refreshTable();
+                            open(representative(family));
                         },
                         narration -> narration.get()) {
                     @Override
@@ -849,11 +856,21 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                 };
         button.setTooltip(
                 Tooltip.create(
-                        UiText.component(
-                                expanded ? "Fold %s" : "Show the %s members of %s",
-                                family.members().size(),
-                                UiText.text(family.label()))));
+                        expanded
+                                ? UiText.component(
+                                        "Fold the %s members of %s",
+                                        family.members().size(), UiText.text(family.label()))
+                                : UiText.component(
+                                        "List the %s members and open %s",
+                                        family.members().size(), name(representative(family)))));
         return EncyclopediaRows.tableRow(button).withFocusKey(List.of("family", family.key()));
+    }
+
+    /** The member named like the family, such as Anvil among the anvils, else the first. */
+    private R representative(Family<R> family) {
+        for (R member : family.members())
+            if (name(member).equalsIgnoreCase(UiText.text(family.label()))) return member;
+        return family.members().getFirst();
     }
 
     private void drawRow(
@@ -910,14 +927,29 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     private void open(R row) {
         boolean wasOpen = detailsOpen;
+        // Opening the pane rebuilds the screen; keyboard focus stays on the row that opened it.
+        PocketList.Row focusedRow = !compact && getFocused() == table ? table.getFocused() : null;
+        Object focusKey = focusedRow == null ? null : focusedRow.focusKey();
         rememberSection();
         selected = row;
         detailsOpen = true;
         rowSelected(row);
         if (copyId != null) copyId.setMessage(UiText.component("Copy ID"));
-        if (!wasOpen) rebuild();
-        else refreshDetails();
+        if (!wasOpen) {
+            rebuild();
+            if (focusKey != null) focusRow(focusKey);
+        } else refreshDetails();
         if (compact) setFocused(details);
+    }
+
+    private void focusRow(Object key) {
+        for (PocketList.Row row : table.children())
+            if (Objects.equals(key, row.focusKey()) && !row.children().isEmpty()) {
+                setFocused(table);
+                table.setFocused(row);
+                row.setFocused(row.children().getFirst());
+                return;
+            }
     }
 
     void closeDetails() {

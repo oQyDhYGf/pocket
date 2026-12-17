@@ -327,6 +327,18 @@ public final class EncyclopediaUiGameTest {
                                                                 .getString()
                                                                 .equals("Red Wool")),
                                 "Opening a family lists its members"));
+        context.runOnClient(
+                client ->
+                        check(
+                                blocks(client).detailsOpen()
+                                        && blocks(client)
+                                                .selectedBlock()
+                                                .entry()
+                                                .block()
+                                                .asItem()
+                                                .getDescriptionId()
+                                                .endsWith("black_wool"),
+                                "Opening a family shows its first member's details"));
         GameTestSupport.clickButton(context, "Red Wool");
         context.runOnClient(
                 client ->
@@ -347,6 +359,20 @@ public final class EncyclopediaUiGameTest {
                                         && blocks(client).details.scrollAmount() > 0,
                                 "Reopening the details lands on the remembered section"));
         fullscreenShots(context, "encyclopedia-family");
+        context.runOnClient(
+                client -> GameTestSupport.search(client.gui.screen()).setValue("anvil"));
+        waitIndexed(context);
+        GameTestSupport.clickButton(context, "Anvil (3)");
+        context.runOnClient(
+                client ->
+                        check(
+                                blocks(client)
+                                        .selectedBlock()
+                                        .entry()
+                                        .block()
+                                        .getDescriptionId()
+                                        .equals("block.minecraft.anvil"),
+                                "A family opens the member named like it"));
     }
 
     /** At the narrowest GUI the details replace the table, and Escape returns to it. */
