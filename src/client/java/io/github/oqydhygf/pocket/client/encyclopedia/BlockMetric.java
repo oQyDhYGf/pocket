@@ -1,11 +1,22 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.List;
 import java.util.Locale;
 
 /** The index schema also supplies the labels and explanations used by the screens. */
 public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
     LIGHT("Light level", "Light", false, "Light emitted by this state, from 0 to 15."),
+    PISTON_REACTION(
+            "Piston reaction",
+            "Physics",
+            "How a piston treats it. Hardness, block entities and piston rules also decide whether it moves.",
+            List.of(
+                    UiText.mark("Normal"),
+                    UiText.mark("Breaks"),
+                    UiText.mark("Blocks pistons"),
+                    UiText.mark("Ignored"),
+                    UiText.mark("Push only"))),
     SPAWNABLE(
             "Spawnable on",
             "Physics",
@@ -47,6 +58,26 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Updates",
             true,
             "Handles neighbor shape updates, including inherited behavior. Does not guarantee update propagation."),
+    FRICTION(
+            "Friction",
+            "Physics",
+            false,
+            "Slipperiness when walked on: 0.6 for most blocks, higher is more slippery, such as 0.98 for ice."),
+    SPEED_FACTOR(
+            "Speed factor",
+            "Physics",
+            false,
+            "Multiplies the speed of entities on it: 1 for most blocks, 0.4 for soul sand and honey."),
+    JUMP_FACTOR(
+            "Jump factor",
+            "Physics",
+            false,
+            "Multiplies the jump height of entities on it: 1 for most blocks, 0.5 for honey."),
+    BOUNCE(
+            "Bounce",
+            "Physics",
+            false,
+            "How much of a landing's speed it returns upward: 0 for most blocks, more for slime and beds."),
     MOVEMENT(
             "Affects movement speed",
             "Physics",
@@ -135,12 +166,22 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
     private final String group;
     private final boolean binary;
     private final String description;
+    private final List<String> options;
 
     BlockMetric(String label, String group, boolean binary, String description) {
         this.label = label;
         this.group = group;
         this.binary = binary;
         this.description = description;
+        this.options = List.of();
+    }
+
+    BlockMetric(String label, String group, String description, List<String> options) {
+        this.label = label;
+        this.group = group;
+        this.binary = false;
+        this.description = description;
+        this.options = options;
     }
 
     @Override
@@ -169,7 +210,12 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
 
     @Override
     public Kind kind() {
-        return binary ? Kind.FLAG : Kind.NUMBER;
+        return !options.isEmpty() ? Kind.CHOICE : binary ? Kind.FLAG : Kind.NUMBER;
+    }
+
+    @Override
+    public List<String> options() {
+        return options;
     }
 
     @Override

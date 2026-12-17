@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
 import net.minecraft.core.Holder;
@@ -14,6 +15,25 @@ import net.minecraft.world.phys.Vec3;
 
 /** Sortable entity facts; sizes are in blocks. */
 public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entry> {
+    KIND(
+            Group.SPAWNING,
+            UiText.mark("Kind"),
+            UiText.mark(
+                    "Hostile mobs, animals, water and ambient mobs, other living entities, or objects."),
+            entry -> choice(entry.kind().ordinal(), entry.kind().label),
+            List.of(
+                    EntityEncyclopedia.Kind.HOSTILE.label,
+                    EntityEncyclopedia.Kind.ANIMAL.label,
+                    EntityEncyclopedia.Kind.WATER.label,
+                    EntityEncyclopedia.Kind.AMBIENT.label,
+                    EntityEncyclopedia.Kind.OTHER_LIVING.label,
+                    EntityEncyclopedia.Kind.NON_LIVING.label)),
+    CATEGORY(
+            Group.SPAWNING,
+            UiText.mark("Mob category"),
+            UiText.mark("The spawning category whose mob cap and despawn distance it uses."),
+            entry -> choice(entry.category().ordinal(), categoryName(entry.category())),
+            java.util.Arrays.stream(MobCategory.values()).map(EntityMetric::categoryName).toList()),
     WIDTH(Group.SIZE, UiText.mark("Width"), "", entry -> size(entry.width())),
     LENGTH(
             Group.SIZE,
@@ -207,6 +227,7 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     private final String description;
     private final Function<EntityEncyclopedia.Entry, MetricValue> value;
     private final boolean binary;
+    private final List<String> options;
 
     EntityMetric(
             Group group,
@@ -221,12 +242,27 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
             String label,
             String description,
             Function<EntityEncyclopedia.Entry, MetricValue> value,
+            List<String> options) {
+        this.group = group;
+        this.label = label;
+        this.description = description;
+        this.value = value;
+        this.binary = false;
+        this.options = options;
+    }
+
+    EntityMetric(
+            Group group,
+            String label,
+            String description,
+            Function<EntityEncyclopedia.Entry, MetricValue> value,
             boolean binary) {
         this.group = group;
         this.label = label;
         this.description = description;
         this.value = value;
         this.binary = binary;
+        this.options = List.of();
     }
 
     public Group section() {
@@ -260,7 +296,30 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
 
     @Override
     public Kind kind() {
-        return binary ? Kind.FLAG : Kind.NUMBER;
+        return !options.isEmpty() ? Kind.CHOICE : binary ? Kind.FLAG : Kind.NUMBER;
+    }
+
+    @Override
+    public List<String> options() {
+        return options;
+    }
+
+    private static MetricValue choice(int index, String label) {
+        return new MetricValue(index, index, UiText.text(label));
+    }
+
+    /** The spawning category whose mob cap and despawn distance a type uses. */
+    public static String categoryName(MobCategory category) {
+        return switch (category) {
+            case MONSTER -> UiText.mark("Monster");
+            case CREATURE -> UiText.mark("Creature");
+            case AMBIENT -> UiText.mark("Ambient");
+            case AXOLOTLS -> UiText.mark("Axolotls");
+            case UNDERGROUND_WATER_CREATURE -> UiText.mark("Underground water creature");
+            case WATER_CREATURE -> UiText.mark("Water creature");
+            case WATER_AMBIENT -> UiText.mark("Water ambient");
+            case MISC -> UiText.mark("Misc");
+        };
     }
 
     @Override

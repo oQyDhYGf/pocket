@@ -53,6 +53,16 @@ public final class BlockReport {
         BlockGetter view = new IsolatedBlockView(state);
         BlockCodeInspector.Handlers handlers = inspector.inspect(block.getClass());
         measure(BlockMetric.LIGHT, () -> MetricValue.number(state.getLightEmission()));
+        measure(
+                BlockMetric.PISTON_REACTION,
+                () -> {
+                    int index = state.getPistonPushReaction().ordinal();
+                    return new MetricValue(
+                            index,
+                            index,
+                            UiText.text(BlockMetric.PISTON_REACTION.options().get(index)));
+                });
+
         flag(
                 BlockMetric.SPAWNABLE,
                 () -> state.isValidSpawn(view, BlockPos.ZERO, EntityTypes.ZOMBIE));
@@ -91,13 +101,35 @@ public final class BlockReport {
                 handlers.shape().isEmpty()
                         ? UiText.text("Only the empty base handler.")
                         : handlers.shape());
+        // Each factor is read once, so the numbers and the movement note always agree.
+        double[] sampled = new double[4];
+        measure(
+                BlockMetric.SPEED_FACTOR,
+                () -> MetricValue.number(sampled[0] = round(block.getSpeedFactor())));
+        measure(
+                BlockMetric.JUMP_FACTOR,
+                () -> MetricValue.number(sampled[1] = round(block.getJumpFactor())));
+        measure(
+                BlockMetric.FRICTION,
+                () -> MetricValue.number(sampled[2] = round(block.getFriction())));
+        measure(
+                BlockMetric.BOUNCE,
+                () -> MetricValue.number(sampled[3] = round(block.getBounceRestitution())));
         measure(
                 BlockMetric.MOVEMENT,
                 () -> {
-                    double speed = block.getSpeedFactor();
-                    double jump = block.getJumpFactor();
-                    double friction = block.getFriction();
-                    double bounce = block.getBounceRestitution();
+                    for (BlockMetric factor :
+                            List.of(
+                                    BlockMetric.SPEED_FACTOR,
+                                    BlockMetric.JUMP_FACTOR,
+                                    BlockMetric.FRICTION,
+                                    BlockMetric.BOUNCE))
+                        if (!values.get(factor).available())
+                            throw new IllegalStateException(notes.get(factor));
+                    double speed = sampled[0];
+                    double jump = sampled[1];
+                    double friction = sampled[2];
+                    double bounce = sampled[3];
                     boolean climbing = BlockMovement.climbable(state);
                     boolean soulSpeed = BlockMovement.soulSpeed(state);
                     // Its block entity lifts entities through water above it, out of sight of
@@ -106,7 +138,7 @@ public final class BlockReport {
                     boolean factors =
                             speed != 1
                                     || jump != 1
-                                    || friction != 0.6F
+                                    || friction != round(0.6F)
                                     || bounce != 0
                                     || !state.getFluidState().isEmpty()
                                     || climbing
@@ -208,6 +240,11 @@ public final class BlockReport {
                                         view, BlockPos.ZERO, state, Fluids.WATER)
                                 && waterEnters(state.getCollisionShape(view, BlockPos.ZERO)));
         flag(BlockMetric.BLOCKS_MOTION, state::blocksMotion);
+    }
+
+    /** Floats such as 0.98F print as 0.98, not 0.9800000190734863. */
+    private static double round(float value) {
+        return Math.round(value * 10_000.0) / 10_000.0;
     }
 
     public BlockState state() {
