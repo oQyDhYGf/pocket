@@ -1046,7 +1046,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                     .segment()
                                     .bounds(x, y, buttonWidth, CONTROL_HEIGHT)
                                     .build());
-            PocketStyle.selected(jump, () -> section.equals(part.title()));
+            // The tab of the section being read, following the scroll.
+            PocketStyle.selected(jump, () -> part.title().equals(readingSection()));
             jumpButtons.add(jump);
             x += buttonWidth - 1;
         }
@@ -1072,16 +1073,29 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         details.updateSizeAndPosition(
                 detailWidth, Math.max(28, bottom - detailsTop), detailLeft, detailsTop);
         List<PocketList.Row> rows = new ArrayList<>();
+        int last = 0;
         for (Section part : sections) {
-            rows.add(
+            var heading =
                     EncyclopediaRows.heading(font, part.title())
-                            .withFocusKey("section:" + part.title()));
+                            .withFocusKey("section:" + part.title());
+            rows.add(heading);
             rows.addAll(part.rows());
+            last = heading.height();
+            for (var row : part.rows()) last += row.height();
         }
+        // Room after the last section, so jumping to it brings its heading to the top too.
+        int room = details.getHeight() - last - 8;
+        if (room > 0)
+            rows.add(new PocketList.Row(room, (row, graphics, mouseX, mouseY, hover, d) -> {}));
         details.populate(rows);
         scrollToSection(sections, section);
         scrolledFor = selected;
         updateVisibility();
+    }
+
+    private String readingSection() {
+        String current = details == null ? null : currentSection();
+        return current == null ? section : current;
     }
 
     private void rememberSection() {
