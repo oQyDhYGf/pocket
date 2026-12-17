@@ -24,6 +24,7 @@ final class EncyclopediaStyle {
     static final List<String> GROUPS =
             List.of(
                     UiText.mark("Shape"),
+                    UiText.mark("Support"),
                     UiText.mark("Physics"),
                     UiText.mark("Redstone"),
                     UiText.mark("Updates"),

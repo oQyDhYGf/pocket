@@ -14,10 +14,13 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LanternBlock;
+import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
@@ -515,6 +518,159 @@ final class BlockPropertyAuditGameTest {
                 missing.isEmpty(),
                 "New values must be readable for every state: "
                         + String.join("; ", missing.subList(0, Math.min(20, missing.size()))));
+    }
+
+    /** Support, dust, lava, items and pathing, checked against what vanilla places on them. */
+    static void supportExamples(BlockEncyclopedia index) {
+        choice(index, BlockMetric.TOP_SUPPORT, "Full", Blocks.STONE, Blocks.GLASS);
+        // A hopper's bowl is only a rim; redstone dust is allowed on it by name.
+        choice(index, BlockMetric.TOP_SUPPORT, "Rim", Blocks.HOPPER);
+        choice(index, BlockMetric.BOTTOM_SUPPORT, "Full", Blocks.STONE);
+        // Leaves have no support shape: torches and lanterns do not attach to them.
+        choice(index, BlockMetric.TOP_SUPPORT, "None", Blocks.OAK_LEAVES);
+        choice(index, BlockMetric.BOTTOM_SUPPORT, "None", Blocks.OAK_LEAVES);
+        choice(index, BlockMetric.TOP_SUPPORT, "Center", Blocks.OAK_FENCE, Blocks.COBBLESTONE_WALL);
+        choice(index, BlockMetric.TOP_SUPPORT, "None", Blocks.AIR, Blocks.TORCH, Blocks.OAK_SIGN);
+        choice(index, BlockMetric.SIDE_SUPPORT, "Full", Blocks.STONE);
+        choice(index, BlockMetric.SIDE_SUPPORT, "None", Blocks.OAK_FENCE);
+        // A bottom slab's top face sits mid-block, so nothing stands on it, but its underside is
+        // full; a top slab is the reverse.
+        var bottomSlab = Blocks.OAK_SLAB.defaultBlockState();
+        var topSlab = bottomSlab.setValue(BlockStateProperties.SLAB_TYPE, SlabType.TOP);
+        choiceState(index, BlockMetric.TOP_SUPPORT, "None", bottomSlab);
+        choiceState(index, BlockMetric.BOTTOM_SUPPORT, "Full", bottomSlab);
+        choiceState(index, BlockMetric.TOP_SUPPORT, "Full", topSlab);
+        choiceState(index, BlockMetric.BOTTOM_SUPPORT, "None", topSlab);
+        flag(index, BlockMetric.SUPPORTS_DUST, true, Blocks.STONE, Blocks.HOPPER, Blocks.GLASS);
+        flag(index, BlockMetric.SUPPORTS_DUST, false, Blocks.AIR, Blocks.OAK_FENCE, Blocks.TORCH);
+        flag(index, BlockMetric.IGNITED_BY_LAVA, true, Blocks.OAK_PLANKS, Blocks.OAK_DOOR);
+        flag(index, BlockMetric.IGNITED_BY_LAVA, false, Blocks.STONE, Blocks.OBSIDIAN);
+        flag(index, BlockMetric.HAS_ITEM, true, Blocks.STONE, Blocks.OAK_PLANKS);
+        flag(index, BlockMetric.HAS_ITEM, false, Blocks.AIR, Blocks.WATER, Blocks.FIRE);
+        flag(index, BlockMetric.PATHFINDABLE, true, Blocks.AIR, Blocks.SHORT_GRASS, Blocks.TORCH);
+        flag(index, BlockMetric.PATHFINDABLE, false, Blocks.STONE, Blocks.OAK_FENCE);
+    }
+
+    private static void choiceState(
+            BlockEncyclopedia index, BlockMetric metric, String expected, BlockState state) {
+        var value = index.report(state).value(metric);
+        check(
+                value.available() && metric.options().get((int) value.min()).equals(expected),
+                metric + " should be " + expected + " for " + state + ", got " + value.display());
+    }
+
+    /**
+     * Places every registry state in the world and asks vanilla's own placement rules what it
+     * holds: redstone dust and a torch on top, a rail on top, a lantern hanging below, and wall
+     * torches on all four sides. Each answer must match the support properties.
+     */
+    static void worldSupport(ClientGameTestContext context, TestSingleplayerContext game) {
+        record Holds(
+                boolean dust, boolean torch, boolean rail, boolean lantern, boolean wallTorches) {}
+        Map<BlockState, Holds> outcomes =
+                game.getServer()
+                        .computeOnServer(
+                                server -> {
+                                    var level = server.overworld();
+                                    BlockPos target = new BlockPos(8, 168, 8);
+                                    int quiet =
+                                            Block.UPDATE_KNOWN_SHAPE
+                                                    | Block.UPDATE_SKIP_ON_PLACE
+                                                    | Block.UPDATE_SUPPRESS_DROPS
+                                                    | Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+                                    BlockState original = level.getBlockState(target);
+                                    BlockState wire = Blocks.REDSTONE_WIRE.defaultBlockState();
+                                    BlockState torch = Blocks.TORCH.defaultBlockState();
+                                    BlockState rail = Blocks.RAIL.defaultBlockState();
+                                    BlockState lantern =
+                                            Blocks.LANTERN
+                                                    .defaultBlockState()
+                                                    .setValue(LanternBlock.HANGING, true);
+                                    Map<BlockState, Holds> results = new HashMap<>();
+                                    try {
+                                        for (Block block : BuiltInRegistries.BLOCK)
+                                            for (BlockState state :
+                                                    block.getStateDefinition()
+                                                            .getPossibleStates()) {
+                                                level.setBlock(target, state, quiet);
+                                                boolean walls = true;
+                                                for (Direction side : Direction.Plane.HORIZONTAL)
+                                                    walls &=
+                                                            Blocks.WALL_TORCH
+                                                                    .defaultBlockState()
+                                                                    .setValue(
+                                                                            WallTorchBlock.FACING,
+                                                                            side)
+                                                                    .canSurvive(
+                                                                            level,
+                                                                            target.relative(side));
+                                                results.put(
+                                                        state,
+                                                        new Holds(
+                                                                wire.canSurvive(
+                                                                        level, target.above()),
+                                                                torch.canSurvive(
+                                                                        level, target.above()),
+                                                                rail.canSurvive(
+                                                                        level, target.above()),
+                                                                lantern.canSurvive(
+                                                                        level, target.below()),
+                                                                walls));
+                                            }
+                                    } finally {
+                                        level.setBlock(target, original, quiet);
+                                    }
+                                    return results;
+                                });
+        context.runOnClient(
+                client -> {
+                    var index = BlockEncyclopedia.instance();
+                    var mismatches = new ArrayList<String>();
+                    outcomes.forEach(
+                            (state, holds) -> {
+                                var report = index.report(state);
+                                int top = (int) report.value(BlockMetric.TOP_SUPPORT).min();
+                                int bottom = (int) report.value(BlockMetric.BOTTOM_SUPPORT).min();
+                                int side = (int) report.value(BlockMetric.SIDE_SUPPORT).min();
+                                // Options: None, Center, Rim, Rim and center, Full.
+                                boolean topCenter = top == 1 || top == 3 || top == 4;
+                                boolean topRim = top >= 2;
+                                boolean bottomCenter =
+                                        (bottom == 1 || bottom == 3 || bottom == 4)
+                                                && !state.is(BlockTags.UNSTABLE_BOTTOM_CENTER);
+                                if (report.value(BlockMetric.SUPPORTS_DUST).yes() != holds.dust())
+                                    mismatches.add("dust " + state + " world=" + holds.dust());
+                                if (topCenter != holds.torch())
+                                    mismatches.add("torch " + state + " world=" + holds.torch());
+                                if (topRim != holds.rail())
+                                    mismatches.add("rail " + state + " world=" + holds.rail());
+                                if (bottomCenter != holds.lantern())
+                                    mismatches.add(
+                                            "lantern " + state + " world=" + holds.lantern());
+                                if ((side == 4) != holds.wallTorches())
+                                    mismatches.add(
+                                            "wall torches "
+                                                    + state
+                                                    + " world="
+                                                    + holds.wallTorches());
+                            });
+                    mismatches.sort(null);
+                    Pocket.LOGGER.info(
+                            "World support: {} states, {} mismatches",
+                            outcomes.size(),
+                            mismatches.size());
+                    mismatches.stream()
+                            .limit(200)
+                            .forEach(line -> Pocket.LOGGER.warn("  {}", line));
+                    check(
+                            mismatches.isEmpty(),
+                            mismatches.size()
+                                    + " states disagree with what vanilla places on them; first: "
+                                    + String.join(
+                                            "; ",
+                                            mismatches.subList(
+                                                    0, Math.min(20, mismatches.size()))));
+                });
     }
 
     private static void choice(

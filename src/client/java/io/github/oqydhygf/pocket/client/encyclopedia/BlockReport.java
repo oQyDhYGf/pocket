@@ -23,9 +23,11 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.Fallable;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.LiquidBlockContainer;
 import net.minecraft.world.level.block.ScaffoldingBlock;
 import net.minecraft.world.level.block.SpeleothemBlock;
+import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
@@ -34,6 +36,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.material.PushReaction;
+import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -219,6 +222,40 @@ public final class BlockReport {
                             "Collision query unavailable: %s",
                             exception.getClass().getSimpleName()));
         }
+        measure(
+                BlockMetric.TOP_SUPPORT,
+                () -> choice(BlockMetric.TOP_SUPPORT, support(state, view, List.of(Direction.UP))));
+        measure(
+                BlockMetric.BOTTOM_SUPPORT,
+                () ->
+                        choice(
+                                BlockMetric.BOTTOM_SUPPORT,
+                                support(state, view, List.of(Direction.DOWN))));
+        measure(
+                BlockMetric.SIDE_SUPPORT,
+                () ->
+                        choice(
+                                BlockMetric.SIDE_SUPPORT,
+                                support(
+                                        state,
+                                        view,
+                                        List.copyOf(
+                                                Direction.Plane.HORIZONTAL.stream().toList()))));
+        // Redstone dust's own survival rule: a sturdy top face, or a hopper.
+        flag(
+                BlockMetric.SUPPORTS_DUST,
+                () ->
+                        state.isFaceSturdy(view, BlockPos.ZERO, Direction.UP)
+                                || state.is(Blocks.HOPPER));
+        // Liquids ask the lava tag, which only a world has; outside one, read the fluid itself.
+        flag(
+                BlockMetric.PATHFINDABLE,
+                () ->
+                        Minecraft.getInstance().level == null && block instanceof LiquidBlock
+                                ? !state.getFluidState().getType().isSame(Fluids.LAVA)
+                                : state.isPathfindable(PathComputationType.LAND));
+        flag(BlockMetric.IGNITED_BY_LAVA, state::ignitedByLava);
+        flag(BlockMetric.HAS_ITEM, () -> block.asItem() != Items.AIR);
         flag(BlockMetric.OPAQUE, state::isSolidRender);
         measure(BlockMetric.OPACITY, () -> MetricValue.number(state.getLightDampening()));
         measure(
@@ -356,6 +393,21 @@ public final class BlockReport {
             for (ItemStack[] type : stacks)
                 if (type[tier].isCorrectToolForDrops(state)) return tier + 1;
         return stacks[0].length + 1;
+    }
+
+    /**
+     * What every given face supports, as an index into the support options: Full, or Rim (vanilla's
+     * rigid support) and Center combined.
+     */
+    private static int support(BlockState state, BlockGetter view, List<Direction> faces) {
+        boolean full = true, rim = true, center = true;
+        for (Direction face : faces) {
+            full &= state.isFaceSturdy(view, BlockPos.ZERO, face, SupportType.FULL);
+            rim &= state.isFaceSturdy(view, BlockPos.ZERO, face, SupportType.RIGID);
+            center &= state.isFaceSturdy(view, BlockPos.ZERO, face, SupportType.CENTER);
+        }
+        if (full) return 4;
+        return (rim ? 2 : 0) + (center ? 1 : 0);
     }
 
     private static MetricValue choice(BlockMetric metric, int index) {

@@ -109,11 +109,36 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Updates",
             true,
             "This state receives random block ticks. Mature or inactive states may differ."),
+    PATHFINDABLE(
+            "Mobs path through",
+            "Physics",
+            true,
+            "Land mobs plan paths through it as open space. Full blocks count as walls; mobs judge doors, fences and the like by their own rules."),
     FALLING(
             "Falling block",
             "Physics",
             true,
             "Falls like sand when nothing holds it up. Scaffolding falls when too far from support, and pointed dripstone only when it hangs down."),
+    TOP_SUPPORT(
+            "Top support",
+            "Support",
+            "What its top face holds up. Full holds anything, such as doors and redstone dust; Center holds torches, candles and lanterns; Rim holds rails, repeaters and comparators. Pressure plates need Rim or Center.",
+            support()),
+    BOTTOM_SUPPORT(
+            "Bottom support",
+            "Support",
+            "What can hang from its bottom face. Center holds hanging lanterns, hanging signs and spore blossoms; Full also holds bells, buttons and levers. Hanging lanterns also refuse blocks in #unstable_bottom_center.",
+            support()),
+    SIDE_SUPPORT(
+            "Side support",
+            "Support",
+            "What every side holds, so the weakest of the four. Full holds wall torches, ladders, buttons, levers and wall signs on any side.",
+            support()),
+    SUPPORTS_DUST(
+            "Holds redstone dust",
+            "Support",
+            true,
+            "Redstone dust can sit on top: a full top face, or a hopper."),
     COLLISION("Has collision", "Shape", true, "Has a collision shape, checked without an entity."),
     FULL_CUBE("Full cube", "Shape", true, "Collision fills one complete block."),
     FULL_TOP(
@@ -177,6 +202,16 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Material",
             false,
             "How readily fire destroys it; higher burns faster. Planks are 20, leaves 60."),
+    IGNITED_BY_LAVA(
+            "Lava sets it alight",
+            "Material",
+            true,
+            "Lava nearby can set it on fire, even where fire could not spread to it, like wooden doors."),
+    HAS_ITEM(
+            "Has an item",
+            "Material",
+            true,
+            "Exists as an item, so it can be held, given or kept in an inventory."),
     WITHER_IMMUNE("Wither-proof", "Material", true, "The wither cannot break it."),
     DRAGON_IMMUNE(
             "Dragon-proof",
@@ -373,7 +408,20 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
 
     @Override
     public boolean ordered() {
-        return this == TIER;
+        return this == TIER
+                || this == TOP_SUPPORT
+                || this == BOTTOM_SUPPORT
+                || this == SIDE_SUPPORT;
+    }
+
+    /** What a face can hold, weakest first; Full holds everything the others do. */
+    private static List<String> support() {
+        return List.of(
+                UiText.mark("None"),
+                UiText.mark("Center"),
+                UiText.mark("Rim"),
+                UiText.mark("Rim and center"),
+                UiText.mark("Full"));
     }
 
     @Override
@@ -385,11 +433,12 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
     }
 
     /**
-     * Only how it looks on maps or sounds under a note block. Families group blocks that differ in
-     * nothing else, such as wool colors or copper as it weathers.
+     * Only how it looks on maps, sounds under a note block, or whether it has an item. Families
+     * group blocks that differ in nothing else, such as wool colors, copper as it weathers, or a
+     * flower pot and the potted plants without items of their own.
      */
     public boolean cosmetic() {
-        return this == MAP_COLOR || this == INSTRUMENT;
+        return this == MAP_COLOR || this == INSTRUMENT || this == HAS_ITEM;
     }
 
     /** Read from tags, which only a joined world has; outside one these show no value. */

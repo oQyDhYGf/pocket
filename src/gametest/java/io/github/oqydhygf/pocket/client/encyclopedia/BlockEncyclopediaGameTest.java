@@ -47,6 +47,7 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
             inWorld(context);
             BlockPropertyAuditGameTest.pistonAdhesion(context, game);
             BlockPropertyAuditGameTest.worldMechanics(context, game);
+            BlockPropertyAuditGameTest.worldSupport(context, game);
         }
     }
 
@@ -271,7 +272,8 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                             {"sandstone_stairs", "red_sandstone_stairs"},
                             {"oak_planks", "birch_planks"},
                             {"crimson_planks", "warped_planks"},
-                            {"oak_door", "crimson_door"},
+                            {"oak_door", "birch_door"},
+                            {"crimson_door", "warped_door"},
                             {"copper_block", "weathered_copper"},
                             {"waxed_copper_block", "waxed_oxidized_copper"},
                             {"tube_coral_fan", "brain_coral_fan"},
@@ -295,6 +297,8 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                 for (String[] pair :
                         new String[][] {
                             {"white_wool", "white_concrete"},
+                            // Lava can set an oak door alight but not a crimson one.
+                            {"oak_door", "crimson_door"},
                             {"flower_pot", "decorated_pot"},
                             {"dandelion", "sunflower"},
                             {"stone_stairs", "oak_stairs"},
@@ -338,6 +342,7 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                     // Ask vanilla's survival rule in an isolated, otherwise valid cactus placement.
                     BlockPropertyAuditGameTest.examples(index);
                     BlockPropertyAuditGameTest.worldExamples(index);
+                    BlockPropertyAuditGameTest.supportExamples(index);
                     BlockState[] neighbor = {Blocks.AIR.defaultBlockState()};
                     Function<BlockPos, BlockState> placement =
                             pos ->
