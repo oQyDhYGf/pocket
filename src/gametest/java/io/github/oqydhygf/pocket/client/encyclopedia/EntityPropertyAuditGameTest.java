@@ -126,6 +126,29 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
         number(entries, "sheep", EntityMetric.BABY_HEIGHT, 0.65);
         number(entries, "creeper", EntityMetric.BABY_HEIGHT, Double.NaN);
         number(entries, "iron_golem", EntityMetric.BABY_WIDTH, Double.NaN);
+        flag(entries, "cod", EntityMetric.BUCKETABLE, true);
+        flag(entries, "axolotl", EntityMetric.BUCKETABLE, true);
+        flag(entries, "tadpole", EntityMetric.BUCKETABLE, true);
+        flag(entries, "dolphin", EntityMetric.BUCKETABLE, false);
+        flag(entries, "cow", EntityMetric.LEASHABLE, true);
+        flag(entries, "wolf", EntityMetric.LEASHABLE, true);
+        flag(entries, "zombie", EntityMetric.LEASHABLE, false);
+        // Boats take leads too, though they are not alive.
+        flag(entries, "oak_boat", EntityMetric.LEASHABLE, true);
+        flag(entries, "sheep", EntityMetric.SHEARABLE, true);
+        flag(entries, "snow_golem", EntityMetric.SHEARABLE, true);
+        flag(entries, "mooshroom", EntityMetric.SHEARABLE, true);
+        flag(entries, "cow", EntityMetric.SHEARABLE, false);
+        flag(entries, "enderman", EntityMetric.HURT_BY_WATER, true);
+        flag(entries, "blaze", EntityMetric.HURT_BY_WATER, true);
+        flag(entries, "strider", EntityMetric.HURT_BY_WATER, true);
+        flag(entries, "zombie", EntityMetric.HURT_BY_WATER, false);
+        flag(entries, "pig", EntityMetric.SADDLEABLE, true);
+        flag(entries, "horse", EntityMetric.SADDLEABLE, true);
+        flag(entries, "strider", EntityMetric.SADDLEABLE, true);
+        flag(entries, "llama", EntityMetric.SADDLEABLE, false);
+        flag(entries, "cow", EntityMetric.SADDLEABLE, false);
+        number(entries, "arrow", EntityMetric.BUCKETABLE, Double.NaN);
         check(
                 EntityMetric.UNDEAD.note(entry(entries, "zombie")).isEmpty(),
                 "World values need no note");

@@ -124,7 +124,7 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
             UiText.mark("Breathes underwater"),
             UiText.mark("Never runs out of air underwater."),
             entry -> {
-                var facts = EntitySamples.of(entry.type());
+                var facts = living(entry);
                 return facts == null
                         ? MetricValue.unavailable()
                         : MetricValue.flag(facts.breathesUnderwater());
@@ -135,7 +135,7 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
             UiText.mark("Immune to freezing"),
             UiText.mark("Powder snow does not hurt it."),
             entry -> {
-                var facts = EntitySamples.of(entry.type());
+                var facts = living(entry);
                 return facts == null
                         ? MetricValue.unavailable()
                         : MetricValue.flag(!facts.freezes());
@@ -155,6 +155,43 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
                                         .is(EntityTypeTags.FALL_DAMAGE_IMMUNE)
                                 || entry.attribute(Attributes.FALL_DAMAGE_MULTIPLIER) == 0);
             },
+            true),
+    HURT_BY_WATER(
+            Group.TRAITS,
+            UiText.mark("Hurt by water"),
+            UiText.mark("Water, rain and splash water bottles hurt it."),
+            entry -> livingFact(entry, EntitySamples.Facts::hurtByWater),
+            true),
+    LEASHABLE(
+            Group.TRAITS,
+            UiText.mark("Leashable"),
+            UiText.mark(
+                    "A lead can be tied to a newly spawned one. Most monsters refuse leads; some mobs change once tamed or angered."),
+            entry -> {
+                var facts = EntitySamples.of(entry.type());
+                return facts == null
+                        ? MetricValue.unavailable()
+                        : MetricValue.flag(facts.leashable());
+            },
+            true),
+    BUCKETABLE(
+            Group.TRAITS,
+            UiText.mark("Bucketable"),
+            UiText.mark("A water bucket can scoop it up, like fish, axolotls and tadpoles."),
+            entry -> livingFact(entry, EntitySamples.Facts::bucketable),
+            true),
+    SHEARABLE(
+            Group.TRAITS,
+            UiText.mark("Shearable"),
+            UiText.mark(
+                    "Shears take something off it when it has something to give, like a sheep's wool or a snow golem's pumpkin. Saddles, harnesses and llama carpets also come off with shears."),
+            entry -> livingFact(entry, EntitySamples.Facts::shearable),
+            true),
+    SADDLEABLE(
+            Group.TRAITS,
+            UiText.mark("Saddleable"),
+            UiText.mark("Can wear a saddle; horses and the like must be tamed and grown first."),
+            entry -> tagged(entry, EntityTypeTags.CAN_EQUIP_SADDLE),
             true),
     MAX_HEALTH(
             Group.ATTRIBUTES,
@@ -427,7 +464,12 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
                     AQUATIC,
                     BREATHES_UNDERWATER,
                     FREEZE_IMMUNE,
-                    FALL_IMMUNE ->
+                    FALL_IMMUNE,
+                    HURT_BY_WATER,
+                    LEASHABLE,
+                    BUCKETABLE,
+                    SHEARABLE,
+                    SADDLEABLE ->
                     true;
             default -> false;
         };
@@ -441,9 +483,23 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
                         BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(entry.type()).is(tag));
     }
 
+    /** A living type's sample facts, or null outside a world and for other entities. */
+    private static EntitySamples.Facts living(EntityEncyclopedia.Entry entry) {
+        var facts = EntitySamples.of(entry.type());
+        return facts == null || !facts.living() ? null : facts;
+    }
+
+    /** A sample fact of a living type, or no value outside a world and for other entities. */
+    private static MetricValue livingFact(
+            EntityEncyclopedia.Entry entry,
+            java.util.function.Predicate<EntitySamples.Facts> fact) {
+        var facts = living(entry);
+        return facts == null ? MetricValue.unavailable() : MetricValue.flag(fact.test(facts));
+    }
+
     /** A baby's hitbox side, or no value for types without babies. */
     private static MetricValue baby(EntityEncyclopedia.Entry entry, boolean height) {
-        var facts = EntitySamples.of(entry.type());
+        var facts = living(entry);
         if (facts == null || facts.baby() == null) return MetricValue.unavailable();
         return size(height ? facts.baby().height() : facts.baby().width());
     }
