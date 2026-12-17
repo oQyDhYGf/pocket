@@ -103,8 +103,10 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
                 EntityMetric.ATTACK_DAMAGE,
                 EntityMetric.ARMOR,
                 EntityMetric.MOVEMENT_SPEED,
+                EntityMetric.UNDEAD,
                 EntityMetric.FIRE_IMMUNE,
                 EntityMetric.EYE_HEIGHT,
+                EntityMetric.BABY_HEIGHT,
                 EntityMetric.PEACEFUL);
     }
 

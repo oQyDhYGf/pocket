@@ -253,7 +253,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                 CONTROL_HEIGHT,
                                 UiText.component("Search %s", noun())));
         search.setMaxLength(160);
-        search.setHint(UiText.component("Search %s…", noun()));
+        search.setHint(UiText.component("Search %s or #tags…", noun()));
         search.setValue(query);
         search.setResponder(
                 value -> {
