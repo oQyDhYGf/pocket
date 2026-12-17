@@ -95,11 +95,21 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private Button closeDetails, copyId, give;
     private final List<Button> jumpButtons = new ArrayList<>();
     private Button warningButton;
+
+    /** The sections as one menu, when their tabs would not fit in a row; else null. */
+    private Button sectionMenu;
+
     private int detailsTop;
     private List<Column> layoutColumns = List.of();
     private static final int OVERFLOW_ROOM = 22;
+    private static final int MAX_NAME_WIDTH = 170;
+
+    /** The strip at a column header's left that opens its editor. */
+    private static final int MENU_WIDTH = 12;
+
     private int nameWidth, overflowLeft, overflowRight;
     private boolean needsSearch = true;
+    private boolean relayout;
 
     // Tags offered while a #word is typed; nothing filters by it until it names one.
     private static final int SUGGESTION_HEIGHT = 14;
@@ -226,7 +236,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         jumpButtons.clear();
         panelWidth = Math.min(width - 16, 1100);
         left = (width - panelWidth) / 2;
-        compact = panelWidth < 400;
+        // Below this the split leaves both panes too narrow; the default 854×480 window is one.
+        compact = panelWidth < 520;
         bottom = height - 6;
         AppTabs.add(this::addRenderableWidget, tab(), parent);
 
@@ -378,6 +389,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     public void tick() {
         // Cheats and operator status can change while the screen is open.
         updateGive();
+        if (relayout) {
+            relayout = false;
+            rebuildKeepingFocus();
+        }
+        if (sectionMenu != null) sectionMenu.setMessage(UiText.component(readingSection()));
         if (needsSearch) runSearch();
         if (!searchComplete()) {
             int before = results().size();
@@ -763,6 +779,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             detailsOpen = false;
             refreshDetails();
             updateVisibility();
+            // The table takes back the details' half, on the next tick: this can run mid-init.
+            relayout = true;
         }
         List<PocketList.Row> rows = new ArrayList<>();
         var families = sort == null ? families(shown) : null;
@@ -837,10 +855,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                 return;
                             }
                             // Unfolding also opens the family's main member, so a family row
-                            // leads to details like any other row.
+                            // leads to details like any other row. Compact details would cover
+                            // the members just unfolded, so there it only unfolds.
                             expandedFamilies.add(family.key());
                             refreshTable();
-                            open(representative(family));
+                            if (!compact) open(representative(family));
                         },
                         narration -> narration.get()) {
                     @Override
@@ -996,21 +1015,25 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                         : "Needs cheats or operator permission.")));
     }
 
+    /** Rebuilds the screen with keyboard focus kept on the table row that had it. */
+    private void rebuildKeepingFocus() {
+        PocketList.Row focusedRow = getFocused() == table ? table.getFocused() : null;
+        Object focusKey = focusedRow == null ? null : focusedRow.focusKey();
+        rebuild();
+        if (focusKey != null) focusRow(focusKey);
+    }
+
     private void open(R row) {
         boolean wasOpen = detailsOpen;
-        // Opening the pane rebuilds the screen; keyboard focus stays on the row that opened it.
-        PocketList.Row focusedRow = !compact && getFocused() == table ? table.getFocused() : null;
-        Object focusKey = focusedRow == null ? null : focusedRow.focusKey();
         rememberSection();
         selected = row;
         detailsOpen = true;
         rowSelected(row);
         if (copyId != null) copyId.setMessage(UiText.component("Copy ID"));
         if (give != null) give.setMessage(UiText.component(giveLabel()));
-        if (!wasOpen) {
-            rebuild();
-            if (focusKey != null) focusRow(focusKey);
-        } else refreshDetails();
+        // Opening the pane rebuilds the screen; keyboard focus stays on the row that opened it.
+        if (!wasOpen) rebuildKeepingFocus();
+        else refreshDetails();
         if (compact) setFocused(details);
     }
 
@@ -1055,13 +1078,30 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         int y = detailY() + 26;
         int x = detailLeft;
         int available = detailWidth;
-        for (Section part : sections) {
+        int tabsWidth = 1;
+        for (Section part : sections)
+            tabsWidth += Math.max(28, font.width(UiText.component(part.title())) + 10) - 1;
+        sectionMenu = null;
+        if (tabsWidth > available) {
+            // Tabs that would wrap become one menu of sections.
+            var titles = new LinkedHashMap<String, String>();
+            for (Section part : sections) titles.put(UiText.text(part.title()), part.title());
+            sectionMenu =
+                    addRenderableWidget(
+                            CategoryDropdownScreen.button(
+                                    this,
+                                    UiText.text("Section"),
+                                    List.copyOf(titles.keySet()),
+                                    UiText.text(readingSection()),
+                                    choice -> jumpTo(titles.get(choice)),
+                                    detailLeft,
+                                    y,
+                                    Math.min(available, 160)));
+            jumpButtons.add(sectionMenu);
+        }
+        for (Section part : sectionMenu == null ? sections : List.<Section>of()) {
             Component label = UiText.component(part.title());
             int buttonWidth = Math.max(28, font.width(label) + 10);
-            if (x + buttonWidth > detailLeft + available) {
-                x = detailLeft;
-                y += CONTROL_HEIGHT - 1;
-            }
             Button jump =
                     addRenderableWidget(
                             PocketStyle.button(label, button -> jumpTo(part.title()))
@@ -1110,6 +1150,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             rows.add(new PocketList.Row(room, (row, graphics, mouseX, mouseY, hover, d) -> {}));
         details.populate(rows);
         scrollToSection(sections, section);
+        if (sectionMenu != null) sectionMenu.setMessage(UiText.component(readingSection()));
         scrolledFor = selected;
         updateVisibility();
     }
@@ -1256,6 +1297,27 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         if (query.isEmpty() || query.endsWith(" ")) return null;
         String word = query.substring(query.lastIndexOf(' ') + 1);
         return EncyclopediaTags.tagWord(word) ? word : null;
+    }
+
+    /** For tests: whether the details replace the table instead of sitting beside it. */
+    public boolean compactLayout() {
+        return compact;
+    }
+
+    /** For tests: the sections menu that stands in for tabs too wide for the details, or null. */
+    public Button sectionMenu() {
+        return sectionMenu;
+    }
+
+    /** For tests: the middle of a shown column's ▾, in GUI pixels, or null. */
+    public double[] headerMenu(EncyclopediaProperty<?> property) {
+        for (Column column : layoutColumns)
+            if (column.property() == property)
+                return new double[] {
+                    table.getRowLeft() + column.x() + MENU_WIDTH / 2.0,
+                    headerY + HEADER_HEIGHT / 2.0
+                };
+        return null;
     }
 
     /** For tests: the tags offered for the #word being typed. */

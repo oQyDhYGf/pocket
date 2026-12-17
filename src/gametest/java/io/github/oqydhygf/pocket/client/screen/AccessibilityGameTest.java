@@ -179,7 +179,14 @@ final class AccessibilityGameTest {
         context.waitFor(
                 client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
         clickButton(context, "Honey Block");
-        context.clickScreenButton("Physics");
+        // Too narrow for a row of tabs: the sections are one menu, named for the current one.
+        context.runOnClient(
+                client ->
+                        check(
+                                ((BlockEncyclopediaScreen) client.gui.screen()).sectionMenu()
+                                        != null,
+                                "Narrow details show their sections as one menu"));
+        jumpToSection(context, "Physics");
         context.runOnClient(
                 client -> {
                     var screen = client.gui.screen();
@@ -259,7 +266,7 @@ final class AccessibilityGameTest {
                             "With the narrator on, Tab must advance between readable properties");
                     client.options.narrator().set(NarratorStatus.OFF);
                 });
-        context.clickScreenButton("Shape");
+        jumpToSection(context, "Shape");
         context.runOnClient(
                 client -> {
                     checkLayout(client.gui.screen());
@@ -321,7 +328,7 @@ final class AccessibilityGameTest {
                                                                 && list.visible)
                                         .count();
                         check(
-                                panes == (screen.width - 16 >= 400 ? 2 : 1),
+                                panes == (Math.min(screen.width - 16, 1100) >= 520 ? 2 : 1),
                                 "Resizing must show both wide panes or the selected compact pane");
                     });
         }

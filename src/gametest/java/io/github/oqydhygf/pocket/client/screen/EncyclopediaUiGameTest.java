@@ -304,7 +304,7 @@ public final class EncyclopediaUiGameTest {
                         check(
                                 client.keyboardHandler.getClipboard().equals("minecraft:oak_sign"),
                                 "Copy ID puts the registry ID on the clipboard"));
-        context.clickScreenButton("Redstone");
+        GameTestSupport.jumpToSection(context, "Redstone");
         context.runOnClient(
                 client -> {
                     var screen = blocks(client);
@@ -361,15 +361,18 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                blocks(client).detailsOpen()
-                                        && blocks(client)
-                                                .selectedBlock()
-                                                .entry()
-                                                .block()
-                                                .asItem()
-                                                .getDescriptionId()
-                                                .endsWith("black_wool"),
-                                "Opening a family shows its first member's details"));
+                                blocks(client).compactLayout()
+                                        ? !blocks(client).detailsOpen()
+                                        : blocks(client).detailsOpen()
+                                                && blocks(client)
+                                                        .selectedBlock()
+                                                        .entry()
+                                                        .block()
+                                                        .asItem()
+                                                        .getDescriptionId()
+                                                        .endsWith("black_wool"),
+                                "Opening a family shows its first member beside the table, and"
+                                        + " only the members when compact"));
         GameTestSupport.clickButton(context, "Red Wool");
         context.runOnClient(
                 client ->
@@ -397,18 +400,25 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                blocks(client)
-                                        .selectedBlock()
-                                        .entry()
-                                        .block()
-                                        .getDescriptionId()
-                                        .equals("block.minecraft.anvil"),
+                                blocks(client).compactLayout()
+                                        || blocks(client)
+                                                .selectedBlock()
+                                                .entry()
+                                                .block()
+                                                .getDescriptionId()
+                                                .equals("block.minecraft.anvil"),
                                 "A family opens the member named like it"));
     }
 
     /** At the narrowest GUI the details replace the table, and Escape returns to it. */
     private static void compact(ClientGameTestContext context) {
         context.getInput().resizeWindow(640, 480);
+        context.waitTick();
+        context.runOnClient(
+                client -> {
+                    var screen = blocks(client);
+                    if (!screen.detailsOpen()) screen.openRow(screen.shownRows().getFirst());
+                });
         context.waitTick();
         context.runOnClient(
                 client -> {

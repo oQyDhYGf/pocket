@@ -152,7 +152,17 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                                                     .getEntities(EntityTypes.HUSK, entity -> true)
                                                     .isEmpty(),
                                             "Summon creates the entity"));
-            // A #word offers tags as it is typed; Tab takes the first.
+            // A #word offers tags as it is typed; Tab takes the first. Compact details hide the
+            // search, so Escape goes back to the table first.
+            context.runOnClient(
+                    client -> {
+                        if (((EntityEncyclopediaScreen) client.gui.screen()).compactLayout())
+                            client.gui
+                                    .screen()
+                                    .keyPressed(
+                                            new net.minecraft.client.input.KeyEvent(
+                                                    GLFW.GLFW_KEY_ESCAPE, 0, 0));
+                    });
             context.runOnClient(
                     client -> {
                         var screen = (EntityEncyclopediaScreen) client.gui.screen();

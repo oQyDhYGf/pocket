@@ -49,7 +49,7 @@ public final class EncyclopediaInteractionGameTest {
                 });
         // Jumping between sections keeps working while the clicked row still holds list focus.
         clickPlainText(context);
-        context.clickScreenButton("Shape");
+        GameTestSupport.jumpToSection(context, "Shape");
         context.waitTick();
         context.runOnClient(client -> focus(client.gui.screen(), "lit:"));
         context.getInput().pressKey(GLFW.GLFW_KEY_ENTER);
@@ -204,6 +204,7 @@ public final class EncyclopediaInteractionGameTest {
                             client.gui.screen().children().stream()
                                     .filter(PocketList.class::isInstance)
                                     .map(PocketList.class::cast)
+                                    .filter(list -> list.visible)
                                     .max(Comparator.comparingInt(PocketList::getX))
                                     .orElseThrow();
                     for (var row : details.children())
@@ -225,6 +226,7 @@ public final class EncyclopediaInteractionGameTest {
                                     screen.children().stream()
                                             .filter(PocketList.class::isInstance)
                                             .map(PocketList.class::cast)
+                                            .filter(list -> list.visible)
                                             .max(Comparator.comparingInt(PocketList::getX))
                                             .orElseThrow();
                             for (var row : details.children())

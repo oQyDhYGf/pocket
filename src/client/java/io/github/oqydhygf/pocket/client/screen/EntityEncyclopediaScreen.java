@@ -329,7 +329,11 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
 
     /** The hitbox next to a one-block cube, with the eye height marked. */
     private PocketList.Row previewRow(EntityEncyclopedia.Entry entry) {
-        int height = Math.clamp(detailWidth / 3, 90, 150);
+        // At most half the details, so short windows still show the values below it.
+        int height =
+                Math.max(
+                        60,
+                        Math.min(Math.clamp(detailWidth / 3, 90, 150), details.getHeight() / 2));
         float w = entry.width(), h = entry.height(), eye = entry.eyeHeight();
         // A live model needs a world to create the entity in; outside one, only the markers show.
         var sample =

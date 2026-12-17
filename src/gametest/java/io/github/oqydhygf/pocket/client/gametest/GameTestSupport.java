@@ -132,6 +132,44 @@ public final class GameTestSupport {
         return widgets;
     }
 
+    /**
+     * Shows a section of the encyclopedia details: its tab, or the section menu that stands in for
+     * tabs too wide to fit.
+     */
+    public static void jumpToSection(ClientGameTestContext context, String title) {
+        double[] menu =
+                context.computeOnClient(
+                        client -> {
+                            if (!(client.gui.screen()
+                                            instanceof
+                                            io.github.oqydhygf.pocket.client.screen
+                                                                    .EncyclopediaScreen<
+                                                            ?>
+                                                    screen)
+                                    || screen.sectionMenu() == null) return null;
+                            var button = screen.sectionMenu();
+                            var window = client.getWindow();
+                            return new double[] {
+                                (button.getX() + 10.0)
+                                        * window.getScreenWidth()
+                                        / window.getGuiScaledWidth(),
+                                (button.getY() + 9.0)
+                                        * window.getScreenHeight()
+                                        / window.getGuiScaledHeight()
+                            };
+                        });
+        if (menu == null) {
+            context.clickScreenButton(title);
+            return;
+        }
+        var encyclopedia = context.computeOnClient(client -> client.gui.screen().getClass());
+        context.getInput().setCursorPos(menu[0], menu[1]);
+        context.getInput().pressMouse(org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitForScreen(io.github.oqydhygf.pocket.client.screen.CategoryDropdownScreen.class);
+        clickButton(context, title);
+        context.waitForScreen(encyclopedia);
+    }
+
     public static void clickButton(ClientGameTestContext context, String label) {
         clickButton(context, label, 0);
     }
