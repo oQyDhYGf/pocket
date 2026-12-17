@@ -19,6 +19,7 @@ import java.util.Map;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.FlowerPotBlock;
@@ -193,6 +194,12 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
         return EncyclopediaCatalog.grouped(rows, descending).stream()
                 .map(group -> new Family<>(group.key(), group.label(), group.matches()))
                 .toList();
+    }
+
+    @Override
+    protected String giveCommand(BlockEncyclopedia.Match row) {
+        var item = row.entry().block().asItem();
+        return item == Items.AIR ? null : "give @s " + BuiltInRegistries.ITEM.getKey(item);
     }
 
     @Override

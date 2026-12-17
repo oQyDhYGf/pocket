@@ -170,6 +170,26 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
     }
 
     @Override
+    protected String giveCommand(EntityEncyclopedia.Entry entry) {
+        return entry.type().canSummon() ? "summon " + EntityType.getKey(entry.type()) : null;
+    }
+
+    @Override
+    protected String giveLabel() {
+        return UiText.mark("Summon");
+    }
+
+    @Override
+    protected String giveUnavailable() {
+        return UiText.mark("This entity cannot be summoned.");
+    }
+
+    @Override
+    protected String givenLabel() {
+        return UiText.mark("Summoned");
+    }
+
+    @Override
     protected String noun() {
         return UiText.text("entities");
     }

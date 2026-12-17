@@ -90,7 +90,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private final List<Button> chips = new ArrayList<>();
     protected PocketList table;
     protected PocketList details;
-    private Button closeDetails, copyId;
+    private Button closeDetails, copyId, give;
     private final List<Button> jumpButtons = new ArrayList<>();
     private Button warningButton;
     private int detailsTop;
@@ -323,10 +323,17 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         detailY(),
                                         52,
                                         CONTROL_HEIGHT)
-                                .tooltip(
-                                        Tooltip.create(
-                                                UiText.component(
-                                                        "Copy the registry ID, such as minecraft:stone")))
+                                .build());
+        Component giveLabel = UiText.component(giveLabel());
+        int giveWidth = font.width(giveLabel) + 12;
+        give =
+                addRenderableWidget(
+                        PocketStyle.button(giveLabel, button -> give())
+                                .bounds(
+                                        copyId.getX() - 4 - giveWidth,
+                                        detailY(),
+                                        giveWidth,
+                                        CONTROL_HEIGHT)
                                 .build());
         detailsTop = detailY() + 26;
         details =
@@ -347,6 +354,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     @Override
     public void tick() {
+        // Cheats and operator status can change while the screen is open.
+        updateGive();
         if (needsSearch) runSearch();
         if (!searchComplete()) {
             int before = results().size();
@@ -384,7 +393,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         clearSearch.visible = tableVisible;
         for (Button chip : chips) setVisible(tableVisible, chip);
         setVisible(tableVisible && anyStateSupported() && activeFilters() > 0, matchButton);
-        setVisible(detailVisible, details, closeDetails, copyId);
+        setVisible(detailVisible, details, closeDetails, copyId, give);
+        updateGive();
         for (Button button : jumpButtons) setVisible(detailVisible, button);
         if (warningButton != null) setVisible(detailVisible, warningButton);
     }
@@ -913,6 +923,57 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     // Details.
 
+    /** The command that gives or summons the row's entry, without a slash, or null for none. */
+    protected String giveCommand(R row) {
+        return null;
+    }
+
+    /** What the give button says, such as "Give" or "Summon". */
+    protected String giveLabel() {
+        return UiText.mark("Give");
+    }
+
+    /** Why the selected entry has no give command. */
+    protected String giveUnavailable() {
+        return UiText.mark("This block has no item.");
+    }
+
+    /** What the give button says once used, such as "Given". */
+    protected String givenLabel() {
+        return UiText.mark("Given");
+    }
+
+    private void give() {
+        String command = selected == null ? null : giveCommand(selected);
+        if (command == null || !canRun(command)) return;
+        minecraft.player.connection.sendCommand(command);
+        give.setMessage(UiText.component(givenLabel()));
+    }
+
+    /** Whether the server lets the player run the command's root, such as /give with cheats. */
+    private boolean canRun(String command) {
+        if (minecraft.player == null) return false;
+        var root = minecraft.player.connection.getCommands().getRoot();
+        return root.getChild(command.substring(0, command.indexOf(' '))) != null;
+    }
+
+    /** The give button works only in a world that allows the command, and says why not. */
+    private void updateGive() {
+        if (give == null) return;
+        String command = selected == null ? null : giveCommand(selected);
+        give.active = command != null && canRun(command);
+        give.setTooltip(
+                give.active
+                        ? null
+                        : Tooltip.create(
+                                UiText.component(
+                                        command == null
+                                                ? giveUnavailable()
+                                                : minecraft.player == null
+                                                        ? "Join a world to use this."
+                                                        : "Needs cheats or operator permission.")));
+    }
+
     private void open(R row) {
         boolean wasOpen = detailsOpen;
         // Opening the pane rebuilds the screen; keyboard focus stays on the row that opened it.
@@ -923,6 +984,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         detailsOpen = true;
         rowSelected(row);
         if (copyId != null) copyId.setMessage(UiText.component("Copy ID"));
+        if (give != null) give.setMessage(UiText.component(giveLabel()));
         if (!wasOpen) {
             rebuild();
             if (focusKey != null) focusRow(focusKey);
@@ -1250,7 +1312,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         int x = compact ? detailLeft + 52 : detailLeft, y = detailY() - 2;
         slot(graphics, x, y, 22);
         icon(graphics, selected, x + 3, y + 3);
-        int textRight = copyId.getX() - 4;
+        int textRight = give.getX() - 4;
         graphics.text(
                 font,
                 PocketStyle.fit(font, name(selected), textRight - x - 27),
