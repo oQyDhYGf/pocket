@@ -104,6 +104,15 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                     client -> details(client.gui.screen()).setScrollAmount(Integer.MAX_VALUE));
             context.waitTick();
             context.takeScreenshot("zombie-spawning");
+            // The open encyclopedia pauses a singleplayer world, and drops must not wait for it.
+            context.runOnClient(
+                    client -> {
+                        check(client.isPaused(), "The encyclopedia pauses singleplayer");
+                        var screen = (EntityEncyclopediaScreen) client.gui.screen();
+                        search(screen).setValue("husk");
+                        screen.openRow(screen.shownRows().getFirst());
+                    });
+            context.waitFor(client -> PocketClient.serverData().loot(EntityTypes.HUSK) != null, 20);
             context.runOnClient(client -> client.gui.setScreen(null));
             checkLootCanBeWithheld(context, game);
         }
