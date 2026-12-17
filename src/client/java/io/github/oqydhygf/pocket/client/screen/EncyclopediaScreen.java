@@ -1267,7 +1267,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         if (sort != null && !layoutColumns.stream().anyMatch(column -> column.property() == sort))
             text =
                     UiText.format(
-                            "%s, sorted by %s %s", text, sort.label(), direction(sort, descending));
+                            "%s, sorted by %s: %s",
+                            text, sort.label(), direction(sort, descending));
         int room = (matchButton.visible ? matchButton.getX() : left + tableWidth) - left - 8;
         return PocketStyle.fit(font, text, room);
     }
@@ -1279,7 +1280,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                 switch (property.kind()) {
                     case NUMBER -> descending ? "high to low" : "low to high";
                     case FLAG -> descending ? "yes first" : "no first";
-                    case CHOICE -> descending ? "last option first" : "first option first";
+                    case CHOICE -> descending ? "reversed" : "list order";
                 });
     }
 

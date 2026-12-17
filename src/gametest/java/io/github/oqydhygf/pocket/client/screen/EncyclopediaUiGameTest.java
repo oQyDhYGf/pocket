@@ -164,6 +164,12 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(client -> checkLayout(client.gui.screen()));
         context.takeScreenshot("encyclopedia-number-editor");
         context.clickScreenButton("Done");
+        // Long option lists, such as the 62 map colors, scroll inside the editor.
+        context.runOnClient(client -> blocks(client).editProperty(BlockMetric.MAP_COLOR));
+        context.waitForScreen(PropertyEditorScreen.class);
+        context.runOnClient(client -> checkLayout(client.gui.screen()));
+        context.takeScreenshot("encyclopedia-choice-editor");
+        context.clickScreenButton("Remove");
 
         // More columns than fit: the rest scroll sideways.
         context.runOnClient(

@@ -9,6 +9,7 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaProperty;
 import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -43,6 +44,12 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         maxText = filter.max() == null ? "" : EncyclopediaScreen.number(property, filter.max());
     }
 
+    /** Choice rows shown at once; longer lists, such as map colors, scroll. */
+    private static final int MAX_CHOICE_ROWS = 5;
+
+    /** Choice rows that fit this window, at most {@link #MAX_CHOICE_ROWS}. */
+    private int choiceRows = MAX_CHOICE_ROWS;
+
     private PropertyFilter current() {
         return encyclopedia.filter(property);
     }
@@ -56,7 +63,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         return switch (property.kind()) {
             case FLAG -> 1;
             case NUMBER -> 2;
-            case CHOICE -> (property.options().size() + 1) / 2;
+            case CHOICE -> Math.min(choiceRows, (property.options().size() + 1) / 2);
         };
     }
 
@@ -68,6 +75,9 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                         ? List.of()
                         : font.split(Component.literal(property.description()), panel - 24);
         int step = CONTROL_HEIGHT + 4;
+        // Everything but the filter rows; a long choice list gives up rows to fit the window.
+        int fixed = 30 + description.size() * 10 + 10 + 14 + 2 * step + 8 + step + 4;
+        choiceRows = Math.clamp((this.height - 12 - fixed) / step, 2, MAX_CHOICE_ROWS);
         int panelHeight =
                 30
                         + description.size() * 10
@@ -146,23 +156,56 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
             case CHOICE -> {
                 var options = property.options();
                 int columnWidth = (inner - 4) / 2;
+                List<Button> buttons = new ArrayList<>();
                 for (int i = 0; i < options.size(); i++) {
                     int option = i;
                     Button button =
-                            addRenderableWidget(
-                                    PocketStyle.button(
-                                                    UiText.component(options.get(i)),
-                                                    ignored -> toggleChoice(option))
-                                            .toggle()
-                                            .bounds(
-                                                    x + (i % 2) * (columnWidth + 4),
-                                                    y + (i / 2) * step,
-                                                    columnWidth,
-                                                    CONTROL_HEIGHT)
-                                            .build());
+                            PocketStyle.button(
+                                            UiText.component(options.get(i)),
+                                            ignored -> toggleChoice(option))
+                                    .segment()
+                                    .bounds(0, 0, columnWidth, CONTROL_HEIGHT)
+                                    .build();
                     PocketStyle.selected(button, () -> current().choices().contains(option));
+                    buttons.add(button);
                 }
-                y += (options.size() + 1) / 2 * step;
+                int rows = (options.size() + 1) / 2;
+                if (rows <= choiceRows) {
+                    for (int i = 0; i < buttons.size(); i++) {
+                        buttons.get(i)
+                                .setPosition(x + (i % 2) * (columnWidth + 4), y + (i / 2) * step);
+                        addRenderableWidget(buttons.get(i));
+                    }
+                } else {
+                    // The list's rows start 5 pixels in and leave 17 for the scrollbar.
+                    PocketList list =
+                            addRenderableWidget(
+                                    new PocketList(
+                                            minecraft,
+                                            x - 5,
+                                            y,
+                                            inner + 17,
+                                            choiceRows * step - 4));
+                    List<PocketList.Row> listRows = new ArrayList<>();
+                    for (int i = 0; i < buttons.size(); i += 2) {
+                        var pair = buttons.subList(i, Math.min(i + 2, buttons.size()));
+                        listRows.add(
+                                new PocketList.Row(
+                                        step,
+                                        pair,
+                                        row -> {
+                                            for (int j = 0; j < pair.size(); j++)
+                                                pair.get(j)
+                                                        .setPosition(
+                                                                row.getContentX()
+                                                                        + j * (columnWidth + 4),
+                                                                row.getContentY());
+                                        },
+                                        (row, graphics, mouseX, mouseY, hovered, delta) -> {}));
+                    }
+                    list.populate(listRows);
+                }
+                y += Math.min(choiceRows, rows) * step;
             }
         }
         // The match count, or why the range is not applied.
