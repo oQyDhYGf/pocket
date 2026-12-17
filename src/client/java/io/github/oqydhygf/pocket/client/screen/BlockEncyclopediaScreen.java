@@ -1,7 +1,6 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import static io.github.oqydhygf.pocket.client.screen.EncyclopediaStyle.shape;
-import static io.github.oqydhygf.pocket.client.screen.PocketStyle.AMBER;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.CONTROL_HEIGHT;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
 
@@ -239,8 +238,8 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
      */
     @Override
     protected List<PocketList.Row> emptyRows() {
-        List<PocketList.Row> rows = new ArrayList<>(super.emptyRows());
-        if (anyState || activeFilters() == 0) return rows;
+        if (anyState || activeFilters() == 0) return super.emptyRows();
+        List<PocketList.Row> rows = new ArrayList<>();
         if (anyStateJob == null) {
             anyStateJob = encyclopedia.search(query, blockFilters(), true);
             anyStateJob.advance();
@@ -248,11 +247,11 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
         if (!anyStateJob.complete()) {
             rows.add(
                     EncyclopediaRows.text(
-                            font, table, UiText.mark("Checking every state…"), MUTED));
+                            font, table, UiText.mark("Checking other states…"), MUTED));
             return rows;
         }
         int count = EncyclopediaCatalog.unique(anyStateJob.matches()).size();
-        if (count == 0) return rows;
+        if (count == 0) return super.emptyRows();
         Button switchMode =
                 PocketStyle.button(
                                 UiText.component(
@@ -268,10 +267,7 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
                         .build();
         rows.add(
                 EncyclopediaRows.text(
-                        font,
-                        table,
-                        UiText.mark("No default state matches, but other states do."),
-                        AMBER));
+                        font, table, UiText.mark("No default state matches."), MUTED));
         rows.add(
                 new PocketList.Row(
                                 CONTROL_HEIGHT + 4,

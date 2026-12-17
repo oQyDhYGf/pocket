@@ -99,16 +99,12 @@ final class EncyclopediaRows {
                                         x + w - font.width(shown) - 3,
                                         row.getContentY() + 5,
                                         cell.color());
-                                if (cellHovered)
+                                // Only an explanation earns a tooltip; the label is shown.
+                                if (cellHovered && !cell.tooltip().isEmpty())
                                     graphics.setTooltipForNextFrame(
                                             font,
                                             font.split(
-                                                    UiText.component(
-                                                            cell.tooltip().isEmpty()
-                                                                    ? cell.label()
-                                                                    : cell.label()
-                                                                            + "\n"
-                                                                            + cell.tooltip()),
+                                                    UiText.component(cell.tooltip()),
                                                     Math.min(300, screenWidth - 24)),
                                             mouseX,
                                             mouseY);

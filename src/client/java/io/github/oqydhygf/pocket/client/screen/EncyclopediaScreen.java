@@ -268,6 +268,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         detailWidth = compact ? panelWidth : Math.clamp(panelWidth * 3 / 5, 220, 560);
         detailLeft = compact ? left : right - detailWidth;
         tableWidth = !compact && detailsOpen ? panelWidth - detailWidth - 6 : panelWidth;
+        int matchWidth =
+                Math.max(
+                                font.width(UiText.component("Match: default state")),
+                                font.width(UiText.component("Match: any state")))
+                        + 12;
         matchButton =
                 addRenderableWidget(
                         PocketStyle.button(
@@ -277,11 +282,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                             button.setMessage(matchLabel());
                                             needsSearch = true;
                                         })
-                                .bounds(left + tableWidth - 84, countY - 4, 84, CONTROL_HEIGHT)
+                                .bounds(
+                                        left + tableWidth - matchWidth,
+                                        countY - 4,
+                                        matchWidth,
+                                        CONTROL_HEIGHT)
                                 .tooltip(
                                         Tooltip.create(
                                                 UiText.component(
-                                                        "Default state: each block's default state must pass every filter. Any state: one of its states must.")))
+                                                        "Default state: a block's default state must pass every filter. Any state: one of its states must.")))
                                 .build());
 
         headerY = countY + 12;
@@ -383,7 +392,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     private Component matchLabel() {
-        return UiText.component(anyState ? "Any state" : "Default state");
+        return UiText.component(anyState ? "Match: any state" : "Match: default state");
     }
 
     private void updateVisibility() {
@@ -774,7 +783,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                     protected void extractContents(
                             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
                         boolean active = selected != null && same(row, selected) && detailsOpen;
-                        drawRow(this, graphics, active, nested ? 8 : 0, name(row), null);
+                        drawRow(
+                                this,
+                                graphics,
+                                mouseX,
+                                mouseY,
+                                active,
+                                nested ? 8 : 0,
+                                name(row),
+                                null);
                         icon(graphics, row, getX() + (nested ? 10 : 2), getY() + 1);
                         for (Column column : layoutColumns) {
                             MetricValue value = value(row, column.property());
@@ -788,7 +805,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         }
                     }
                 };
-        button.setTooltip(Tooltip.create(Component.literal(name(row) + "\n" + id(row))));
         return EncyclopediaRows.tableRow(button).withFocusKey(id(row));
     }
 
@@ -820,6 +836,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         drawRow(
                                 this,
                                 graphics,
+                                mouseX,
+                                mouseY,
                                 false,
                                 0,
                                 UiText.format(
@@ -852,15 +870,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         }
                     }
                 };
-        button.setTooltip(
-                Tooltip.create(
-                        expanded
-                                ? UiText.component(
-                                        "Fold the %s members of %s",
-                                        family.members().size(), UiText.text(family.label()))
-                                : UiText.component(
-                                        "List the %s members and open %s",
-                                        family.members().size(), name(representative(family)))));
         return EncyclopediaRows.tableRow(button).withFocusKey(List.of("family", family.key()));
     }
 
@@ -874,6 +883,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private void drawRow(
             Button button,
             GuiGraphicsExtractor graphics,
+            int mouseX,
+            int mouseY,
             boolean active,
             int indent,
             String name,
@@ -898,13 +909,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                     PocketStyle.SIGNAL);
         int textX = button.getX() + ICON_WIDTH + indent;
         int textWidth = nameWidth - indent - 4 - (expanded == null ? 0 : 10);
-        graphics.text(
-                font,
-                PocketStyle.fit(font, name, textWidth),
-                textX,
-                button.getY() + 6,
-                TEXT,
-                false);
+        String shown = PocketStyle.fit(font, name, textWidth);
+        graphics.text(font, shown, textX, button.getY() + 6, TEXT, false);
+        // The full name only when it is cut short; the details header has the rest.
+        if (button.isHovered() && !shown.equals(name))
+            graphics.setTooltipForNextFrame(font, Component.literal(name), mouseX, mouseY);
         if (expanded != null)
             PocketStyle.chevron(
                     graphics,
@@ -1065,7 +1074,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                             y,
                                             buttonWidth,
                                             CONTROL_HEIGHT)
-                                    .tooltip(Tooltip.create(UiText.component(warning.text())))
                                     .build());
             y += CONTROL_HEIGHT + 4;
         }
@@ -1306,11 +1314,16 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         font,
                         font.split(
                                 UiText.component(
-                                        property.label()
-                                                + unitSuffix(property)
-                                                + (property.description().isEmpty()
+                                        // The name again only when the header cuts it short.
+                                        (text.startsWith(label) ? "" : label + "\n")
+                                                + property.description()
+                                                + (unitSuffix(property).isEmpty()
                                                         ? ""
-                                                        : "\n" + property.description())),
+                                                        : "\n"
+                                                                + UiText.format(
+                                                                        "In %s.",
+                                                                        unitSuffix(property)
+                                                                                .strip()))),
                                 Math.min(300, width - 24)),
                         mouseX,
                         mouseY);

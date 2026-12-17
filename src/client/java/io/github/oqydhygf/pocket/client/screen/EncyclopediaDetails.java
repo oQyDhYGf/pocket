@@ -242,14 +242,8 @@ final class EncyclopediaDetails {
                             .tooltip(
                                     Tooltip.create(
                                             UiText.component(
-                                                    propertyLabel(report.state(), property)
-                                                                    .getString()
-                                                            + "\n"
-                                                            + UiText.format(
-                                                                    "Next: %s",
-                                                                    nextValue(
-                                                                            report.state(),
-                                                                            property)))))
+                                                    "Next: %s",
+                                                    nextValue(report.state(), property))))
                             .build());
         }
         // Last, so the property buttons keep their indexes.
@@ -331,10 +325,6 @@ final class EncyclopediaDetails {
                         0,
                         0,
                         90);
-        button.setTooltip(
-                Tooltip.create(
-                        UiText.component(
-                                "%s: choose one of %s values", property.getName(), values.size())));
         return button;
     }
 
