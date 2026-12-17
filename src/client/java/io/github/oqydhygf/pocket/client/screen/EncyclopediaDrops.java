@@ -63,7 +63,6 @@ final class EncyclopediaDrops {
 
     static void addRows(
             List<PocketList.Row> rows, Font font, PocketList list, int screenWidth, State state) {
-        rows.add(EncyclopediaRows.heading(font, UiText.mark("Drops")));
         String message =
                 !state.inWorld()
                         ? UiText.mark("Join a world to see drops.")
