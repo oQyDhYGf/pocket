@@ -25,6 +25,14 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
                     // Without a world, the bosses and stationary monsters still never despawn.
                     for (String id : List.of("ender_dragon", "wither", "warden", "elder_guardian"))
                         number(entries, id, EntityMetric.DESPAWN_DISTANCE, Double.NaN);
+                    // Tags and sample mobs exist only in a world.
+                    for (EntityMetric metric : EntityMetric.values())
+                        if (metric.needsWorld()) {
+                            number(entries, "zombie", metric, Double.NaN);
+                            check(
+                                    !metric.note(entry(entries, "zombie")).isEmpty(),
+                                    metric + " must say it needs a world");
+                        }
                 });
         try (TestSingleplayerContext game = GameTestSupport.createWorld(context)) {
             context.runOnClient(
@@ -44,6 +52,9 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
                         despawn(screen, "Cat", 128);
                         despawn(screen, "Chicken", Double.NaN);
                         client.gui.setScreen(null);
+                        worldFacts(
+                                EntityEncyclopedia.entries(
+                                        FeatureFlags.DEFAULT_FLAGS, type -> null));
                     });
         }
     }
@@ -79,6 +90,40 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
                         && !EntityMetric.MAX_HEALTH.note(entry(entries, "horse")).isEmpty()
                         && EntityMetric.WIDTH.note(entry(entries, "zombie")).isEmpty(),
                 "Types that change at spawn must say so, and only those");
+    }
+
+    /** Tags and what sample mobs decide in code, checked against vanilla's own lists. */
+    private static void worldFacts(List<EntityEncyclopedia.Entry> entries) {
+        flag(entries, "zombie", EntityMetric.UNDEAD, true);
+        flag(entries, "wither", EntityMetric.UNDEAD, true);
+        flag(entries, "cow", EntityMetric.UNDEAD, false);
+        number(entries, "arrow", EntityMetric.UNDEAD, Double.NaN);
+        flag(entries, "cave_spider", EntityMetric.ARTHROPOD, true);
+        flag(entries, "zombie", EntityMetric.ARTHROPOD, false);
+        flag(entries, "dolphin", EntityMetric.AQUATIC, true);
+        flag(entries, "drowned", EntityMetric.AQUATIC, false);
+        flag(entries, "blaze", EntityMetric.FIRE_IMMUNE, true);
+        flag(entries, "cod", EntityMetric.BREATHES_UNDERWATER, true);
+        flag(entries, "zombie", EntityMetric.BREATHES_UNDERWATER, true);
+        flag(entries, "dolphin", EntityMetric.BREATHES_UNDERWATER, false);
+        flag(entries, "cow", EntityMetric.BREATHES_UNDERWATER, false);
+        flag(entries, "stray", EntityMetric.FREEZE_IMMUNE, true);
+        // Skeletons turn into strays in powder snow instead of freezing.
+        flag(entries, "skeleton", EntityMetric.FREEZE_IMMUNE, true);
+        flag(entries, "zombie", EntityMetric.FREEZE_IMMUNE, false);
+        flag(entries, "chicken", EntityMetric.FALL_IMMUNE, true);
+        flag(entries, "zombie", EntityMetric.FALL_IMMUNE, false);
+        number(entries, "zombie", EntityMetric.BABY_WIDTH, 0.49);
+        number(entries, "zombie", EntityMetric.BABY_HEIGHT, 0.98);
+        number(entries, "cow", EntityMetric.BABY_HEIGHT, 0.7);
+        number(entries, "pig", EntityMetric.BABY_WIDTH, 0.45);
+        number(entries, "pig", EntityMetric.BABY_HEIGHT, 0.45);
+        number(entries, "sheep", EntityMetric.BABY_HEIGHT, 0.65);
+        number(entries, "creeper", EntityMetric.BABY_HEIGHT, Double.NaN);
+        number(entries, "iron_golem", EntityMetric.BABY_WIDTH, Double.NaN);
+        check(
+                EntityMetric.UNDEAD.note(entry(entries, "zombie")).isEmpty(),
+                "World values need no note");
     }
 
     private static void despawn(EntityEncyclopediaScreen screen, String name, double expected) {

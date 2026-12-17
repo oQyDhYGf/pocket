@@ -4,7 +4,11 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.tags.EntityTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
@@ -57,6 +61,8 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
             UiText.mark("Spawn space height"),
             "",
             entry -> size(entry.spawnBox().getYsize())),
+    BABY_WIDTH(Group.SIZE, UiText.mark("Baby width"), "", entry -> baby(entry, false)),
+    BABY_HEIGHT(Group.SIZE, UiText.mark("Baby height"), "", entry -> baby(entry, true)),
     SCALABLE(
             Group.SIZE,
             UiText.mark("Scales with size"),
@@ -88,6 +94,68 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
                 MetricValue point = attachmentHeight(entry, EntityAttachment.NAME_TAG);
                 return point.available() ? size(point.min() + 0.5) : point;
             }),
+    UNDEAD(
+            Group.TRAITS,
+            UiText.mark("Undead"),
+            UiText.mark(
+                    "Smite hurts it more, healing and harming are swapped, and poison and regeneration do nothing."),
+            entry -> tagged(entry, EntityTypeTags.UNDEAD),
+            true),
+    ARTHROPOD(
+            Group.TRAITS,
+            UiText.mark("Arthropod"),
+            UiText.mark("Bane of Arthropods hurts it more."),
+            entry -> tagged(entry, EntityTypeTags.SENSITIVE_TO_BANE_OF_ARTHROPODS),
+            true),
+    AQUATIC(
+            Group.TRAITS,
+            UiText.mark("Aquatic"),
+            UiText.mark("Impaling hurts it more."),
+            entry -> tagged(entry, EntityTypeTags.SENSITIVE_TO_IMPALING),
+            true),
+    FIRE_IMMUNE(
+            Group.TRAITS,
+            UiText.mark("Fire immune"),
+            UiText.mark("Fire and lava do not hurt it."),
+            entry -> MetricValue.flag(entry.type().fireImmune()),
+            true),
+    BREATHES_UNDERWATER(
+            Group.TRAITS,
+            UiText.mark("Breathes underwater"),
+            UiText.mark("Never runs out of air underwater."),
+            entry -> {
+                var facts = EntitySamples.of(entry.type());
+                return facts == null
+                        ? MetricValue.unavailable()
+                        : MetricValue.flag(facts.breathesUnderwater());
+            },
+            true),
+    FREEZE_IMMUNE(
+            Group.TRAITS,
+            UiText.mark("Immune to freezing"),
+            UiText.mark("Powder snow does not hurt it."),
+            entry -> {
+                var facts = EntitySamples.of(entry.type());
+                return facts == null
+                        ? MetricValue.unavailable()
+                        : MetricValue.flag(!facts.freezes());
+            },
+            true),
+    FALL_IMMUNE(
+            Group.TRAITS,
+            UiText.mark("No fall damage"),
+            UiText.mark("Falling never hurts it."),
+            // Vanilla skips fall damage for the tag, and scales it by this attribute.
+            entry -> {
+                if (!entry.living() || Minecraft.getInstance().level == null)
+                    return MetricValue.unavailable();
+                return MetricValue.flag(
+                        BuiltInRegistries.ENTITY_TYPE
+                                        .wrapAsHolder(entry.type())
+                                        .is(EntityTypeTags.FALL_DAMAGE_IMMUNE)
+                                || entry.attribute(Attributes.FALL_DAMAGE_MULTIPLIER) == 0);
+            },
+            true),
     MAX_HEALTH(
             Group.ATTRIBUTES,
             UiText.mark("Max health"),
@@ -155,12 +223,6 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
                             ? new MetricValue(
                                     Double.NaN, Double.NaN, UiText.text("Only when changed"))
                             : MetricValue.number(entry.type().updateInterval())),
-    FIRE_IMMUNE(
-            Group.SPAWNING,
-            UiText.mark("Fire immune"),
-            "",
-            entry -> MetricValue.flag(entry.type().fireImmune()),
-            true),
     FRIENDLY(
             Group.SPAWNING,
             UiText.mark("Spawns in Peaceful"),
@@ -213,6 +275,7 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     public enum Group {
         SIZE(UiText.mark("Size")),
         ATTRIBUTES(UiText.mark("Attributes")),
+        TRAITS(UiText.mark("Traits")),
         SPAWNING(UiText.mark("Spawning and tracking"));
 
         public final String label;
@@ -345,11 +408,44 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
                     default -> null;
                 };
         if (attribute != null) return EntityNotes.attribute(entry.type(), attribute);
+        if (needsWorld() && Minecraft.getInstance().level == null)
+            return UiText.text("Join a world to see this.");
         return switch (this) {
             case WIDTH, LENGTH, HEIGHT, EYE_HEIGHT, VOLUME, RIDER_HEIGHT, NAME_TAG_HEIGHT ->
                     EntityNotes.size(entry.type());
             default -> "";
         };
+    }
+
+    /** Read from tags or a sample mob, which only a joined world has. */
+    public boolean needsWorld() {
+        return switch (this) {
+            case BABY_WIDTH,
+                    BABY_HEIGHT,
+                    UNDEAD,
+                    ARTHROPOD,
+                    AQUATIC,
+                    BREATHES_UNDERWATER,
+                    FREEZE_IMMUNE,
+                    FALL_IMMUNE ->
+                    true;
+            default -> false;
+        };
+    }
+
+    /** A tag of living types; tags exist only in a joined world. */
+    private static MetricValue tagged(EntityEncyclopedia.Entry entry, TagKey<EntityType<?>> tag) {
+        return !entry.living() || Minecraft.getInstance().level == null
+                ? MetricValue.unavailable()
+                : MetricValue.flag(
+                        BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(entry.type()).is(tag));
+    }
+
+    /** A baby's hitbox side, or no value for types without babies. */
+    private static MetricValue baby(EntityEncyclopedia.Entry entry, boolean height) {
+        var facts = EntitySamples.of(entry.type());
+        if (facts == null || facts.baby() == null) return MetricValue.unavailable();
+        return size(height ? facts.baby().height() : facts.baby().width());
     }
 
     /** Lengths, in blocks; their tooltips add pixels. Volume is cubic, so it has none. */
