@@ -66,6 +66,7 @@ public final class BlockFamilies {
                                     BlockMetric.BLAST_RESISTANCE,
                                     BlockMetric.FLAMMABLE),
                             Arrays.stream(BlockMetric.values()))
+                    .filter(metric -> !metric.cosmetic())
                     .distinct()
                     .toList();
 
@@ -166,6 +167,8 @@ public final class BlockFamilies {
         var report = index.report(entry.block().defaultBlockState());
         var values = new ArrayList<Object>();
         for (var metric : BlockMetric.values()) {
+            // Map colors and note block sounds would split wool colors or weathering copper.
+            if (metric.cosmetic()) continue;
             values.add(report.value(metric));
             values.add(report.note(metric));
         }

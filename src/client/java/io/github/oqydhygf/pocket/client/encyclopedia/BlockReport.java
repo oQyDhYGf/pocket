@@ -12,8 +12,12 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -56,11 +60,8 @@ public final class BlockReport {
         measure(
                 BlockMetric.PISTON_REACTION,
                 () -> {
-                    int index = state.getPistonPushReaction().ordinal();
-                    return new MetricValue(
-                            index,
-                            index,
-                            UiText.text(BlockMetric.PISTON_REACTION.options().get(index)));
+                    return choice(
+                            BlockMetric.PISTON_REACTION, state.getPistonPushReaction().ordinal());
                 });
 
         flag(
@@ -240,6 +241,132 @@ public final class BlockReport {
                                         view, BlockPos.ZERO, state, Fluids.WATER)
                                 && waterEnters(state.getCollisionShape(view, BlockPos.ZERO)));
         flag(BlockMetric.BLOCKS_MOTION, state::blocksMotion);
+        flag(BlockMetric.EMITS_POWER, state::isSignalSource);
+        flag(BlockMetric.BLOCK_ENTITY, state::hasBlockEntity);
+        flag(BlockMetric.REPLACEABLE, state::canBeReplaced);
+        measure(
+                BlockMetric.IGNITE_ODDS,
+                () ->
+                        MetricValue.number(
+                                ((FireBlockAccessor) Blocks.FIRE).pocket$igniteOdds(state)));
+        measure(
+                BlockMetric.BURN_ODDS,
+                () -> MetricValue.number(((FireBlockAccessor) Blocks.FIRE).pocket$burnOdds(state)));
+        measure(
+                BlockMetric.INSTRUMENT,
+                () -> choice(BlockMetric.INSTRUMENT, state.instrument().ordinal()));
+        measure(
+                BlockMetric.MAP_COLOR,
+                () -> choice(BlockMetric.MAP_COLOR, state.getMapColor(view, BlockPos.ZERO).id));
+        // Tools and immunities are tags, which only a joined world has.
+        tagged(BlockMetric.TOOL, () -> choice(BlockMetric.TOOL, fastestTool(state, view)));
+        tagged(BlockMetric.TIER, () -> choice(BlockMetric.TIER, toolTier(state)));
+        tagged(
+                BlockMetric.WITHER_IMMUNE,
+                () -> MetricValue.flag(state.is(BlockTags.WITHER_IMMUNE)));
+        tagged(
+                BlockMetric.DRAGON_IMMUNE,
+                () -> MetricValue.flag(state.is(BlockTags.DRAGON_IMMUNE)));
+    }
+
+    /** Pickaxe, axe, shovel, hoe and sword, each from wooden to netherite. */
+    private static ItemStack[][] tools;
+
+    private static ItemStack shears;
+
+    private static ItemStack[][] tools() {
+        if (tools == null) {
+            Item[][] items = {
+                {
+                    Items.WOODEN_PICKAXE,
+                    Items.STONE_PICKAXE,
+                    Items.IRON_PICKAXE,
+                    Items.DIAMOND_PICKAXE,
+                    Items.NETHERITE_PICKAXE
+                },
+                {
+                    Items.WOODEN_AXE,
+                    Items.STONE_AXE,
+                    Items.IRON_AXE,
+                    Items.DIAMOND_AXE,
+                    Items.NETHERITE_AXE
+                },
+                {
+                    Items.WOODEN_SHOVEL,
+                    Items.STONE_SHOVEL,
+                    Items.IRON_SHOVEL,
+                    Items.DIAMOND_SHOVEL,
+                    Items.NETHERITE_SHOVEL
+                },
+                {
+                    Items.WOODEN_HOE,
+                    Items.STONE_HOE,
+                    Items.IRON_HOE,
+                    Items.DIAMOND_HOE,
+                    Items.NETHERITE_HOE
+                },
+                {
+                    Items.WOODEN_SWORD,
+                    Items.STONE_SWORD,
+                    Items.IRON_SWORD,
+                    Items.DIAMOND_SWORD,
+                    Items.NETHERITE_SWORD
+                }
+            };
+            ItemStack[][] stacks = new ItemStack[items.length][];
+            for (int type = 0; type < items.length; type++) {
+                stacks[type] = new ItemStack[items[type].length];
+                for (int tier = 0; tier < items[type].length; tier++)
+                    stacks[type][tier] = new ItemStack(items[type][tier]);
+            }
+            shears = new ItemStack(Items.SHEARS);
+            tools = stacks;
+        }
+        return tools;
+    }
+
+    /**
+     * The tool kind that mines a state fastest, compared at the iron tier, as an index into {@link
+     * BlockMetric#TOOL}'s options. Blocks that break instantly need no tool.
+     */
+    private static int fastestTool(BlockState state, BlockGetter view) {
+        if (state.getDestroySpeed(view, BlockPos.ZERO) == 0) return 0;
+        var stacks = tools();
+        int best = 0;
+        float bestSpeed = 1;
+        for (int type = 0; type < stacks.length; type++) {
+            float speed = stacks[type][2].getDestroySpeed(state);
+            if (speed > bestSpeed) {
+                best = type + 1;
+                bestSpeed = speed;
+            }
+        }
+        return shears.getDestroySpeed(state) > bestSpeed ? stacks.length + 1 : best;
+    }
+
+    /**
+     * The lowest tier of any tool that makes a state drop items, as an index into {@link
+     * BlockMetric#TIER}'s options: none when it drops without one, the last when none works.
+     */
+    private static int toolTier(BlockState state) {
+        if (!state.requiresCorrectToolForDrops()) return 0;
+        var stacks = tools();
+        for (int tier = 0; tier < stacks[0].length; tier++)
+            for (ItemStack[] type : stacks)
+                if (type[tier].isCorrectToolForDrops(state)) return tier + 1;
+        return stacks[0].length + 1;
+    }
+
+    private static MetricValue choice(BlockMetric metric, int index) {
+        return new MetricValue(index, index, UiText.text(metric.options().get(index)));
+    }
+
+    /** A value read from tags; outside a world, it has none and says why. */
+    private void tagged(BlockMetric metric, Supplier<MetricValue> reader) {
+        if (Minecraft.getInstance().level == null) {
+            values.put(metric, MetricValue.unavailable());
+            notes.put(metric, UiText.text("Join a world to see this."));
+        } else measure(metric, reader);
     }
 
     /** Floats such as 0.98F print as 0.98, not 0.9800000190734863. */

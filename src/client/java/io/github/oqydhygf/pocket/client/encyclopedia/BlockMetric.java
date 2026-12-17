@@ -23,6 +23,11 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             true,
             "Passes the zombie spawn-surface check. Light, biome, space, and other rules still apply."),
     CONDUCTIVE("Conductive", "Redstone", true, "Conducts redstone power through the block."),
+    EMITS_POWER(
+            "Power source",
+            "Redstone",
+            true,
+            "Can power redstone by itself, like a lever, a redstone torch or a daylight detector."),
     MOVABLE(
             "Movable",
             "Physics",
@@ -38,6 +43,11 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Physics",
             true,
             "Has a waterlogged property or accepts water as a liquid container."),
+    REPLACEABLE(
+            "Replaceable",
+            "Physics",
+            true,
+            "Placing a block into its space replaces it, like short grass or water."),
     REDIRECTS_REDSTONE(
             "Redirects redstone",
             "Redstone",
@@ -58,6 +68,11 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             "Updates",
             true,
             "Handles neighbor shape updates, including inherited behavior. Does not guarantee update propagation."),
+    BLOCK_ENTITY(
+            "Block entity",
+            "Updates",
+            true,
+            "Stores extra data in a block entity, like a chest's items or a sign's text. Pistons cannot move it."),
     FRICTION(
             "Friction",
             "Physics",
@@ -124,11 +139,150 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
             false,
             "Base explosion resistance. Fluids and explosion rules can change the effective value."),
     HARDNESS("Hardness", "Material", false, "Breaking hardness; -1 means unbreakable."),
+    TOOL(
+            "Fastest tool",
+            "Material",
+            "The tool that mines it fastest. Any means no tool speeds it up.",
+            List.of(
+                    UiText.mark("Any"),
+                    UiText.mark("Pickaxe"),
+                    UiText.mark("Axe"),
+                    UiText.mark("Shovel"),
+                    UiText.mark("Hoe"),
+                    UiText.mark("Sword"),
+                    UiText.mark("Shears"))),
+    TIER(
+            "Tool needed for drops",
+            "Material",
+            "The weakest tool that makes it drop items. Gold tools count as wooden and copper as stone. Some blocks, like glass, still need Silk Touch.",
+            List.of(
+                    UiText.mark("None"),
+                    UiText.mark("Wooden"),
+                    UiText.mark("Stone"),
+                    UiText.mark("Iron"),
+                    UiText.mark("Diamond"),
+                    UiText.mark("Netherite"),
+                    UiText.mark("No tool works"))),
     FLAMMABLE(
             "Flammable",
             "Material",
             true,
             "Fire can spread to it or burn it away. Waterlogged states have zero fire odds. Lava can also start fires next to some blocks fire cannot burn, such as wooden doors."),
+    IGNITE_ODDS(
+            "Fire spread odds",
+            "Material",
+            false,
+            "How readily fire next to it keeps spreading; higher spreads faster. Planks are 5, leaves 30."),
+    BURN_ODDS(
+            "Burn-away odds",
+            "Material",
+            false,
+            "How readily fire destroys it; higher burns faster. Planks are 20, leaves 60."),
+    WITHER_IMMUNE("Wither-proof", "Material", true, "The wither cannot break it."),
+    DRAGON_IMMUNE(
+            "Dragon-proof",
+            "Material",
+            true,
+            "The ender dragon cannot break it by flying through it."),
+    INSTRUMENT(
+            "Note block sound",
+            "Material",
+            "What a note block plays when standing on it. Mob heads instead set the sound of the note block below them.",
+            List.of(
+                    UiText.mark("Harp"),
+                    UiText.mark("Bass drum"),
+                    UiText.mark("Snare drum"),
+                    UiText.mark("Clicks"),
+                    UiText.mark("Bass"),
+                    UiText.mark("Flute"),
+                    UiText.mark("Bell"),
+                    UiText.mark("Guitar"),
+                    UiText.mark("Chime"),
+                    UiText.mark("Xylophone"),
+                    UiText.mark("Iron xylophone"),
+                    UiText.mark("Cow bell"),
+                    UiText.mark("Didgeridoo"),
+                    UiText.mark("Bit"),
+                    UiText.mark("Banjo"),
+                    UiText.mark("Pling"),
+                    UiText.mark("Trumpet"),
+                    UiText.mark("Exposed trumpet"),
+                    UiText.mark("Oxidized trumpet"),
+                    UiText.mark("Weathered trumpet"),
+                    UiText.mark("Zombie"),
+                    UiText.mark("Skeleton"),
+                    UiText.mark("Creeper"),
+                    UiText.mark("Ender dragon"),
+                    UiText.mark("Wither skeleton"),
+                    UiText.mark("Piglin"),
+                    UiText.mark("Custom head"))),
+    MAP_COLOR(
+            "Map color",
+            "Material",
+            "The color it has on maps. None means maps show nothing there.",
+            List.of(
+                    UiText.mark("None"),
+                    UiText.mark("Grass"),
+                    UiText.mark("Sand"),
+                    UiText.mark("Wool"),
+                    UiText.mark("Fire"),
+                    UiText.mark("Ice"),
+                    UiText.mark("Metal"),
+                    UiText.mark("Plant"),
+                    UiText.mark("Snow"),
+                    UiText.mark("Clay"),
+                    UiText.mark("Dirt"),
+                    UiText.mark("Stone"),
+                    UiText.mark("Water"),
+                    UiText.mark("Wood"),
+                    UiText.mark("Quartz"),
+                    UiText.mark("Orange"),
+                    UiText.mark("Magenta"),
+                    UiText.mark("Light blue"),
+                    UiText.mark("Yellow"),
+                    UiText.mark("Lime"),
+                    UiText.mark("Pink"),
+                    UiText.mark("Gray"),
+                    UiText.mark("Light gray"),
+                    UiText.mark("Cyan"),
+                    UiText.mark("Purple"),
+                    UiText.mark("Blue"),
+                    UiText.mark("Brown"),
+                    UiText.mark("Green"),
+                    UiText.mark("Red"),
+                    UiText.mark("Black"),
+                    UiText.mark("Gold"),
+                    UiText.mark("Diamond"),
+                    UiText.mark("Lapis"),
+                    UiText.mark("Emerald"),
+                    UiText.mark("Podzol"),
+                    UiText.mark("Nether"),
+                    UiText.mark("White terracotta"),
+                    UiText.mark("Orange terracotta"),
+                    UiText.mark("Magenta terracotta"),
+                    UiText.mark("Light blue terracotta"),
+                    UiText.mark("Yellow terracotta"),
+                    UiText.mark("Lime terracotta"),
+                    UiText.mark("Pink terracotta"),
+                    UiText.mark("Gray terracotta"),
+                    UiText.mark("Light gray terracotta"),
+                    UiText.mark("Cyan terracotta"),
+                    UiText.mark("Purple terracotta"),
+                    UiText.mark("Blue terracotta"),
+                    UiText.mark("Brown terracotta"),
+                    UiText.mark("Green terracotta"),
+                    UiText.mark("Red terracotta"),
+                    UiText.mark("Black terracotta"),
+                    UiText.mark("Crimson nylium"),
+                    UiText.mark("Crimson stem"),
+                    UiText.mark("Crimson hyphae"),
+                    UiText.mark("Warped nylium"),
+                    UiText.mark("Warped stem"),
+                    UiText.mark("Warped hyphae"),
+                    UiText.mark("Warped wart block"),
+                    UiText.mark("Deepslate"),
+                    UiText.mark("Raw iron"),
+                    UiText.mark("Glow lichen"))),
     FLUSHED(
             "Gets flushed",
             "Physics",
@@ -223,6 +377,22 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
         return switch (this) {
             case WIDTH, HEIGHT, DEPTH, TOP_GAP, BOTTOM_GAP, SIDE_GAP -> Unit.PIXELS;
             default -> Unit.NONE;
+        };
+    }
+
+    /**
+     * Only how it looks on maps or sounds under a note block. Families group blocks that differ in
+     * nothing else, such as wool colors or copper as it weathers.
+     */
+    public boolean cosmetic() {
+        return this == MAP_COLOR || this == INSTRUMENT;
+    }
+
+    /** Read from tags, which only a joined world has; outside one these show no value. */
+    public boolean needsWorld() {
+        return switch (this) {
+            case TOOL, TIER, WITHER_IMMUNE, DRAGON_IMMUNE -> true;
+            default -> false;
         };
     }
 

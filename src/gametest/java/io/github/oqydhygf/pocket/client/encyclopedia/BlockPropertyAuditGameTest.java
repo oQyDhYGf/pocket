@@ -22,6 +22,7 @@ import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.piston.PistonStructureResolver;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.NoteBlockInstrument;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.Fluids;
@@ -63,7 +64,15 @@ final class BlockPropertyAuditGameTest {
                                             (metric, before) -> {
                                                 MetricValue after =
                                                         index.report(state).value(metric);
-                                                if (!before.equals(after))
+                                                // Tag values exist only in a world.
+                                                if (metric.needsWorld()) {
+                                                    if (before.available())
+                                                        mismatches.add(
+                                                                state
+                                                                        + " "
+                                                                        + metric
+                                                                        + " has a value before tags are bound");
+                                                } else if (!before.equals(after))
                                                     mismatches.add(
                                                             state
                                                                     + " "
@@ -142,8 +151,10 @@ final class BlockPropertyAuditGameTest {
                 return;
             }
             for (var metric : BlockMetric.values())
-                if (!left.value(metric).equals(right.value(metric))
-                        || !left.note(metric).equals(right.note(metric))) {
+                // Map colors and note block sounds may differ within a family.
+                if (!metric.cosmetic()
+                        && (!left.value(metric).equals(right.value(metric))
+                                || !left.note(metric).equals(right.note(metric)))) {
                     mismatches.add(
                             actual.id()
                                     + " vs "
@@ -404,6 +415,106 @@ final class BlockPropertyAuditGameTest {
                 true,
                 Blocks.OAK_TRAPDOOR.defaultBlockState().setValue(BlockStateProperties.OPEN, true));
         checkFlag(index, BlockMetric.MOVEMENT, false, Blocks.OAK_TRAPDOOR.defaultBlockState());
+    }
+
+    /** Tools, tags, fire odds and other values read from vanilla, checked in a world. */
+    static void worldExamples(BlockEncyclopedia index) {
+        choice(index, BlockMetric.TOOL, "Pickaxe", Blocks.STONE, Blocks.OBSIDIAN);
+        choice(index, BlockMetric.TOOL, "Axe", Blocks.OAK_PLANKS, Blocks.CHEST);
+        choice(index, BlockMetric.TOOL, "Shovel", Blocks.DIRT, Blocks.SAND);
+        choice(index, BlockMetric.TOOL, "Hoe", Blocks.HAY_BLOCK, Blocks.SCULK);
+        choice(index, BlockMetric.TOOL, "Sword", Blocks.COBWEB, Blocks.BAMBOO);
+        choice(index, BlockMetric.TOOL, "Shears", Blocks.WOOL.white(), Blocks.OAK_LEAVES);
+        choice(index, BlockMetric.TOOL, "Any", Blocks.TORCH, Blocks.GLASS, Blocks.BEDROCK);
+        choice(index, BlockMetric.TIER, "None", Blocks.DIRT, Blocks.GLASS, Blocks.OAK_PLANKS);
+        choice(index, BlockMetric.TIER, "Wooden", Blocks.STONE, Blocks.COAL_ORE, Blocks.COBWEB);
+        choice(index, BlockMetric.TIER, "Stone", Blocks.IRON_ORE, Blocks.LAPIS_ORE);
+        choice(index, BlockMetric.TIER, "Iron", Blocks.DIAMOND_ORE, Blocks.GOLD_ORE);
+        choice(index, BlockMetric.TIER, "Diamond", Blocks.OBSIDIAN, Blocks.ANCIENT_DEBRIS);
+        flag(
+                index,
+                BlockMetric.EMITS_POWER,
+                true,
+                Blocks.REDSTONE_TORCH,
+                Blocks.LEVER,
+                Blocks.REDSTONE_BLOCK,
+                Blocks.DAYLIGHT_DETECTOR);
+        flag(index, BlockMetric.EMITS_POWER, false, Blocks.STONE, Blocks.REDSTONE_LAMP);
+        flag(index, BlockMetric.BLOCK_ENTITY, true, Blocks.CHEST, Blocks.OAK_SIGN, Blocks.BEACON);
+        flag(index, BlockMetric.BLOCK_ENTITY, false, Blocks.STONE, Blocks.CRAFTING_TABLE);
+        flag(index, BlockMetric.REPLACEABLE, true, Blocks.SHORT_GRASS, Blocks.WATER, Blocks.AIR);
+        flag(index, BlockMetric.REPLACEABLE, false, Blocks.STONE, Blocks.OAK_SLAB);
+        number(index, BlockMetric.IGNITE_ODDS, 5, Blocks.OAK_PLANKS.defaultBlockState());
+        number(index, BlockMetric.BURN_ODDS, 20, Blocks.OAK_PLANKS.defaultBlockState());
+        number(index, BlockMetric.IGNITE_ODDS, 30, Blocks.OAK_LEAVES.defaultBlockState());
+        number(index, BlockMetric.BURN_ODDS, 60, Blocks.OAK_LEAVES.defaultBlockState());
+        number(index, BlockMetric.BURN_ODDS, 0, Blocks.STONE.defaultBlockState());
+        number(
+                index,
+                BlockMetric.BURN_ODDS,
+                0,
+                Blocks.OAK_LEAVES
+                        .defaultBlockState()
+                        .setValue(BlockStateProperties.WATERLOGGED, true));
+        flag(index, BlockMetric.WITHER_IMMUNE, true, Blocks.BEDROCK, Blocks.END_PORTAL_FRAME);
+        flag(index, BlockMetric.WITHER_IMMUNE, false, Blocks.STONE, Blocks.OBSIDIAN);
+        flag(index, BlockMetric.DRAGON_IMMUNE, true, Blocks.OBSIDIAN, Blocks.END_STONE);
+        flag(index, BlockMetric.DRAGON_IMMUNE, false, Blocks.STONE);
+        choice(index, BlockMetric.INSTRUMENT, "Bass drum", Blocks.STONE);
+        choice(index, BlockMetric.INSTRUMENT, "Bass", Blocks.OAK_PLANKS);
+        choice(index, BlockMetric.INSTRUMENT, "Snare drum", Blocks.SAND);
+        choice(index, BlockMetric.INSTRUMENT, "Clicks", Blocks.GLASS);
+        choice(index, BlockMetric.INSTRUMENT, "Bell", Blocks.GOLD_BLOCK);
+        choice(index, BlockMetric.INSTRUMENT, "Harp", Blocks.DIRT);
+        choice(index, BlockMetric.INSTRUMENT, "Zombie", Blocks.ZOMBIE_HEAD);
+        check(
+                BlockMetric.INSTRUMENT.options().size() == NoteBlockInstrument.values().length,
+                "Every note block instrument has a name");
+        choice(index, BlockMetric.MAP_COLOR, "Stone", Blocks.STONE);
+        choice(index, BlockMetric.MAP_COLOR, "Grass", Blocks.GRASS_BLOCK);
+        choice(index, BlockMetric.MAP_COLOR, "None", Blocks.AIR);
+        choice(index, BlockMetric.MAP_COLOR, "White terracotta", Blocks.DYED_TERRACOTTA.white());
+        choice(index, BlockMetric.MAP_COLOR, "Glow lichen", Blocks.VERDANT_FROGLIGHT);
+        // Every state reads every new value, and every block that needs a tool has one.
+        var missing = new ArrayList<String>();
+        for (var entry : index.entries())
+            for (var state : entry.states()) {
+                var report = index.report(state);
+                for (var metric :
+                        List.of(
+                                BlockMetric.TOOL,
+                                BlockMetric.TIER,
+                                BlockMetric.INSTRUMENT,
+                                BlockMetric.MAP_COLOR,
+                                BlockMetric.IGNITE_ODDS,
+                                BlockMetric.WITHER_IMMUNE))
+                    if (!report.value(metric).available()) missing.add(state + " " + metric);
+                // Only unbreakable blocks may have no tool that drops them, like command blocks.
+                if (report.value(BlockMetric.TIER).min() == BlockMetric.TIER.options().size() - 1
+                        && report.value(BlockMetric.HARDNESS).min() != -1
+                        && !missing.contains(entry.id() + " drops with no tool"))
+                    missing.add(entry.id() + " drops with no tool");
+            }
+        check(
+                missing.isEmpty(),
+                "New values must be readable for every state: "
+                        + String.join("; ", missing.subList(0, Math.min(20, missing.size()))));
+    }
+
+    private static void choice(
+            BlockEncyclopedia index, BlockMetric metric, String expected, Block... blocks) {
+        for (Block block : blocks) {
+            var value = index.report(block.defaultBlockState()).value(metric);
+            check(
+                    value.available() && metric.options().get((int) value.min()).equals(expected),
+                    metric
+                            + " should be "
+                            + expected
+                            + " for "
+                            + block
+                            + ", got "
+                            + value.display());
+        }
     }
 
     static void pistonAdhesion(ClientGameTestContext context, TestSingleplayerContext game) {

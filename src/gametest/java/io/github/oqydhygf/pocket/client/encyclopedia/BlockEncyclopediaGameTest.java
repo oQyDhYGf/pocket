@@ -225,9 +225,11 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                         var report = index.report(entry.block().defaultBlockState());
                         check(report.geometry() != null, "Missing collision query: " + entry.id());
                         for (BlockMetric metric : BlockMetric.values()) {
+                            // Tag values wait for a world; the world checks require them.
                             if (metric == BlockMetric.TOP_GAP
                                     || metric == BlockMetric.BOTTOM_GAP
-                                    || metric == BlockMetric.SIDE_GAP) continue;
+                                    || metric == BlockMetric.SIDE_GAP
+                                    || metric.needsWorld()) continue;
                             check(
                                     report.value(metric).available(),
                                     "Missing "
@@ -278,8 +280,8 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                             {"oak_fence_gate", "spruce_fence_gate"},
                             {"oak_button", "warped_button"},
                             {"oak_shelf", "birch_shelf"},
-                            {"coal_ore", "iron_ore"},
-                            {"deepslate_coal_ore", "deepslate_iron_ore"},
+                            {"iron_ore", "lapis_ore"},
+                            {"deepslate_iron_ore", "deepslate_lapis_ore"},
                             {"creeper_head", "zombie_head"},
                             {"furnace", "smoker"},
                             {"infested_stone", "infested_stone_bricks"},
@@ -335,6 +337,7 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                     BlockEncyclopedia index = BlockEncyclopedia.instance();
                     // Ask vanilla's survival rule in an isolated, otherwise valid cactus placement.
                     BlockPropertyAuditGameTest.examples(index);
+                    BlockPropertyAuditGameTest.worldExamples(index);
                     BlockState[] neighbor = {Blocks.AIR.defaultBlockState()};
                     Function<BlockPos, BlockState> placement =
                             pos ->
