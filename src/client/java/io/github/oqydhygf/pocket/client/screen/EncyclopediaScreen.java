@@ -88,7 +88,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private final List<Button> chips = new ArrayList<>();
     protected PocketList table;
     protected PocketList details;
-    private Button closeDetails;
+    private Button closeDetails, copyId;
     private final List<Button> jumpButtons = new ArrayList<>();
     private Button warningButton;
     private int detailsTop;
@@ -321,6 +321,27 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         CONTROL_HEIGHT)
                                 .tooltip(Tooltip.create(UiText.component("Close the details")))
                                 .build());
+        copyId =
+                addRenderableWidget(
+                        PocketStyle.button(
+                                        UiText.component("Copy ID"),
+                                        button -> {
+                                            if (selected == null) return;
+                                            minecraft.keyboardHandler.setClipboard(id(selected));
+                                            button.setMessage(UiText.component("Copied"));
+                                        })
+                                .bounds(
+                                        compact
+                                                ? detailLeft + detailWidth - 52
+                                                : closeDetails.getX() - 4 - 52,
+                                        detailY(),
+                                        52,
+                                        CONTROL_HEIGHT)
+                                .tooltip(
+                                        Tooltip.create(
+                                                UiText.component(
+                                                        "Copy the registry ID, such as minecraft:stone")))
+                                .build());
         detailsTop = detailY() + 26;
         details =
                 addRenderableWidget(
@@ -383,7 +404,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         clearSearch.visible = tableVisible;
         for (Button chip : chips) setVisible(tableVisible, chip);
         setVisible(tableVisible && anyStateSupported() && activeFilters() > 0, matchButton);
-        setVisible(detailVisible, details, closeDetails);
+        setVisible(detailVisible, details, closeDetails, copyId);
         for (Button button : jumpButtons) setVisible(detailVisible, button);
         if (warningButton != null) setVisible(detailVisible, warningButton);
     }
@@ -900,6 +921,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         selected = row;
         detailsOpen = true;
         rowSelected(row);
+        if (copyId != null) copyId.setMessage(UiText.component("Copy ID"));
         if (!wasOpen) rebuild();
         else refreshDetails();
         if (compact) setFocused(details);
@@ -1201,7 +1223,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         int x = compact ? detailLeft + 52 : detailLeft, y = detailY() - 2;
         slot(graphics, x, y, 22);
         icon(graphics, selected, x + 3, y + 3);
-        int textRight = compact ? detailLeft + detailWidth : closeDetails.getX() - 4;
+        int textRight = copyId.getX() - 4;
         graphics.text(
                 font,
                 PocketStyle.fit(font, name(selected), textRight - x - 27),

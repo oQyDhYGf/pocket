@@ -262,6 +262,12 @@ public final class EncyclopediaUiGameTest {
                                     + screen.selectedBlock().report().state());
                 });
         fullscreenShots(context, "encyclopedia-details");
+        context.clickScreenButton("Copy ID");
+        context.runOnClient(
+                client ->
+                        check(
+                                client.keyboardHandler.getClipboard().equals("minecraft:oak_sign"),
+                                "Copy ID puts the registry ID on the clipboard"));
         context.clickScreenButton("Redstone");
         context.runOnClient(
                 client -> {
