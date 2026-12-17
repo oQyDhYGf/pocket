@@ -97,8 +97,34 @@ public final class EncyclopediaUiGameTest {
         context.clickScreenButton("Done");
         context.waitForScreen(BlockEncyclopediaScreen.class);
 
-        // The chip opens the property's editor: filter, column and sort.
-        context.clickScreenButton(BlockMetric.MOVABLE.label());
+        // A plain column has no chip: the ▾ at its header's left opens its editor.
+        context.runOnClient(
+                client ->
+                        check(
+                                client.gui.screen().children().stream()
+                                        .noneMatch(
+                                                widget ->
+                                                        widget instanceof PropertyChip chip
+                                                                && chip.property()
+                                                                        == BlockMetric.MOVABLE),
+                                "A plain column repeats as no chip"));
+        double[] menu =
+                context.computeOnClient(
+                        client -> {
+                            // First, so it shows however narrow the table is.
+                            blocks(client).moveProperty(BlockMetric.MOVABLE, -3);
+                            var point = blocks(client).headerMenu(BlockMetric.MOVABLE);
+                            var window = client.getWindow();
+                            return new double[] {
+                                point[0] * window.getScreenWidth() / window.getGuiScaledWidth(),
+                                point[1] * window.getScreenHeight() / window.getGuiScaledHeight()
+                            };
+                        });
+        context.getInput().setCursorPos(menu[0], menu[1]);
+        context.waitTick();
+        context.takeScreenshot("encyclopedia-header-menu");
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.getInput().setCursorPos(0, 0);
         context.waitForScreen(PropertyEditorScreen.class);
         context.clickScreenButton("Yes");
         context.runOnClient(

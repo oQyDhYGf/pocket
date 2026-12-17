@@ -512,11 +512,17 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         chips.clear();
         int x = clearSearch.getRight() + 6, y = 32;
         int lineEnd = compact ? left + panelWidth : infoButton.getX() - 6;
-        if (compact && !chosen.isEmpty()) {
+        // A plain column already shows as its header; chips are for what the header cannot
+        // show: a filter, or a property kept without a column.
+        var chipped =
+                chosen.keySet().stream()
+                        .filter(property -> filter(property).active() || !isColumn(property))
+                        .toList();
+        if (compact && !chipped.isEmpty()) {
             x = left;
             y = 32 + CONTROL_HEIGHT + 4;
         }
-        for (var property : chosen.keySet()) {
+        for (var property : chipped) {
             String label = chipLabel(property);
             int chipWidth = Math.min(panelWidth, font.width(label) + 24);
             if (x + chipWidth > lineEnd && x > left) {
@@ -682,7 +688,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     /** Wide enough for the label and a sort arrow, so headers rarely shorten. */
     private int columnWidth(EncyclopediaProperty<?> property) {
-        return Math.clamp(font.width(property.label()) + font.width(" ▾") + 12, 44, 116);
+        return Math.clamp(
+                font.width(property.label()) + font.width(" ▾") + MENU_WIDTH + 6, 50, 122);
     }
 
     private int minimumNameWidth() {
@@ -1266,7 +1273,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         for (Column column : layoutColumns)
             if (x >= column.x() && x < column.x() + column.width()) {
                 // Clicking sorts and clicking again reverses; the columns never move.
-                if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) editProperty(column.property());
+                // The ▾ at a header's left, or a right-click, opens the property's editor.
+                if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT || x < column.x() + MENU_WIDTH)
+                    editProperty(column.property());
                 else setSort(column.property(), sort == column.property() ? !descending : true);
                 return;
             }
@@ -1479,7 +1488,24 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             // Filtered columns are amber; the arrow marks the sort.
             String suffix = sorted ? (descending ? " ▾" : " ▴") : "";
             String text =
-                    PocketStyle.fit(font, label, column.width() - 6 - font.width(suffix)) + suffix;
+                    PocketStyle.fit(
+                                    font,
+                                    label,
+                                    column.width() - MENU_WIDTH - 2 - font.width(suffix))
+                            + suffix;
+            boolean over =
+                    mouseX >= x + column.x()
+                            && mouseX < x + column.x() + column.width()
+                            && mouseY >= y
+                            && mouseY < y + HEADER_HEIGHT;
+            // Hovering a header shows the ▾ that opens its editor.
+            if (over)
+                PocketStyle.chevron(
+                        graphics,
+                        x + column.x() + 6,
+                        y + 7,
+                        true,
+                        mouseX < x + column.x() + MENU_WIDTH ? TEXT : MUTED);
             graphics.text(
                     font,
                     text,
@@ -1487,10 +1513,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                     y + 3,
                     sorted ? TEXT : filtered ? AMBER : MUTED,
                     false);
-            if (mouseX >= x + column.x()
-                    && mouseX < x + column.x() + column.width()
-                    && mouseY >= y
-                    && mouseY < y + HEADER_HEIGHT)
+            if (over)
                 graphics.setTooltipForNextFrame(
                         font,
                         font.split(
