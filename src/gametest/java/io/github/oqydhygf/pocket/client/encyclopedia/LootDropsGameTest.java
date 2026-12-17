@@ -16,6 +16,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.gui.components.AbstractScrollArea;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
@@ -113,6 +114,43 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                         screen.openRow(screen.shownRows().getFirst());
                     });
             context.waitFor(client -> PocketClient.serverData().loot(EntityTypes.HUSK) != null, 20);
+            // With cheats on, Summon runs /summon for the open entity.
+            game.getServer()
+                    .runOnServer(
+                            server -> {
+                                ((net.minecraft.client.server.IntegratedServer) server)
+                                        .setWorldAllowCommands(true);
+                                server.getPlayerList()
+                                        .getPlayers()
+                                        .forEach(server.getPlayerList()::sendPlayerPermissionLevel);
+                            });
+            context.waitFor(
+                    client ->
+                            client.player.connection.getCommands().getRoot().getChild("summon")
+                                    != null);
+            context.waitTick();
+            context.runOnClient(
+                    client ->
+                            check(
+                                    client.gui.screen().children().stream()
+                                            .anyMatch(
+                                                    child ->
+                                                            child instanceof Button button
+                                                                    && button.getMessage()
+                                                                            .getString()
+                                                                            .equals("Summon")
+                                                                    && button.active),
+                                    "Summon works with cheats on"));
+            context.clickScreenButton("Summon");
+            context.waitTicks(2);
+            game.getServer()
+                    .runOnServer(
+                            server ->
+                                    check(
+                                            !server.overworld()
+                                                    .getEntities(EntityTypes.HUSK, entity -> true)
+                                                    .isEmpty(),
+                                            "Summon creates the entity"));
             context.runOnClient(client -> client.gui.setScreen(null));
             checkLootCanBeWithheld(context, game);
         }
