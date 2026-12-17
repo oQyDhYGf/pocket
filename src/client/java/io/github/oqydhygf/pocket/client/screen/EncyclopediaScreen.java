@@ -1188,7 +1188,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             for (var row : part.rows()) last += row.height();
         }
         // Room after the last section, so jumping to it brings its heading to the top too.
-        int room = details.getHeight() - last - 8;
+        // The list's scroll range is its content plus 4, less its height.
+        int room = details.getHeight() - last;
         if (room > 0)
             rows.add(new PocketList.Row(room, (row, graphics, mouseX, mouseY, hover, d) -> {}));
         details.populate(rows);
