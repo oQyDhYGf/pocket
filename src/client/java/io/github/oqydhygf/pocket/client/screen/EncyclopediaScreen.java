@@ -481,7 +481,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     /** Applies a filter as it is edited; the property stays chosen when its filter clears. */
     void setFilter(EncyclopediaProperty<?> property, PropertyFilter filter) {
         chosen.putIfAbsent(property, true);
-        if (filter.active()) filters.put(property, filter);
+        // "Hide these" checked before anything is chosen is kept for when something is.
+        if (filter.active() || filter.negated()) filters.put(property, filter);
         else filters.remove(property);
         filtersChanged();
     }
@@ -753,7 +754,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         Comparator<R> order;
         if (sort == null) order = descending ? byName.reversed() : byName;
         else {
-            Comparator<R> byValue = Comparator.comparingDouble(row -> value(row, sort).min());
+            var property = sort;
+            // Unordered choices, such as map colors, sort by name; numbers and tiers by value.
+            Comparator<R> byValue =
+                    property.kind() == EncyclopediaProperty.Kind.CHOICE && !property.ordered()
+                            ? Comparator.comparing(
+                                    row ->
+                                            optionLabel(property, (int) value(row, property).min())
+                                                    .toLowerCase(Locale.ROOT))
+                            : Comparator.comparingDouble(row -> value(row, property).min());
             if (descending) byValue = byValue.reversed();
             order =
                     Comparator.<R, Boolean>comparing(row -> !value(row, sort).available())
@@ -1497,7 +1506,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                 switch (property.kind()) {
                     case NUMBER -> descending ? "high to low" : "low to high";
                     case FLAG -> descending ? "yes first" : "no first";
-                    case CHOICE -> descending ? "reversed" : "list order";
+                    case CHOICE ->
+                            property.ordered()
+                                    ? descending ? "highest first" : "lowest first"
+                                    : descending ? "Z to A" : "A to Z";
                 });
     }
 

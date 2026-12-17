@@ -46,6 +46,14 @@ public interface EncyclopediaProperty<E> {
     }
 
     /** For {@link Kind#CHOICE}: the English option labels; a value's number is its index. */
+    /**
+     * Whether a choice's options run from low to high, such as tool tiers; others, such as map
+     * colors, sort by name.
+     */
+    default boolean ordered() {
+        return false;
+    }
+
     default List<String> options() {
         return List.of();
     }

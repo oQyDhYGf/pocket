@@ -372,6 +372,11 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
     }
 
     @Override
+    public boolean ordered() {
+        return this == TIER;
+    }
+
+    @Override
     public Unit unit() {
         return switch (this) {
             case WIDTH, HEIGHT, DEPTH, TOP_GAP, BOTTOM_GAP, SIDE_GAP -> Unit.PIXELS;

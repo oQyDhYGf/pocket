@@ -32,6 +32,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     private List<FormattedCharSequence> description = List.of();
     private String minText, maxText;
     private String error = "";
+    private int positionX;
     private int labelX, filterY, countX, countY, columnY, sortY, dividerY, fieldX, fieldWidth;
     private ReadableText feedback;
 
@@ -50,6 +51,8 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     /** Choice rows that fit this window, at most {@link #MAX_CHOICE_ROWS}. */
     private int choiceRows = MAX_CHOICE_ROWS;
 
+    private String optionQuery = "";
+
     private PropertyFilter current() {
         return encyclopedia.filter(property);
     }
@@ -63,8 +66,15 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         return switch (property.kind()) {
             case FLAG -> 1;
             case NUMBER -> 2;
-            case CHOICE -> Math.min(choiceRows, (property.options().size() + 1) / 2);
+            // A long list has a search row above it, with "Hide these" beside the search;
+            // a short one ends with a row for "Hide these".
+            case CHOICE ->
+                    choicesScroll() ? 1 + choiceRows : (property.options().size() + 1) / 2 + 1;
         };
+    }
+
+    private boolean choicesScroll() {
+        return (property.options().size() + 1) / 2 > choiceRows;
     }
 
     @Override
@@ -77,7 +87,8 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         int step = CONTROL_HEIGHT + 4;
         // Everything but the filter rows; a long choice list gives up rows to fit the window.
         int fixed = 30 + description.size() * 10 + 10 + 14 + 2 * step + 8 + step + 4;
-        choiceRows = Math.clamp((this.height - 12 - fixed) / step, 2, MAX_CHOICE_ROWS);
+        // The extra row: a long list's search, with "Hide these" beside it.
+        choiceRows = Math.clamp((this.height - 12 - fixed) / step - 1, 2, MAX_CHOICE_ROWS);
         int panelHeight =
                 30
                         + description.size() * 10
@@ -169,14 +180,29 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                     PocketStyle.selected(button, () -> current().choices().contains(option));
                     buttons.add(button);
                 }
-                int rows = (options.size() + 1) / 2;
-                if (rows <= choiceRows) {
+                if (!choicesScroll()) {
                     for (int i = 0; i < buttons.size(); i++) {
                         buttons.get(i)
                                 .setPosition(x + (i % 2) * (columnWidth + 4), y + (i / 2) * step);
                         addRenderableWidget(buttons.get(i));
                     }
+                    y += (options.size() + 1) / 2 * step;
                 } else {
+                    // A search narrows long lists, such as the 62 map colors.
+                    PocketCheckbox hideBeside = hideBox();
+                    hideBeside.setPosition(x + inner - hideBeside.getWidth() + 4, y);
+                    EditBox find =
+                            addRenderableWidget(
+                                    new PocketEditBox(
+                                            font,
+                                            x,
+                                            y,
+                                            inner - hideBeside.getWidth() - 2,
+                                            CONTROL_HEIGHT,
+                                            UiText.component("Find an option")));
+                    find.setHint(UiText.component("Find an option…"));
+                    find.setValue(optionQuery);
+                    y += step;
                     // The list's rows start 5 pixels in and leave 17 for the scrollbar.
                     PocketList list =
                             addRenderableWidget(
@@ -186,26 +212,56 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                             y,
                                             inner + 17,
                                             choiceRows * step - 4));
-                    List<PocketList.Row> listRows = new ArrayList<>();
-                    for (int i = 0; i < buttons.size(); i += 2) {
-                        var pair = buttons.subList(i, Math.min(i + 2, buttons.size()));
-                        listRows.add(
-                                new PocketList.Row(
-                                        step,
-                                        pair,
-                                        row -> {
-                                            for (int j = 0; j < pair.size(); j++)
-                                                pair.get(j)
-                                                        .setPosition(
-                                                                row.getContentX()
-                                                                        + j * (columnWidth + 4),
-                                                                row.getContentY());
-                                        },
-                                        (row, graphics, mouseX, mouseY, hovered, delta) -> {}));
-                    }
-                    list.populate(listRows);
+                    Runnable fill =
+                            () -> {
+                                List<Button> shown = new ArrayList<>();
+                                for (int i = 0; i < buttons.size(); i++)
+                                    if (PocketSearch.matches(
+                                            optionQuery, UiText.text(options.get(i))))
+                                        shown.add(buttons.get(i));
+                                List<PocketList.Row> listRows = new ArrayList<>();
+                                for (int i = 0; i < shown.size(); i += 2) {
+                                    var pair =
+                                            List.copyOf(
+                                                    shown.subList(
+                                                            i, Math.min(i + 2, shown.size())));
+                                    listRows.add(
+                                            new PocketList.Row(
+                                                    step,
+                                                    pair,
+                                                    row -> {
+                                                        for (int j = 0; j < pair.size(); j++)
+                                                            pair.get(j)
+                                                                    .setPosition(
+                                                                            row.getContentX()
+                                                                                    + j
+                                                                                            * (columnWidth
+                                                                                                    + 4),
+                                                                            row.getContentY());
+                                                    },
+                                                    (row,
+                                                            graphics,
+                                                            mouseX,
+                                                            mouseY,
+                                                            hovered,
+                                                            delta) -> {}));
+                                }
+                                list.populate(listRows);
+                                list.setScrollAmount(0);
+                            };
+                    find.setResponder(
+                            value -> {
+                                optionQuery = value;
+                                fill.run();
+                            });
+                    fill.run();
+                    setInitialFocus(find);
+                    y += choiceRows * step;
                 }
-                y += Math.min(choiceRows, rows) * step;
+                if (!choicesScroll()) {
+                    hideBox().setPosition(x - 4, y);
+                    y += step;
+                }
             }
         }
         // The match count, or why the range is not applied.
@@ -252,6 +308,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                 .tooltip(Tooltip.create(UiText.component("Move left")))
                                 .createNarration(ignored -> UiText.component("Move left"))
                                 .build());
+        positionX = left.getX();
         left.active = index > 0;
         right.active = index >= 0 && index < order.size() - 1;
         y += step;
@@ -299,7 +356,6 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                             encyclopedia.removeProperty(property);
                                             onClose();
                                         })
-                                .danger()
                                 .bounds(labelX, buttonsY, 60, CONTROL_HEIGHT)
                                 .build());
         addRenderableWidget(
@@ -329,6 +385,15 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                             .map(EditBox.class::cast)
                             .findFirst()
                             .orElseThrow());
+    }
+
+    /** "Hide these instead": keep the entries the filter would reject. */
+    private PocketCheckbox hideBox() {
+        return addRenderableWidget(
+                new PocketCheckbox(
+                        UiText.component(choicesScroll() ? "Hide these" : "Hide these instead"),
+                        () -> current().negated(),
+                        ignored -> apply(current().withNegated(!current().negated()))));
     }
 
     private int unitWidth() {
@@ -451,6 +516,10 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         }
         graphics.text(font, UiText.text("Filter"), labelX, filterY + 5, TEXT, false);
         graphics.text(font, UiText.text("Column"), labelX, columnY + 5, TEXT, false);
+        // The arrows move the column, and its chip, among the others.
+        String position = UiText.text("Position");
+        graphics.text(
+                font, position, positionX - 6 - font.width(position), columnY + 5, MUTED, false);
         graphics.text(font, UiText.text("Sort"), labelX, sortY + 5, TEXT, false);
         if (property.kind() == EncyclopediaProperty.Kind.NUMBER) {
             graphics.centeredText(font, "–", fieldX + fieldWidth + 7, filterY + 5, MUTED);
