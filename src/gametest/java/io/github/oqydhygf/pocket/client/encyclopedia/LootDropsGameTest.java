@@ -30,6 +30,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.JukeboxSong;
 import net.minecraft.world.level.block.ColorCollection;
 import net.minecraft.world.phys.Vec3;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * Drop odds and conditions against the vanilla tables, and the report reaching the encyclopedia.
@@ -151,6 +152,33 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                                                     .getEntities(EntityTypes.HUSK, entity -> true)
                                                     .isEmpty(),
                                             "Summon creates the entity"));
+            // A #word offers tags as it is typed; Tab takes the first.
+            context.runOnClient(
+                    client -> {
+                        var screen = (EntityEncyclopediaScreen) client.gui.screen();
+                        var search = search(screen);
+                        screen.setFocused(search);
+                        search.setValue("#undea");
+                        check(
+                                screen.suggestionNames().contains("#undead"),
+                                "Typing #undea offers #undead: " + screen.suggestionNames());
+                    });
+            context.waitTick();
+            context.takeScreenshot("entity-tag-suggestions");
+            context.getInput().pressKey(GLFW.GLFW_KEY_TAB);
+            context.waitTick();
+            context.runOnClient(
+                    client -> {
+                        var screen = (EntityEncyclopediaScreen) client.gui.screen();
+                        check(
+                                search(screen).getValue().equals("#undead ")
+                                        && screen.suggestionNames().isEmpty(),
+                                "Tab completes the tag: " + search(screen).getValue());
+                        check(
+                                screen.shownRows().stream()
+                                        .noneMatch(row -> row.id().equals("minecraft:cow")),
+                                "The completed tag filters");
+                    });
             context.runOnClient(client -> client.gui.setScreen(null));
             checkLootCanBeWithheld(context, game);
         }

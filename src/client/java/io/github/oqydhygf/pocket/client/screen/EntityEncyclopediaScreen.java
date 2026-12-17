@@ -5,6 +5,7 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
 import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaProperty;
+import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaTags;
 import io.github.oqydhygf.pocket.client.encyclopedia.EntityEncyclopedia;
 import io.github.oqydhygf.pocket.client.encyclopedia.EntityMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.EntityNotes;
@@ -19,6 +20,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityType;
@@ -169,6 +171,11 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
     @Override
     protected boolean same(EntityEncyclopedia.Entry first, EntityEncyclopedia.Entry second) {
         return first.type() == second.type();
+    }
+
+    @Override
+    protected List<EncyclopediaTags.Suggestion> tagSuggestions(String word) {
+        return EncyclopediaTags.suggest(BuiltInRegistries.ENTITY_TYPE, word, 8);
     }
 
     @Override

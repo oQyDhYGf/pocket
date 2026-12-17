@@ -9,6 +9,7 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.flag.FeatureFlags;
 
 /** Entity facts checked against what the game does with each type, before and in a world. */
@@ -34,8 +35,9 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
                                     metric + " must say it needs a world");
                         }
                     check(
-                            EntityEncyclopedia.search(entries, "#undead", null).isEmpty(),
-                            "Tag search finds nothing before tags are bound");
+                            EntityEncyclopedia.search(entries, "#undead", null).size()
+                                    == entries.size(),
+                            "Without tags, a #word names no tag and filters nothing");
                 });
         try (TestSingleplayerContext game = GameTestSupport.createWorld(context)) {
             context.runOnClient(
@@ -140,6 +142,13 @@ public final class EntityPropertyAuditGameTest implements FabricClientGameTest {
         check(
                 EntityEncyclopedia.search(entries, "#minecraft:skeletons stray", null).size() == 1,
                 "Tag words combine with name words");
+        check(
+                EntityEncyclopedia.search(entries, "#undea", null).size() == entries.size(),
+                "A #word that names no tag yet filters nothing");
+        var offered = EncyclopediaTags.suggest(BuiltInRegistries.ENTITY_TYPE, "#undea", 8);
+        check(
+                !offered.isEmpty() && offered.getFirst().name().equals("#undead"),
+                "Typing #undea offers #undead first: " + offered);
     }
 
     private static void despawn(EntityEncyclopediaScreen screen, String name, double expected) {

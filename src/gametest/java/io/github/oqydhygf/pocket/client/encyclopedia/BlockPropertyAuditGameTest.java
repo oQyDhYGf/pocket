@@ -485,6 +485,12 @@ final class BlockPropertyAuditGameTest {
                         && logs.matches().stream()
                                 .noneMatch(match -> match.entry().block() == Blocks.CRIMSON_STEM),
                 "#logs_that_burn finds burnable logs only");
+        // #logs is a tag of its own, so it must not also pull in #logs_that_burn's members only.
+        var exact = index.search("#logs", Map.of(), false);
+        while (!exact.complete()) exact.advance();
+        check(
+                exact.matches().stream().allMatch(match -> match.report().tags().contains("#logs")),
+                "#logs matches the tag named exactly that");
         // Every state reads every new value, and every block that needs a tool has one.
         var missing = new ArrayList<String>();
         for (var entry : index.entries())

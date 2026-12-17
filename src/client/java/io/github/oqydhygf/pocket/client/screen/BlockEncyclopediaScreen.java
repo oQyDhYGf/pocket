@@ -8,6 +8,7 @@ import io.github.oqydhygf.pocket.client.encyclopedia.BlockEncyclopedia;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockReport;
 import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaProperty;
+import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaTags;
 import io.github.oqydhygf.pocket.client.encyclopedia.MetricValue;
 import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
 import io.github.oqydhygf.pocket.text.UiText;
@@ -196,6 +197,11 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
         return EncyclopediaCatalog.grouped(rows, descending).stream()
                 .map(group -> new Family<>(group.key(), group.label(), group.matches()))
                 .toList();
+    }
+
+    @Override
+    protected List<EncyclopediaTags.Suggestion> tagSuggestions(String word) {
+        return EncyclopediaTags.suggest(BuiltInRegistries.BLOCK, word, 8);
     }
 
     @Override

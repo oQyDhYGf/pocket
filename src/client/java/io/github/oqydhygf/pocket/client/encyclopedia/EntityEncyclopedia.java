@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityAttachment;
@@ -188,18 +189,29 @@ public final class EntityEncyclopedia {
      */
     public static List<Entry> search(List<Entry> entries, String query, Kind kind) {
         String[] words = query.toLowerCase(Locale.ROOT).trim().split("\\s+");
+        List<Predicate<Holder<EntityType<?>>>> tags = new ArrayList<>();
+        for (String word : words)
+            tags.add(
+                    EncyclopediaTags.tagWord(word)
+                            ? EncyclopediaTags.filter(BuiltInRegistries.ENTITY_TYPE, word)
+                            : null);
         return entries.stream()
                 .filter(entry -> kind == null || entry.kind() == kind)
                 .filter(
                         entry -> {
                             String text = entry.searchText();
-                            for (String word : words)
-                                if (EncyclopediaTags.tagWord(word)
-                                        ? !EncyclopediaTags.matches(
-                                                BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(
-                                                        entry.type()),
-                                                word)
-                                        : !text.contains(word)) return false;
+                            for (int i = 0; i < words.length; i++) {
+                                var tag = tags.get(i);
+                                // An unfinished #word filters nothing until it names a tag.
+                                boolean passes =
+                                        EncyclopediaTags.tagWord(words[i])
+                                                ? tag == null
+                                                        || tag.test(
+                                                                BuiltInRegistries.ENTITY_TYPE
+                                                                        .wrapAsHolder(entry.type()))
+                                                : text.contains(words[i]);
+                                if (!passes) return false;
+                            }
                             return true;
                         })
                 .toList();

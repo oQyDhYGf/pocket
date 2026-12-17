@@ -11,6 +11,7 @@ import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaProperty;
+import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaTags;
 import io.github.oqydhygf.pocket.client.encyclopedia.EntityMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.MetricValue;
 import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
@@ -30,6 +31,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -99,6 +101,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private int nameWidth, overflowLeft, overflowRight;
     private boolean needsSearch = true;
 
+    // Tags offered while a #word is typed; nothing filters by it until it names one.
+    private static final int SUGGESTION_HEIGHT = 14;
+    private List<EncyclopediaTags.Suggestion> suggestions = List.of();
+    private int suggestion;
+
     protected EncyclopediaScreen(Component title, Screen parent) {
         super(title);
         this.parent = parent;
@@ -150,6 +157,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     /** The columns a new table starts with; the reader can remove or replace each one. */
     protected List<? extends EncyclopediaProperty<?>> defaultColumns() {
+        return List.of();
+    }
+
+    /** Tags to offer for a #word being typed in the search. */
+    protected List<EncyclopediaTags.Suggestion> tagSuggestions(String word) {
         return List.of();
     }
 
@@ -253,13 +265,14 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                 CONTROL_HEIGHT,
                                 UiText.component("Search %s", noun())));
         search.setMaxLength(160);
-        search.setHint(UiText.component("Search %s or #tags…", noun()));
+        search.setHint(UiText.component("Name or #tag…"));
         search.setValue(query);
         search.setResponder(
                 value -> {
                     if (value.equals(query)) return;
                     query = value;
                     expandedFamilies.clear();
+                    updateSuggestions();
                     runSearch();
                 });
         clearSearch = addRenderableWidget(new SearchClearButton(search));
@@ -1177,6 +1190,14 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (suggestionsShown()) {
+            var box = suggestionBox();
+            if (box.containsPoint((int) event.x(), (int) event.y())) {
+                int index = ((int) event.y() - box.top() - 2) / SUGGESTION_HEIGHT;
+                if (index >= 0 && index < suggestions.size()) applySuggestion(index);
+                return true;
+            }
+        }
         boolean tableVisible = !compact || !detailsOpen;
         if (tableVisible
                 && event.y() >= headerY
@@ -1230,8 +1251,104 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return super.mouseScrolled(x, y, scrollX, scrollY);
     }
 
+    /** The #word being typed at the end of the search, or null. */
+    private String typedTag() {
+        if (query.isEmpty() || query.endsWith(" ")) return null;
+        String word = query.substring(query.lastIndexOf(' ') + 1);
+        return EncyclopediaTags.tagWord(word) ? word : null;
+    }
+
+    /** For tests: the tags offered for the #word being typed. */
+    public List<String> suggestionNames() {
+        return suggestions.stream().map(EncyclopediaTags.Suggestion::name).toList();
+    }
+
+    private void updateSuggestions() {
+        String word = typedTag();
+        suggestions = word == null ? List.of() : tagSuggestions(word);
+        suggestion = 0;
+    }
+
+    /** Puts the chosen tag in place of the word being typed, ready for the next word. */
+    private void applySuggestion(int index) {
+        String name = suggestions.get(index).name();
+        String before = query.substring(0, query.lastIndexOf(' ') + 1);
+        search.setValue(before + name + " ");
+        search.moveCursorToEnd(false);
+        suggestions = List.of();
+    }
+
+    private boolean suggestionsShown() {
+        return !suggestions.isEmpty() && search.visible && search.isFocused();
+    }
+
+    private ScreenRectangle suggestionBox() {
+        int width = Math.max(search.getWidth(), 180);
+        return new ScreenRectangle(
+                search.getX(),
+                search.getBottom() + 1,
+                width,
+                suggestions.size() * SUGGESTION_HEIGHT + 4);
+    }
+
+    private void drawSuggestions(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        if (!suggestionsShown()) return;
+        graphics.nextStratum();
+        var box = suggestionBox();
+        PocketStyle.panel(graphics, box.left(), box.top(), box.width(), box.height());
+        String word = typedTag();
+        for (int i = 0; i < suggestions.size(); i++) {
+            var tag = suggestions.get(i);
+            int y = box.top() + 2 + i * SUGGESTION_HEIGHT;
+            boolean hover =
+                    mouseX >= box.left()
+                            && mouseX < box.right()
+                            && mouseY >= y
+                            && mouseY < y + SUGGESTION_HEIGHT;
+            if (hover || i == suggestion)
+                graphics.fill(
+                        box.left() + 1,
+                        y,
+                        box.right() - 1,
+                        y + SUGGESTION_HEIGHT,
+                        PocketStyle.RAISED_HOVER);
+            // The tag in use, once the word names it exactly, is amber.
+            boolean exact = tag.name().equals(word);
+            String count = grouped(tag.size());
+            graphics.text(
+                    font,
+                    PocketStyle.fit(font, tag.name(), box.width() - 16 - font.width(count)),
+                    box.left() + 5,
+                    y + 3,
+                    exact ? AMBER : TEXT,
+                    false);
+            graphics.text(font, count, box.right() - 5 - font.width(count), y + 3, MUTED, false);
+        }
+    }
+
     @Override
     public boolean keyPressed(KeyEvent event) {
+        if (suggestionsShown()) {
+            switch (event.key()) {
+                case GLFW.GLFW_KEY_DOWN -> {
+                    suggestion = (suggestion + 1) % suggestions.size();
+                    return true;
+                }
+                case GLFW.GLFW_KEY_UP -> {
+                    suggestion = (suggestion + suggestions.size() - 1) % suggestions.size();
+                    return true;
+                }
+                case GLFW.GLFW_KEY_TAB, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                    applySuggestion(suggestion);
+                    return true;
+                }
+                case GLFW.GLFW_KEY_ESCAPE -> {
+                    suggestions = List.of();
+                    return true;
+                }
+                default -> {}
+            }
+        }
         if (event.key() == GLFW.GLFW_KEY_ESCAPE && detailsOpen) {
             closeDetails();
             return true;
@@ -1251,6 +1368,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         }
         if (detailsOpen && selected != null) drawDetailHeader(graphics, mouseX, mouseY);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
+        drawSuggestions(graphics, mouseX, mouseY);
     }
 
     /**
