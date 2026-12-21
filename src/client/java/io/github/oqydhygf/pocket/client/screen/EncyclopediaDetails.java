@@ -183,7 +183,6 @@ final class EncyclopediaDetails {
     private PocketList.Row shapeAndStateRow(BlockReport report) {
         List<Property<?>> properties = new ArrayList<>(report.state().getProperties());
         int previewWidth = Math.min(150, Math.max(90, details.getRowWidth() / 3));
-        int columns = Math.max(1, (details.getRowWidth() - previewWidth - 7) / 91);
         List<AbstractWidget> widgets = new ArrayList<>();
         ModelPreview preview =
                 ModelPreview.block(
@@ -195,9 +194,11 @@ final class EncyclopediaDetails {
                                         details.getY(),
                                         details.getWidth(),
                                         details.getHeight()));
+        Component resetLabel = UiText.component("Reset");
+        int resetWidth = Math.max(38, font.width(resetLabel) + 12);
         Button reset =
                 PocketStyle.button(
-                                UiText.component("Reset"),
+                                resetLabel,
                                 button -> {
                                     ModelPreview.resetView(ModelPreview.Kind.BLOCK);
                                     screen.selectState(
@@ -206,27 +207,36 @@ final class EncyclopediaDetails {
                                                     .block()
                                                     .defaultBlockState());
                                 })
-                        .bounds(0, 0, 38, CONTROL_HEIGHT)
+                        .bounds(0, 0, resetWidth, CONTROL_HEIGHT)
                         .tooltip(
                                 Tooltip.create(
                                         UiText.component(
                                                 "Restore this block's default state and the preview's view.")))
                         .build();
         widgets.add(reset);
+        int minControlWidth = 91;
         // Signs, torches and banners have a separate wall block; it shows as one more state.
         var forms = encyclopedia.variants().forms(screen.selectedBlock().entry());
         if (forms.size() > 1) {
             var entry = screen.selectedBlock().entry();
             var next = forms.get((forms.indexOf(entry) + 1) % forms.size());
             boolean wall = !entry.equals(forms.getFirst());
+            Component wallLabel = UiText.component(wall ? "on wall: true" : "on wall: false");
+            minControlWidth =
+                    Math.max(
+                            minControlWidth,
+                            Math.max(
+                                            font.width(UiText.component("on wall: true")),
+                                            font.width(UiText.component("on wall: false")))
+                                    + 12);
             widgets.add(
                     PocketStyle.button(
-                                    UiText.component(wall ? "on wall: true" : "on wall: false"),
+                                    wallLabel,
                                     button -> {
                                         screen.showBoxes = false;
                                         screen.requestState(next, next.block().defaultBlockState());
                                     })
-                            .bounds(0, 0, 90, CONTROL_HEIGHT)
+                            .bounds(0, 0, minControlWidth, CONTROL_HEIGHT)
                             .tooltip(Tooltip.create(UiText.component("Switch to %s", next.name())))
                             .build());
         }
@@ -235,14 +245,17 @@ final class EncyclopediaDetails {
             // Long lists, such as 16 rotations or 16 power levels, pick from a menu instead of
             // cycling through every value.
             if (property.getPossibleValues().size() > 4) {
+                minControlWidth =
+                        Math.max(minControlWidth, widestLabel(property) + 22);
                 widgets.add(stateDropdown(report.state(), property));
                 continue;
             }
+            minControlWidth = Math.max(minControlWidth, widestLabel(property) + 12);
             widgets.add(
                     PocketStyle.button(
                                     propertyLabel(report.state(), property),
                                     button -> screen.selectState(report.state().cycle(property)))
-                            .bounds(0, 0, 90, CONTROL_HEIGHT)
+                            .bounds(0, 0, minControlWidth, CONTROL_HEIGHT)
                             .tooltip(
                                     Tooltip.create(
                                             UiText.component(
@@ -250,6 +263,8 @@ final class EncyclopediaDetails {
                                                     nextValue(report.state(), property))))
                             .build());
         }
+        int availableWidth = details.getRowWidth() - previewWidth - 5;
+        int columns = Math.max(1, (availableWidth + 3) / (minControlWidth + 3));
         // Last, so the property buttons keep their indexes.
         widgets.add(preview);
         int rowHeight = Math.max(previewWidth + 4, 29 + ((controls + columns - 1) / columns) * 26);
@@ -264,7 +279,7 @@ final class EncyclopediaDetails {
                                     row.getContentY() + 2);
                             int x = row.getContentX() + previewWidth + 5,
                                     available = row.getContentWidth() - previewWidth - 5;
-                            reset.setX(row.getContentRight() - 39);
+                            reset.setX(row.getContentRight() - resetWidth - 1);
                             reset.setY(row.getContentY() + 2);
                             int controlWidth = (available - (columns - 1) * 3) / columns;
                             for (int i = 1; i < widgets.size() - 1; i++) {
@@ -359,6 +374,16 @@ final class EncyclopediaDetails {
 
     private static String coordinate(double value) {
         return MetricValue.format(value * 16);
+    }
+
+    private <T extends Comparable<T>> int widestLabel(Property<T> property) {
+        int widest = 0;
+        for (T value : property.getPossibleValues())
+            widest =
+                    Math.max(
+                            widest,
+                            font.width(property.getName() + ": " + property.getName(value)));
+        return widest;
     }
 
     private static <T extends Comparable<T>> Component propertyLabel(

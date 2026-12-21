@@ -261,6 +261,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                         UiText.mark("Measurement context"),
                                                         context()))
                                 .bounds(addButton.getX() - 4 - 19, 32, 19, CONTROL_HEIGHT)
+                                .tooltip(Tooltip.create(UiText.component("Measurement context")))
                                 .createNarration(ignored -> UiText.component("Measurement context"))
                                 .build());
         int searchWidth =
@@ -316,7 +317,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                         "Default state: a block's default state must pass every filter. Any state: one of its states must.")))
                                 .build());
 
-        headerY = countY + 12;
+        // Leave 2 px clear below Match: default/any state (height 18 starting at countY - 4).
+        headerY = countY + 16;
         int tableTop = headerY + HEADER_HEIGHT;
         table =
                 addRenderableWidget(
@@ -346,7 +348,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         button -> {
                                             if (selected == null) return;
                                             minecraft.keyboardHandler.setClipboard(id(selected));
-                                            button.setMessage(UiText.component("Copied"));
+                                            Component copied = UiText.component("Copied");
+                                            button.setMessage(copied);
+                                            minecraft.getNarrator().saySystemNow(copied);
                                         })
                                 .bounds(
                                         compact
@@ -1033,7 +1037,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         String command = selected == null ? null : giveCommand(selected);
         if (command == null || !canRun(command)) return;
         minecraft.player.connection.sendCommand(command);
-        give.setMessage(UiText.component(givenLabel()));
+        Component done = UiText.component(givenLabel());
+        give.setMessage(done);
+        minecraft.getNarrator().saySystemNow(done);
     }
 
     /** Whether the server lets the player run the command's root, such as /give with cheats. */
@@ -1268,7 +1274,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         if (value.available() && length && property.kind() == EncyclopediaProperty.Kind.NUMBER)
             shown += unitSuffix(property);
         // "~": the value changes when one spawns. Drops keep "*" for a condition.
-        if (varies && !note.isEmpty()) shown += " ~";
+        if (value.available() && varies && !note.isEmpty()) shown += " ~";
         String tooltip = property.description();
         if (!note.isEmpty()) tooltip = tooltip.isEmpty() ? note : tooltip + "\n" + note;
         return new EncyclopediaRows.Cell(property.label(), shown, color(property, value), tooltip);
@@ -1596,20 +1602,20 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         slot(graphics, x, y, 22);
         icon(graphics, selected, x + 3, y + 3);
         int textRight = give.getX() - 4;
-        graphics.text(
-                font,
-                PocketStyle.fit(font, name(selected), textRight - x - 27),
-                x + 27,
-                y + 2,
-                TEXT,
-                false);
-        graphics.text(
-                font,
-                PocketStyle.fit(font, id(selected).replace("minecraft:", ""), textRight - x - 27),
-                x + 27,
-                y + 13,
-                MUTED,
-                false);
+        int textWidth = Math.max(12, textRight - x - 27);
+        String entryName = name(selected);
+        String shownName = PocketStyle.fit(font, entryName, textWidth);
+        graphics.text(font, shownName, x + 27, y + 2, TEXT, false);
+        String fullId = id(selected);
+        String shortId = fullId.replace("minecraft:", "");
+        String shownId = PocketStyle.fit(font, shortId, textWidth);
+        graphics.text(font, shownId, x + 27, y + 13, MUTED, false);
+        if (mouseX >= x + 27 && mouseX < textRight && mouseY >= y && mouseY < y + 22) {
+            if (mouseY < y + 12 && !shownName.equals(entryName))
+                graphics.setTooltipForNextFrame(font, Component.literal(entryName), mouseX, mouseY);
+            else if (mouseY >= y + 12 && !shownId.equals(shortId))
+                graphics.setTooltipForNextFrame(font, Component.literal(fullId), mouseX, mouseY);
+        }
         Warning warning = warning(selected);
         if (warning != null && warningButton != null) {
             int wy = warningButton.getY();
