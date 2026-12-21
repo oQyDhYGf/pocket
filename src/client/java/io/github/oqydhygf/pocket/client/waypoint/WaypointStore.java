@@ -282,7 +282,14 @@ public final class WaypointStore {
         if (waypoints.removeIf(waypoint -> waypoint.id().equals(localId))) changed();
     }
 
+    // Beams, labels and the map query this every frame. Reuse the immutable projection
+    // until the store changes instead of sanitizing every shared name on each pass.
+    private int cachedRevision;
+    private @Nullable String cachedDimension;
+    private List<Waypoint> cachedWaypoints = List.of();
+
     public List<Waypoint> inDimension(String dimension) {
+        if (cachedRevision == revision && dimension.equals(cachedDimension)) return cachedWaypoints;
         List<Waypoint> out = new ArrayList<>();
         for (Waypoint waypoint : waypoints) {
             if (!sharedWaypoints.containsKey(waypoint.id())
@@ -293,7 +300,10 @@ public final class WaypointStore {
         for (SharedWaypoint shared : sharedWaypoints.values()) {
             if (shared.dimension().equals(dimension)) out.add(toWaypoint(shared));
         }
-        return out;
+        cachedDimension = dimension;
+        cachedRevision = revision;
+        cachedWaypoints = List.copyOf(out);
+        return cachedWaypoints;
     }
 
     public Optional<Waypoint> byId(String id) {

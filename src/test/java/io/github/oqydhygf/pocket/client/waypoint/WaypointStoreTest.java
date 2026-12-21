@@ -207,6 +207,8 @@ final class WaypointStoreTest {
         // Updating a shared waypoint only changes local visibility.
         Waypoint hidden = store.byId(sharedId.toString()).orElseThrow().withVisible(false);
         store.update(hidden);
+        assertTrue(store.inDimension("minecraft:the_nether").isEmpty());
+        assertTrue(store.inDimension("minecraft:overworld").contains(hidden));
         assertFalse(store.byId(sharedId.toString()).orElseThrow().visible());
         assertTrue(store.isSharedHidden(sharedId.toString()));
         // Personal remove never drops a shared waypoint.
@@ -242,6 +244,7 @@ final class WaypointStoreTest {
                         "Alex",
                         2L);
         assertTrue(store.applySharedUpsert(updated));
+        assertFalse(store.inDimension("minecraft:overworld").contains(hidden));
         assertEquals("Updated Hub", store.byId(sharedId.toString()).orElseThrow().name());
         assertFalse(store.byId(sharedId.toString()).orElseThrow().visible());
 
