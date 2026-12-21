@@ -6,12 +6,12 @@ import io.github.oqydhygf.pocket.map.MapServerConfig;
 import io.github.oqydhygf.pocket.map.MapServerService;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -42,28 +42,29 @@ public final class WaypointServerService {
                 Executors.newSingleThreadExecutor(
                         Thread.ofPlatform().daemon().name("pocket-shared-waypoint-save").factory());
 
+        private record Save(long revision, List<SharedWaypoint> waypoints) {}
+
+        private final AtomicReference<Save> pending = new AtomicReference<>();
+
         Session(Path file) {
             this.file = file;
         }
 
         void saveAsync() {
-            String json = registry.toJson();
-            try {
-                saver.execute(() -> registry.saveJson(file, json, Pocket.LOGGER::warn));
-            } catch (RejectedExecutionException ignored) {
-                registry.saveJson(file, json, Pocket.LOGGER::warn);
-            }
+            // Only the newest state needs writing while another save is in flight.
+            Save next = new Save(registry.revision(), registry.all());
+            if (pending.getAndSet(next) != null) return;
+            saver.execute(
+                    () -> {
+                        Save save = pending.getAndSet(null);
+                        String json = WaypointJson.writeShared(save.revision(), save.waypoints());
+                        registry.saveJson(file, json, Pocket.LOGGER::warn);
+                    });
         }
 
         void close() {
-            saver.shutdown();
-            try {
-                if (!saver.awaitTermination(5, TimeUnit.SECONDS)) {
-                    Pocket.LOGGER.warn("Timed out flushing shared waypoints to {}", file);
-                }
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-            }
+            // No more mutations after SERVER_STOPPED. Drain before another world can open.
+            saver.close();
         }
     }
 
