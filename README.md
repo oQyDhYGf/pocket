@@ -29,7 +29,7 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 - **2D Map** — Textured terrain with height shading, biome tinting, block light by day or night (following the world's time or fixed), a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint). Go to typed coordinates from the toolbar, set both zoom limits with the **2D map zoom** slider (1/128 to 128 pixels per block), and hold right-click and drag from one corner chunk to the other to select an area of chunks (a right click away from it clears it), which stays selected while you play in that world. The selection and the outline of the chunk under the cursor take their colors from **Selection color** and **Hover outline color**. With **Scan areas** on, the areas of saved scans appear in each scan's area color, with the chunks a scan has yet to check striped; each scan can be hidden from the map apart from its outline in game. Turn off **Record map** to stop saving the map, and see or clear the space this world's map takes, under Settings → Map → Recording.
 - **Minimap** — Local-only HUD minimap using saved and live-recorded 2D tiles (never requests chunks from the server), with configurable corner, size, zoom, north-up or player-up rotation, square or circular shape, and waypoint markers.
 - **3D Voxel View** — Tilt smoothly from 2D into a rotatable 3D view in singleplayer or on servers with Pocket installed.
-- **Waypoints** — Per-world waypoints with optional in-world markers and beams, plus clickable waypoint sharing in chat.
+- **Waypoints** — Per-world personal waypoints with optional in-world markers and beams, clickable waypoint sharing in chat, and server-synced shared waypoints when Pocket is installed on the server (with owner/operator edit permissions and per-player show/hide toggles).
 
 ### Command Tools
 - **Give & Summon** — Inventory-style builder for items (enchantments, trims, attributes, lore, custom icons) and entities (entity-specific NBT, equipment, effects, riders).
@@ -75,8 +75,9 @@ Pocket works client-side on vanilla servers using client estimates and local 2D 
 - Exact server-side entity positions, hitboxes, explosion rays, and entity data.
 - Server-streamed unseen and updated map chunks, a **map sync** that downloads every chunk the server has saved in a dimension in the background (with **Fast map sync** on, as fast as the server can read them), and the **3D map view**.
 - Mob drop chances in the entity encyclopedia, read from the server's loot tables (including data-pack changes).
+- **Shared waypoints** synced across Pocket players (stored in `data/pocket-shared-waypoints.json` on the server; personal waypoints and per-player visibility toggles stay local).
 
-On first start, the server creates `config/pocket/server.json`, and edits apply live. If the file cannot be read when the server starts, every server feature stays off until it is fixed; a broken edit while the server runs keeps the settings in use. The map features are limited to operators by default (the host of a singleplayer or LAN world counts as one); entity, explosion and drop data go to every player unless limited:
+On first start, the server creates `config/pocket/server.json`, and edits apply live. If the file cannot be read when the server starts, every server feature stays off until it is fixed; a broken edit while the server runs keeps the settings in use. The map features are limited to operators by default (the host of a singleplayer or LAN world counts as one); entity, explosion, drop and shared waypoint sync go to every player unless limited:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -87,6 +88,8 @@ On first start, the server creates `config/pocket/server.json`, and edits apply 
 | `allowEntitySync` / `entitySyncOperatorsOnly` | `true` / `false` | Send exact entity data, and piston and shulker box shapes, for what a player can already see. Who lit TNT or fired a projectile goes to operators only either way. |
 | `allowExplosionSync` / `explosionSyncOperatorsOnly` | `true` / `false` | Send what caused each explosion and which of its rays reach nearby entities. |
 | `allowLootSync` / `lootSyncOperatorsOnly` | `true` / `false` | Send mob drop chances from the loot tables, data-pack changes included. |
+| `allowWaypointSync` / `waypointSyncOperatorsOnly` | `true` / `false` | Sync shared waypoints between Pocket players on this server. |
+| `maxSharedWaypoints` | `256` | Maximum number of shared waypoints stored for this world (1–2048). |
 | `max3DAreaChunks` | `256` | Largest area, in chunks, the 3D view may show at once (1–1024). |
 | `mapFillChunksPerSecond` | `64` | Per-player rate for map chunks, shared with map sync, which only gets what the map view leaves (a fast sync skips the rate and goes ahead while the map view waits for it); checking an unchanged chunk costs ⅛, reading a region's header for a sync costs 1 (1–2048). |
 | `view3DChunksPerSecond` | `16` | Per-player rate for 3D chunks (1–512). |

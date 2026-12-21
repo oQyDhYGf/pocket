@@ -133,7 +133,7 @@
               <button data-shot="settings" aria-pressed="true">Ranges</button>
               <button data-shot="settings-pickup" aria-pressed="false" data-alt="Searching for Actual item pickup reveals the Piglin group. Both switches are green, and the range swatch is pink.">Search result</button>
             </span>
-            The green indicator at bottom left means the server has Pocket installed.
+            The green indicator at bottom left means the server has Pocket installed and allows all server data. An amber <strong>Server mod: limited</strong> means the server runs Pocket but restricts some features (explosions, entity data or mob drops).
           </figcaption>
         </figure>
         <p><strong>Reset tab</strong> restores the defaults for one category. <strong>Undo reset</strong> brings your values back.</p>
@@ -260,7 +260,7 @@
           <img src="../assets/shots/map-menu.webp" width="864" height="468" loading="lazy" alt="Map menu at X −5, Y 10, Z 1. Create waypoint here is the first action, directly below the coordinates.">
           <figcaption>Check the coordinates above the menu before creating a waypoint.</figcaption>
         </figure>
-        <p>Right-click a waypoint to edit it, share it in chat, show or hide it in the world, teleport to it, copy its coordinates or delete it.</p>
+        <p>Right-click a waypoint to edit it, share it in chat, show or hide it in the world, teleport to it, copy its coordinates or delete it. For a server-shared waypoint, only its owner or an operator can delete it.</p>
 
         <h3 id="map-selection"><a class="anchor" href="#map-selection">Selecting chunks</a></h3>
         <p>Hold right-click on one corner chunk and drag to the opposite corner to select the chunks between them. The selection stays while you play in that world. Right-click away from it to clear it.</p>
@@ -309,6 +309,14 @@
           <img src="../assets/shots/waypoint-chat.webp" width="824" height="100" loading="lazy" alt="Alex writes Meet at followed by a blue Cabin waypoint link at 0, 13, 11.">
           <figcaption>Click the blue flag or the name to save Cabin.</figcaption>
         </figure>
+        <p>On a server running Pocket, you can also share waypoints directly with other Pocket players when allowed by <a href="#server-config">server settings</a>:</p>
+        <ul>
+          <li>Turn on <strong>Share with server</strong> when creating a waypoint, or open an existing local waypoint and choose <strong>Share to server</strong>. Your local copy is removed once the server confirms it, so a rejected change never loses it.</li>
+          <li>The waypoint list labels synced entries <strong>Shared · &lt;owner&gt;</strong> and displays the server’s usage (such as <strong>Shared: 3/256</strong>) in the header.</li>
+          <li>Only the owner or an operator can edit, delete, or click <strong>Make local</strong> (which removes it from the server and keeps a local copy). Other players can still view it, find it on the map, share it in chat, copy its coordinates and teleport if allowed.</li>
+          <li><strong>Show in game</strong> on a shared waypoint stays local to your client, so hiding a marker only hides it for you.</li>
+        </ul>
+        <p>Personal waypoints and your local visibility choices for shared waypoints are saved in <code>config/pocket/waypoints/</code>. Shared waypoints are stored on the server in <code>data/pocket-shared-waypoints.json</code> and cleared from memory when you disconnect or switch worlds.</p>
 
         <h3 id="minimap"><a class="anchor" href="#minimap">Minimap</a></h3>
         <p>Turn on <strong>Minimap</strong> in Settings → Map → Minimap to keep a small map on your HUD, or bind the <strong>Toggle minimap</strong> key under Controls → Pocket. The minimap reads only saved and live-recorded 2D tiles and never requests chunks from the server. It hides automatically when a screen is open or the HUD is hidden, and it follows <strong>2D map style</strong>, <strong>2D map time</strong> and <strong>Show Nether caverns</strong>.</p>
@@ -688,10 +696,11 @@
           <li>Exact entity positions, hitboxes, explosion rays and entity data, instead of client estimates.</li>
           <li>Map chunks players haven't explored and updates to ones they have, <a href="#map-sync">map sync</a>, and the <a href="#map-3d">3D view</a>.</li>
           <li><a href="#mob-drops">Mob drop chances</a> from the server's loot tables, data packs included.</li>
+          <li><a href="#waypoints">Shared waypoints</a> synced between Pocket players (stored in <code>data/pocket-shared-waypoints.json</code>; personal waypoints stay local).</li>
         </ul>
 
         <h3 id="server-config"><a class="anchor" href="#server-config">Settings</a></h3>
-        <p>On first start, the server creates <code>config/pocket/server.json</code>. Edits to it apply while the server runs. The map features are for operators only by default; the host of a singleplayer or LAN world counts as one. Entity, explosion and drop data go to every player unless you limit them.</p>
+        <p>On first start, the server creates <code>config/pocket/server.json</code>. Edits to it apply while the server runs. The map features are for operators only by default; the host of a singleplayer or LAN world counts as one. Entity, explosion, drop and shared waypoint sync go to every player unless you limit them.</p>
         <div class="table-scroll">
           <table class="config stack">
             <thead>
@@ -712,6 +721,9 @@
               <tr><th scope="row"><code>explosionSyncOperatorsOnly</code></th><td data-label="Default"><code>false</code></td><td>Limit explosion data to operators.</td></tr>
               <tr><th scope="row"><code>allowLootSync</code></th><td data-label="Default"><code>true</code></td><td>Send mob drop chances from the loot tables, data packs included.</td></tr>
               <tr><th scope="row"><code>lootSyncOperatorsOnly</code></th><td data-label="Default"><code>false</code></td><td>Limit mob drop chances to operators.</td></tr>
+              <tr><th scope="row"><code>allowWaypointSync</code></th><td data-label="Default"><code>true</code></td><td>Sync shared waypoints between Pocket players on this server.</td></tr>
+              <tr><th scope="row"><code>waypointSyncOperatorsOnly</code></th><td data-label="Default"><code>false</code></td><td>Limit viewing and changing shared waypoints to operators.</td></tr>
+              <tr><th scope="row"><code>maxSharedWaypoints</code></th><td data-label="Default"><code>256</code></td><td>Maximum number of shared waypoints stored for this world (1–2048).</td></tr>
               <tr><th scope="row"><code>max3DAreaChunks</code></th><td data-label="Default"><code>256</code></td><td>The largest area, in chunks, the 3D view may show at once (1–1024).</td></tr>
               <tr><th scope="row"><code>mapFillChunksPerSecond</code></th><td data-label="Default"><code>64</code></td><td>Map chunks per second for each player, shared with map sync, which gets what the map view leaves (1–2048). Checking an unchanged chunk costs ⅛; reading a region's header for a sync costs 1. A fast sync skips this rate.</td></tr>
               <tr><th scope="row"><code>view3DChunksPerSecond</code></th><td data-label="Default"><code>16</code></td><td>3D chunks per second for each player (1–512).</td></tr>
@@ -747,7 +759,7 @@
         <p>Check that <strong>Minimap</strong> is enabled in Settings → Map → Minimap, that no menu or screen is open, and that the HUD isn't hidden. Because the minimap is local-only, blank areas simply haven't been recorded yet or loaded into your saved 2D map.</p>
 
         <h3 id="help-drops">Mob drops are missing</h3>
-        <p>Join a world and check that the server runs Pocket. If the entry says <strong>No loot table</strong> or the table is empty, the mob may only drop equipment or items controlled by game code. See <a href="#mob-drops">Mob drops</a>.</p>
+        <p>Join a world and check that the server runs Pocket. If it says <strong>This server does not share drop chances with you</strong>, an admin has restricted loot sync in <a href="#server-config"><code>server.json</code></a>. If the entry says <strong>No loot table</strong> or the table is empty, the mob may only drop equipment or items controlled by game code. See <a href="#mob-drops">Mob drops</a>.</p>
 
         <h3 id="help-teleport">Teleport here is greyed out</h3>
         <p>Teleporting needs cheats or operator permission. To another dimension, use <code>/execute</code> instead.</p>
