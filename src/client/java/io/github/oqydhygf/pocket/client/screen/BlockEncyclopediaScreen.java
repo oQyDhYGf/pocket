@@ -37,9 +37,6 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
     /** Counts what Any state would match when the default states match nothing. */
     private BlockEncyclopedia.Search anyStateJob;
 
-    /** The state the table matched, which the details return to after exploring states. */
-    private BlockEncyclopedia.Match matched;
-
     boolean showBoxes;
     private EncyclopediaDetails detailRows;
     private BlockState pendingState;
@@ -206,7 +203,6 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
 
     @Override
     protected void rowSelected(BlockEncyclopedia.Match row) {
-        matched = row;
         showBoxes = false;
         pendingState = null;
         pendingEntry = null;
@@ -228,9 +224,14 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
                 UiText.text("This state is outside the filters."),
                 UiText.mark("Back to match"),
                 () -> {
-                    if (matched != null && same(matched, row)) {
-                        selected = matched;
+                    // Filtering can change which state of this same block matched.
+                    for (var match : shownRows()) {
+                        if (!same(match, row)) continue;
+                        pendingState = null;
+                        pendingEntry = null;
+                        selected = match;
                         refreshDetailsInPlace();
+                        return;
                     }
                 });
     }

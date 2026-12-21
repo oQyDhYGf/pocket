@@ -494,7 +494,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         setVisible(detailVisible, details, closeDetails, copyId, give);
         updateGive();
         for (Button button : jumpButtons) setVisible(detailVisible, button);
-        if (warningButton != null) setVisible(detailVisible, warningButton);
+        if (warningButton != null) {
+            warningButton.visible = detailVisible;
+            warningButton.active = detailVisible && searchComplete();
+        }
     }
 
     private static void setVisible(boolean visible, AbstractWidget... widgets) {
@@ -870,6 +873,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         layoutColumns();
         rebuildHeaderButtonsIfChanged();
         shown = sorted(results());
+        if (warningButton != null) warningButton.active = warningButton.visible && searchComplete();
         // A search fills in over several ticks, so only a finished one can drop the selection.
         if (selected != null
                 && searchComplete()

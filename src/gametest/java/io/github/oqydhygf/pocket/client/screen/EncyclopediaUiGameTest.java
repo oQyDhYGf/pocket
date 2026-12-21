@@ -397,6 +397,23 @@ public final class EncyclopediaUiGameTest {
                                         .state()
                                         .getValue(BlockStateProperties.LIT),
                                 "Back to match restores the matching state"));
+        context.runOnClient(
+                client ->
+                        blocks(client)
+                                .setFilter(BlockMetric.LIGHT, new PropertyFilter(null, null, 0.0)));
+        waitIndexed(context);
+        context.clickScreenButton("Back to match");
+        context.runOnClient(
+                client -> {
+                    var screen = blocks(client);
+                    check(
+                            !screen.selectedBlock()
+                                            .report()
+                                            .state()
+                                            .getValue(BlockStateProperties.LIT)
+                                    && screen.warning(screen.selectedBlock()) == null,
+                            "Back to match follows the new filter while details stay open");
+                });
     }
 
     /** The section the reader is in stays when another entry opens; long state lists use menus. */
