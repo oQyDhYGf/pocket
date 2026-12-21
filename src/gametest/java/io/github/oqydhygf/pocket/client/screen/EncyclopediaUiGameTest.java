@@ -6,10 +6,12 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.fullscre
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
+import io.github.oqydhygf.pocket.client.encyclopedia.CollisionGeometry;
 import io.github.oqydhygf.pocket.client.encyclopedia.EntityEncyclopedia;
 import io.github.oqydhygf.pocket.client.encyclopedia.EntityMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
 import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
+import io.github.oqydhygf.pocket.config.PocketSettings;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.components.Button;
@@ -41,6 +43,20 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(
                 client -> {
                     var screen = blocks(client);
+                    var unit = PocketClient.settings().blockLengthUnit;
+                    String before = unit.get();
+                    try {
+                        unit.edit(PocketSettings.UNIT_BLOCKS);
+                        var gaps =
+                                new CollisionGeometry.FaceGaps(
+                                        java.util.List.of(0.0, 4.0, 12.0), 0);
+                        check(
+                                EncyclopediaScreen.display(BlockMetric.TOP_GAP, gaps.value())
+                                        .equals("0, 0.25, 0.75"),
+                                "Changing units preserves individual surfaces");
+                    } finally {
+                        unit.edit(before);
+                    }
                     check(!screen.detailsOpen(), "The table starts without details");
                     check(
                             screen.visibleColumns().equals(defaults),

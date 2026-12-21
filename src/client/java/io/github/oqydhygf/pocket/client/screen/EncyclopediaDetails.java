@@ -108,7 +108,8 @@ final class EncyclopediaDetails {
                                     "Open face area: %s%%\nFull boundary face: %s\n%s",
                                     MetricValue.format(gaps.openFraction() * 100),
                                     UiText.text(report.fullFace(direction) ? "yes" : "no"),
-                                    gaps.value().display())));
+                                    gaps.value().display()
+                                            + (gaps.pixels().isEmpty() ? "" : " px"))));
         }
         Button expand =
                 PocketStyle.disclosureButton(

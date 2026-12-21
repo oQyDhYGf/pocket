@@ -693,6 +693,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         ? pixels(property)
                         : !pixels(property);
         if (native_) return value.display();
+        if (!value.samples().isEmpty())
+            return String.join(
+                    ", ",
+                    value.samples().stream().map(sample -> number(property, sample)).toList());
         return value.min() == value.max()
                 ? number(property, value.min())
                 : number(property, value.min()) + "–" + number(property, value.max());
