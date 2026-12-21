@@ -60,9 +60,9 @@ public final class EncyclopediaUiGameTest {
                             "Sorting must leave the column order alone");
                 });
 
-        // "+ Add" opens a checklist: checking adds the column at once, and it stays open.
+        // "Columns" opens a checklist: checking adds the column at once, and it stays open.
         // Description search: "piston" finds Movable, whose label does not say it.
-        context.clickScreenButton("+ Add");
+        context.clickScreenButton("Columns");
         context.waitForScreen(PropertyPickerScreen.class);
         context.runOnClient(
                 client -> {
@@ -97,22 +97,62 @@ public final class EncyclopediaUiGameTest {
         context.clickScreenButton("Done");
         context.waitForScreen(BlockEncyclopediaScreen.class);
 
-        // A plain column has no chip: the ▾ at its header's left opens its editor.
+        // "+ Filter" jumps straight into a property's filter editor without toggling columns.
+        context.clickScreenButton("+ Filter");
+        context.waitForScreen(PropertyPickerScreen.class);
         context.runOnClient(
-                client ->
-                        check(
-                                client.gui.screen().children().stream()
-                                        .noneMatch(
-                                                widget ->
-                                                        widget instanceof PropertyChip chip
-                                                                && chip.property()
-                                                                        == BlockMetric.MOVABLE),
-                                "A plain column repeats as no chip"));
+                client -> {
+                    check(
+                            client.gui.screen().getTitle().getString().equals("Filter"),
+                            "+ Filter opens the filter property picker");
+                    checkLayout(client.gui.screen());
+                });
+        context.takeScreenshot("encyclopedia-filter-picker");
+        context.runOnClient(
+                client -> GameTestSupport.search(client.gui.screen()).setValue("flammable"));
+        GameTestSupport.clickButton(context, BlockMetric.FLAMMABLE.label());
+        context.waitForScreen(PropertyEditorScreen.class);
+        context.clickScreenButton("Yes");
+        context.runOnClient(
+                client -> {
+                    var screen = (BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen());
+                    check(
+                            screen.filter(BlockMetric.FLAMMABLE).flag() == Boolean.TRUE
+                                    && !screen.isColumn(BlockMetric.FLAMMABLE),
+                            "A new flag filter stays chip-only until shown as a column");
+                });
+        context.clickScreenButton("Remove");
+        context.waitForScreen(BlockEncyclopediaScreen.class);
+
+        // A plain column has no chip: the always-visible filter icon opens its editor, and both
+        // header buttons are keyboard-focusable.
         double[] menu =
                 context.computeOnClient(
                         client -> {
+                            check(
+                                    client.gui.screen().children().stream()
+                                            .noneMatch(
+                                                    widget ->
+                                                            widget instanceof PropertyChip chip
+                                                                    && chip.property()
+                                                                            == BlockMetric.MOVABLE),
+                                    "A plain column repeats as no chip");
                             // First, so it shows however narrow the table is.
                             blocks(client).moveProperty(BlockMetric.MOVABLE, -3);
+                            check(
+                                    client.gui.screen().children().stream()
+                                            .anyMatch(
+                                                    widget ->
+                                                            widget instanceof Button button
+                                                                    && button.visible
+                                                                    && button.getMessage()
+                                                                            .getString()
+                                                                            .equals(
+                                                                                    "Filter "
+                                                                                            + BlockMetric
+                                                                                                    .MOVABLE
+                                                                                                    .label())),
+                                    "Every visible column has a focusable filter icon button");
                             var point = blocks(client).headerMenu(BlockMetric.MOVABLE);
                             var window = client.getWindow();
                             return new double[] {
@@ -130,6 +170,18 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(
                 client -> {
                     checkLayout(client.gui.screen());
+                    check(
+                            client.gui.screen().children().stream()
+                                    .noneMatch(
+                                            widget ->
+                                                    widget instanceof Button button
+                                                            && (button.getMessage()
+                                                                            .getString()
+                                                                            .equals("No first")
+                                                                    || button.getMessage()
+                                                                            .getString()
+                                                                            .equals("Yes first"))),
+                            "Sort controls live on the column headers, not inside the editor");
                     var screen = (BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen());
                     check(
                             screen.filter(BlockMetric.MOVABLE).flag() == Boolean.TRUE
@@ -193,8 +245,27 @@ public final class EncyclopediaUiGameTest {
         // Long option lists, such as the 62 map colors, scroll inside the editor.
         context.runOnClient(client -> blocks(client).editProperty(BlockMetric.MAP_COLOR));
         context.waitForScreen(PropertyEditorScreen.class);
-        context.runOnClient(client -> checkLayout(client.gui.screen()));
+        context.runOnClient(
+                client -> {
+                    checkLayout(client.gui.screen());
+                    check(
+                            client.gui.screen().children().stream()
+                                    .anyMatch(
+                                            widget ->
+                                                    widget instanceof Button button
+                                                            && button.getMessage()
+                                                                    .getString()
+                                                                    .equals("Hide these instead")),
+                            "Long choice lists use the same 'Hide these instead' label");
+                });
         context.takeScreenshot("encyclopedia-choice-editor");
+        context.clickScreenButton("Remove");
+
+        // Tool needed for drops: check compact choice editor without description prose or Sort.
+        context.runOnClient(client -> blocks(client).editProperty(BlockMetric.TIER));
+        context.waitForScreen(PropertyEditorScreen.class);
+        context.runOnClient(client -> checkLayout(client.gui.screen()));
+        fullscreenShots(context, "encyclopedia-tier-editor");
         context.clickScreenButton("Remove");
 
         // More columns than fit: the rest scroll sideways.

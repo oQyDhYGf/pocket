@@ -123,29 +123,25 @@ public final class EncyclopediaInteractionGameTest {
         waitIndexed(context);
         context.runOnClient(client -> GameTestSupport.checkLayout(client.gui.screen()));
         context.takeScreenshot("block-encyclopedia-filter-chips");
-        // The × at a chip's end removes it; the rest of the chip edits it.
+        // The companion × button removes the property as its own focusable control.
         double[] remove =
                 context.computeOnClient(
                         client -> {
-                            var chip =
+                            var button =
                                     client.gui.screen().children().stream()
-                                            .filter(PropertyChip.class::isInstance)
-                                            .map(PropertyChip.class::cast)
+                                            .filter(PropertyChip.RemoveButton.class::isInstance)
+                                            .map(PropertyChip.RemoveButton.class::cast)
                                             .filter(
                                                     widget ->
-                                                            widget.getMessage()
-                                                                    .getString()
-                                                                    .startsWith(
-                                                                            BlockMetric.LIGHT
-                                                                                    .label()))
+                                                            widget.property() == BlockMetric.LIGHT)
                                             .findFirst()
                                             .orElseThrow();
                             var window = client.getWindow();
                             return new double[] {
-                                (chip.getRight() - 5.0)
+                                (button.getX() + button.getWidth() / 2.0)
                                         * window.getScreenWidth()
                                         / window.getGuiScaledWidth(),
-                                (chip.getY() + 9.0)
+                                (button.getY() + button.getHeight() / 2.0)
                                         * window.getScreenHeight()
                                         / window.getGuiScaledHeight()
                             };

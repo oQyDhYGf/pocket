@@ -102,8 +102,7 @@ public final class LootDropsGameTest implements FabricClientGameTest {
             context.runOnClient(client -> details(client.gui.screen()).setScrollAmount(440));
             context.waitTick();
             context.takeScreenshot("zombie-attributes");
-            context.runOnClient(
-                    client -> details(client.gui.screen()).setScrollAmount(Integer.MAX_VALUE));
+            jumpToSection(context, "Spawning");
             context.waitTick();
             context.takeScreenshot("zombie-spawning");
             // The open encyclopedia pauses a singleplayer world, and drops must not wait for it.

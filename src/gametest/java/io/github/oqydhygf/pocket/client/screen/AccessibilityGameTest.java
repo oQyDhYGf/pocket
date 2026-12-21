@@ -166,7 +166,14 @@ final class AccessibilityGameTest {
                                     .noneMatch(
                                             child ->
                                                     child instanceof ReadableText reading
-                                                            && reading.visible),
+                                                            && reading.visible
+                                                            && (reading.getMessage()
+                                                                            .getString()
+                                                                            .contains(
+                                                                                    "Min is above max.")
+                                                                    || reading.getMessage()
+                                                                            .getString()
+                                                                            .contains("Using"))),
                             "Correcting the bound must dismiss validation feedback");
                     topField(client.gui.screen(), "Hardness maximum").setValue("NaN");
                     checkFeedback(client.gui.screen(), "Enter a finite number.");
