@@ -330,7 +330,9 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
         for (var row : details.children()) {
             Object key = row.focusKey();
             if (EncyclopediaDrops.HEADER_KEY.equals(key)) headerStart = y;
-            else if (headerStart >= 0 && key instanceof String text && text.startsWith("section:")) {
+            else if (headerStart >= 0
+                    && key instanceof String text
+                    && text.startsWith("section:")) {
                 dropsEnd = y;
                 break;
             }
@@ -345,7 +347,7 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
                 top,
                 details.getRight() - 7,
                 top + height,
-                PocketStyle.SURFACE);
+                PocketStyle.SURFACE | 0xFF000000);
         graphics.fill(
                 details.getX() + 1,
                 top + height - 1,
