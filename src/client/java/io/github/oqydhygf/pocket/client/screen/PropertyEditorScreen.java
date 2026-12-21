@@ -45,6 +45,9 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     /** Choice rows that fit this window, at most {@link #MAX_CHOICE_ROWS}. */
     private int choiceRows = MAX_CHOICE_ROWS;
 
+    /** Choice columns shown side by side (wider for long lists like map colors). */
+    private int choiceColumns = 2;
+
     private String optionQuery = "";
 
     /** Keeps focus on the column arrow button after rebuilding for a move. */
@@ -77,8 +80,12 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         return description.isEmpty() ? suffix : description + "\n" + suffix;
     }
 
+    private int choiceRowCount() {
+        return (property.options().size() + choiceColumns - 1) / choiceColumns;
+    }
+
     private boolean choicesScroll() {
-        return (property.options().size() + 1) / 2 > choiceRows;
+        return choiceRowCount() > choiceRows;
     }
 
     /** Extra spacing below choice buttons before "Hide these instead". */
@@ -111,16 +118,34 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                     + (tight ? 1 : hideGap())
                                     + CONTROL_HEIGHT
                                     + 2
-                            : (property.options().size() + 1) / 2 * step
-                                    + hideGap()
-                                    + CONTROL_HEIGHT
-                                    + 2;
+                            : choiceRowCount() * step + hideGap() + CONTROL_HEIGHT + 2;
         };
     }
 
     @Override
     protected void init() {
-        int panel = Math.min(width - 20, 300);
+        int labelOffset =
+                8
+                        + List.of("Filter", "Column").stream()
+                                .mapToInt(label -> font.width(UiText.component(label)))
+                                .max()
+                                .orElse(0);
+        boolean wideChoices =
+                property.kind() == EncyclopediaProperty.Kind.CHOICE
+                        && property.options().size() > 8;
+        int panel = Math.min(width - 20, wideChoices ? 520 : 300);
+        int estimatedInner = panel - 24 - labelOffset;
+        if (wideChoices) {
+            int widestOption =
+                    property.options().stream()
+                            .mapToInt(option -> font.width(UiText.component(option)))
+                            .max()
+                            .orElse(60);
+            int minOptionWidth = Math.clamp(widestOption + 14, 72, 136);
+            choiceColumns = Math.clamp((estimatedInner + 4) / (minOptionWidth + 4), 2, 4);
+        } else {
+            choiceColumns = 2;
+        }
         boolean tight = this.height < 210;
         int step = tight ? CONTROL_HEIGHT + 2 : CONTROL_HEIGHT + 4;
         int topY = tight ? 25 : 30;
@@ -134,7 +159,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                         + CONTROL_HEIGHT
                         + footerPad
                         + (tight ? 2 : 4);
-        int nonScrollingChoiceRows = (property.options().size() + 1) / 2;
+        int nonScrollingChoiceRows = choiceRowCount();
         int nonScrollingHeight =
                 fixed + nonScrollingChoiceRows * step + hideGap() + CONTROL_HEIGHT + 2;
         boolean needsScroll =
@@ -155,13 +180,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
 
         // Labels sit in a column on the left; every control starts at the same edge.
         labelX = panelX + 12;
-        int x =
-                labelX
-                        + 8
-                        + List.of("Filter", "Column").stream()
-                                .mapToInt(label -> font.width(UiText.component(label)))
-                                .max()
-                                .orElse(0);
+        int x = labelX + labelOffset;
         int inner = panelX + panelWidth - 12 - x;
 
         String info = descriptionTooltip();
@@ -245,7 +264,8 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
             }
             case CHOICE -> {
                 var options = property.options();
-                int columnWidth = (inner - 4) / 2;
+                int cols = choiceColumns;
+                int columnWidth = (inner - (cols - 1) * 4) / cols;
                 List<Button> buttons = new ArrayList<>();
                 for (int i = 0; i < options.size(); i++) {
                     int option = i;
@@ -262,11 +282,12 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                 if (!choicesScroll()) {
                     for (int i = 0; i < buttons.size(); i++) {
                         buttons.get(i)
-                                .setPosition(x + (i % 2) * (columnWidth + 4), y + (i / 2) * step);
+                                .setPosition(
+                                        x + (i % cols) * (columnWidth + 4), y + (i / cols) * step);
                         addRenderableWidget(buttons.get(i));
                     }
                     if (!buttons.isEmpty()) defaultFocus = buttons.getFirst();
-                    y += (options.size() + 1) / 2 * step;
+                    y += choiceRowCount() * step;
                 } else {
                     // Option search sits inside the choice area, clearly separated from "Filter".
                     EditBox find =
@@ -295,18 +316,19 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                             optionQuery, UiText.text(options.get(i))))
                                         shown.add(buttons.get(i));
                                 List<PocketList.Row> listRows = new ArrayList<>();
-                                for (int i = 0; i < shown.size(); i += 2) {
-                                    var pair =
+                                for (int i = 0; i < shown.size(); i += cols) {
+                                    var rowButtons =
                                             List.copyOf(
                                                     shown.subList(
-                                                            i, Math.min(i + 2, shown.size())));
+                                                            i, Math.min(i + cols, shown.size())));
                                     listRows.add(
                                             new PocketList.Row(
                                                     LIST_STEP,
-                                                    pair,
+                                                    rowButtons,
                                                     row -> {
-                                                        for (int j = 0; j < pair.size(); j++)
-                                                            pair.get(j)
+                                                        for (int j = 0; j < rowButtons.size(); j++)
+                                                            rowButtons
+                                                                    .get(j)
                                                                     .setPosition(
                                                                             row.getContentX()
                                                                                     + j
