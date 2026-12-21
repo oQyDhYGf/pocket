@@ -65,25 +65,18 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
         return List.of(BlockMetric.HARDNESS, BlockMetric.BLAST_RESISTANCE, BlockMetric.LIGHT);
     }
 
-    /** What players look up most: mining, explosions, light, pistons, shape and redstone. */
     @Override
-    protected List<? extends EncyclopediaProperty<?>> featuredProperties() {
+    protected List<String> pickerCategories() {
         return List.of(
-                BlockMetric.HARDNESS,
-                BlockMetric.BLAST_RESISTANCE,
-                BlockMetric.TOOL,
-                BlockMetric.TIER,
-                BlockMetric.LIGHT,
-                BlockMetric.MOVABLE,
-                BlockMetric.FULL_CUBE,
-                BlockMetric.TOP_SUPPORT,
-                BlockMetric.HEIGHT,
-                BlockMetric.CONDUCTIVE,
-                BlockMetric.EMITS_POWER,
-                BlockMetric.SPAWNABLE,
-                BlockMetric.FLAMMABLE,
-                BlockMetric.WATERLOGGABLE,
-                BlockMetric.FALLING);
+                UiText.mark("Mining"),
+                UiText.mark("Shape"),
+                UiText.mark("Support"),
+                UiText.mark("Pistons & updates"),
+                UiText.mark("Movement & fluids"),
+                UiText.mark("Fire"),
+                UiText.mark("Redstone"),
+                UiText.mark("Light"),
+                UiText.mark("Mobs & misc"));
     }
 
     @Override

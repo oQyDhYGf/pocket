@@ -87,7 +87,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     private EditBox search;
     private SearchClearButton clearSearch;
-    private Button columnsButton, filterButton, matchButton, infoButton;
+    private Button propertiesButton, matchButton, infoButton;
     private final List<Button> chips = new ArrayList<>();
     private final List<HeaderButton> headerButtons = new ArrayList<>();
     private List<Object> headerLayoutKey = List.of();
@@ -177,9 +177,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return List.of();
     }
 
-    /** Properties the picker lists first, most useful first. */
-    protected List<? extends EncyclopediaProperty<?>> featuredProperties() {
-        return defaultColumns();
+    /** Category order shown as chips and section headers in the property picker. */
+    protected List<String> pickerCategories() {
+        return List.of();
     }
 
     /** Families to fold rows into when sorted by name, or null for none. */
@@ -284,25 +284,17 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             for (var property : defaultColumns()) chosen.put(property, true);
         }
         int right = left + panelWidth;
-        Component columnsLabel = UiText.component("Columns");
-        int columnsWidth = Math.max(48, font.width(columnsLabel) + 14);
-        columnsButton =
+        Component propertiesLabel = UiText.component("Properties");
+        int propertiesWidth = Math.max(54, font.width(propertiesLabel) + 14);
+        propertiesButton =
                 addRenderableWidget(
-                        PocketStyle.button(columnsLabel, button -> pickProperty())
-                                .bounds(right - columnsWidth, 32, columnsWidth, CONTROL_HEIGHT)
-                                .tooltip(Tooltip.create(UiText.component("Choose table columns")))
-                                .build());
-        Component filterLabel = UiText.component("+ Filter");
-        int filterWidth = Math.max(48, font.width(filterLabel) + 14);
-        filterButton =
-                addRenderableWidget(
-                        PocketStyle.button(filterLabel, button -> pickFilter())
+                        PocketStyle.button(propertiesLabel, button -> pickProperty())
                                 .bounds(
-                                        columnsButton.getX() - 4 - filterWidth,
+                                        right - propertiesWidth,
                                         32,
-                                        filterWidth,
+                                        propertiesWidth,
                                         CONTROL_HEIGHT)
-                                .tooltip(Tooltip.create(UiText.component("Add or edit a filter")))
+                                .tooltip(Tooltip.create(UiText.component("Columns and filters")))
                                 .build());
         // "?" sits with the other table tools, clear of the details.
         infoButton =
@@ -314,7 +306,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                         this,
                                                         UiText.mark("Measurement context"),
                                                         context()))
-                                .bounds(filterButton.getX() - 4 - 19, 32, 19, CONTROL_HEIGHT)
+                                .bounds(propertiesButton.getX() - 4 - 19, 32, 19, CONTROL_HEIGHT)
                                 .tooltip(Tooltip.create(UiText.component("Measurement context")))
                                 .createNarration(ignored -> UiText.component("Measurement context"))
                                 .build());
@@ -494,7 +486,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private void updateVisibility() {
         boolean tableVisible = !compact || !detailsOpen;
         boolean detailVisible = detailsOpen && selected != null;
-        setVisible(tableVisible, table, search, columnsButton, filterButton, infoButton);
+        setVisible(tableVisible, table, search, propertiesButton, infoButton);
         clearSearch.visible = tableVisible;
         for (Button chip : chips) setVisible(tableVisible, chip);
         for (Button button : headerButtons) setVisible(tableVisible, button);
@@ -519,14 +511,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return (int) filters.values().stream().filter(PropertyFilter::active).count();
     }
 
-    /** Opens the column checklist; checked properties join the table at once. */
+    /** Opens the unified property picker for columns and filters. */
     void pickProperty() {
         minecraft.gui.setScreen(new PropertyPickerScreen<>(this));
-    }
-
-    /** Opens the property list to jump directly into a property's filter editor. */
-    void pickFilter() {
-        minecraft.gui.setScreen(PropertyPickerScreen.forFilter(this));
     }
 
     /** Swaps a chosen property for another in the same place; the old filter goes with it. */
@@ -1629,7 +1616,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     /** Crisp 3-bar filter icon (7×5 px), distinct from the sort triangles. */
-    private static void drawFilterIcon(GuiGraphicsExtractor graphics, int cx, int cy, int color) {
+    static void drawFilterIcon(GuiGraphicsExtractor graphics, int cx, int cy, int color) {
         graphics.fill(cx - 3, cy - 2, cx + 4, cy - 1, color);
         graphics.fill(cx - 2, cy, cx + 3, cy + 1, color);
         graphics.fill(cx - 1, cy + 2, cx + 2, cy + 3, color);
