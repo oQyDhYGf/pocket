@@ -352,6 +352,7 @@ public final class EncyclopediaUiGameTest {
                             "Long choice lists use the same 'Hide these instead' label");
                 });
         context.takeScreenshot("encyclopedia-choice-editor");
+        hoverShot(context, "Grass", "encyclopedia-choice-hover");
         fullscreenShots(context, "encyclopedia-choice-editor");
         context.clickScreenButton("Remove");
 

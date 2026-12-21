@@ -141,7 +141,11 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                             .max()
                             .orElse(60);
             int minOptionWidth = Math.clamp(widestOption + 14, 72, 136);
-            choiceColumns = Math.clamp((estimatedInner + 4) / (minOptionWidth + 4), 2, 4);
+            choiceColumns =
+                    Math.clamp(
+                            (estimatedInner - PocketList.ROW_INSETS + 4) / (minOptionWidth + 4),
+                            2,
+                            4);
         } else {
             choiceColumns = 2;
         }
@@ -264,7 +268,8 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
             case CHOICE -> {
                 var options = property.options();
                 int cols = choiceColumns;
-                int columnWidth = (inner - (cols - 1) * 4) / cols;
+                int gridWidth = choicesScroll() ? inner - PocketList.ROW_INSETS : inner;
+                int columnWidth = (gridWidth - (cols - 1) * 4) / cols;
                 List<Button> buttons = new ArrayList<>();
                 for (int i = 0; i < options.size(); i++) {
                     int option = i;
@@ -275,6 +280,8 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                     .segment()
                                     .bounds(0, 0, columnWidth, CONTROL_HEIGHT)
                                     .build();
+                    if (font.width(button.getMessage()) > columnWidth - 8)
+                        button.setTooltip(Tooltip.create(button.getMessage()));
                     PocketStyle.selected(button, () -> current().choices().contains(option));
                     buttons.add(button);
                 }
@@ -302,11 +309,10 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                     find.setValue(optionQuery);
                     defaultFocus = find;
                     y += step;
-                    // The list's rows start 5 pixels in and leave 17 for the scrollbar.
+                    // Align the frame with the search field and keep the scrollbar inside.
                     int listHeight = choiceListHeight();
                     PocketList list =
-                            addRenderableWidget(
-                                    new PocketList(minecraft, x - 5, y, inner + 17, listHeight));
+                            addRenderableWidget(new PocketList(minecraft, x, y, inner, listHeight));
                     Runnable fill =
                             () -> {
                                 List<Button> shown = new ArrayList<>();

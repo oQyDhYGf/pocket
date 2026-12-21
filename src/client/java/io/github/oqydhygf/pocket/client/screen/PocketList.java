@@ -10,6 +10,9 @@ import net.minecraft.network.chat.Component;
 
 /** Scrollable, keyboard-accessible list of rows shared across the mod's screens. */
 final class PocketList extends StyledList<PocketList.Row> {
+    /** Row insets include space for the scrollbar on the right. */
+    static final int ROW_INSETS = 17;
+
     private boolean framed = true;
 
     /** For lists that sit inside a panel the screen already draws. */
@@ -63,7 +66,7 @@ final class PocketList extends StyledList<PocketList.Row> {
 
     @Override
     public int getRowWidth() {
-        return getWidth() - 17;
+        return getWidth() - ROW_INSETS;
     }
 
     @Override
