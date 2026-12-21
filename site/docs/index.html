@@ -529,47 +529,40 @@
 
       <section aria-labelledby="encyclopedias">
         <h2 id="encyclopedias"><i class="sprite library"></i><a class="anchor" href="#encyclopedias">Encyclopedias</a></h2>
-        <p>Open <strong>Blocks</strong> with <code>/pocket blocks</code> or <strong>Entities</strong> with <code>/pocket entities</code>. Search by name or ID, then select an entry. On a narrow screen, press <kbd>Esc</kbd> or choose <strong>List</strong> to return to the results.</p>
-        <p>Drag a preview or use the arrow keys to turn it. Toggle <strong>Hitbox</strong> to compare the model with its outline. Double-click to reset the view.</p>
-
-        <h3 id="block-properties"><a class="anchor" href="#block-properties">Block properties and filters</a></h3>
-        <p>Expand a family to see its variants. Choose <strong>Sort</strong> and a property to compare blocks in a single list with that value beside each name. For a range, Pocket sorts by the lower end. Choose <strong>Name</strong> to group families again.</p>
-        <p>To find a light source, search for <code>redstone_lamp</code>. Open <strong>Filters</strong>, find <strong>Light level</strong> and set <strong>Min</strong> to <code>15</code>. Choose <strong>Done</strong>.</p>
-        <figure class="shot">
-          <img src="../assets/shots/lamp-filter.webp" width="1216" height="368" loading="lazy" alt="Light level filter with 15 in the minimum field and no upper limit.">
-          <figcaption>Enter 15 on the left. The empty Max field leaves the upper limit open.</figcaption>
-        </figure>
-        <p>With <strong>Defaults</strong>, the unlit lamp fails the filter. Switch to <strong>Any state</strong> at the bottom left, then open <strong>Shape</strong> to see which state matched.</p>
-        <figure class="shot">
-          <img src="../assets/shots/lamp-lit.webp" width="1920" height="1080" loading="lazy" alt="Any state finds one redstone lamp with the Light level ≥ 15 filter. The preview glows and the lit property is true.">
-          <figcaption>
-            <span class="views" role="group" aria-label="Redstone lamp filter results" hidden>
-              <button data-shot="lamp-lit" aria-pressed="true">Any state</button>
-              <button data-shot="lamp-default" aria-pressed="false" data-alt="The same light filter on Defaults returns zero blocks because a lamp starts unlit.">Defaults</button>
-            </span>
-            Switch between the two searches. The filter stays the same, but only Any state finds the lit lamp.
-          </figcaption>
-        </figure>
-        <p>Clear the search text to find other blocks that can emit 15. Set <strong>Movable</strong> to <strong>Yes</strong> to narrow the results. A single state must pass every filter. Pocket lists each block once, using the first matching state it finds.</p>
-        <p>Minimum and maximum values include the endpoints. Leave either blank for no limit on that side. Yes/no filters cycle through <strong>Any</strong>, <strong>Yes</strong> and <strong>No</strong>. Use <strong>Clear</strong> to remove all property filters.</p>
-        <p>On <strong>Properties</strong>, choose a category or browse them all. Hover over a value for the rule Pocket checks.</p>
+        <p>Open <strong>Blocks</strong> with <code>/pocket blocks</code> or <strong>Entities</strong> with <code>/pocket entities</code>. Both use a customizable table beside a scrolling detail pane. Search by name, ID or <code>#tag</code>, then select a row. On a narrow screen, press <kbd>Esc</kbd> or choose <strong>‹ List</strong> to return to the table.</p>
         <ul>
-          <li><strong>Physics</strong> covers piston reaction, movement, waterlogging, falling, suffocation, cactus obstruction and whether flowing water washes the block away. <strong>Movable</strong> includes push-only states. <strong>Sticky</strong> checks whether slime or honey can pull the block along. Slime and honey don’t stick to each other.</li>
-          <li><strong>Spawnable on</strong> checks whether the surface could support a zombie spawn. You still need the right light, biome and free space.</li>
-          <li><strong>Redstone</strong> distinguishes conducting power, redirecting wire and providing comparator output. The comparator check tells you whether a signal is possible. Its strength can depend on inventory contents.</li>
-          <li><strong>Updates</strong> shows whether the state receives random ticks and whether the block handles neighbor or shape changes. A handler can respond without passing an update on.</li>
-          <li><strong>Light</strong> separates light emitted (0–15), light blocked (<strong>Opacity</strong>, 0–15) and whether the occlusion shape fills a cube (<strong>Opaque</strong>).</li>
-          <li><strong>Material</strong> shows hardness (−1 means unbreakable), base blast resistance and flammability. Waterlogging can change the fire result.</li>
+          <li>Type <code>#</code> in the search box (while in a world) for live tag suggestions with entry counts; use the arrow keys and press <kbd>Tab</kbd> or <kbd>Enter</kbd> to apply one, or <kbd>Esc</kbd> to dismiss. Tags match exactly. In any entry’s <strong>Tags</strong> section, click a tag button to search for it.</li>
+          <li>Click <strong>Properties</strong> to show or hide table columns (with the checkbox) or click a property’s name to open its filter and column editor. Properties are grouped by category chips and searchable by name or description. Click the filter icon (or right-click) on any column header to edit it too.</li>
+          <li>Click a column header (or <strong>Name</strong>) to sort, and click again to reverse. Numeric and range properties sort by their lower end, ordered choices (such as tool tier and support level) by tier, and other choices alphabetically. When extra columns overflow, use the <strong>‹</strong> / <strong>›</strong> markers or <kbd>Shift</kbd>+scroll to pan sideways.</li>
+          <li>Filtered properties and hidden-column properties appear as chips below the search box. Use the property editor to set <strong>Any</strong>/<strong>Yes</strong>/<strong>No</strong>, inclusive <strong>Min</strong>/<strong>Max</strong> bounds, or choice selections (searchable on long lists), tick <strong>Hide these instead</strong> to invert a numeric or choice filter, toggle <strong>Show</strong> and reorder columns with <strong>‹</strong> / <strong>›</strong>, or click <strong>Replace…</strong> / <strong>Remove</strong>. Changes apply immediately.</li>
+          <li>In the detail pane, use <strong>Give</strong> (or <strong>Summon</strong>) when cheats or operator permission allow it, <strong>Copy ID</strong> to copy the registry ID, and the section bar (or <strong>Section</strong> menu on narrow screens) to jump between sections. Click <strong>?</strong> beside <strong>Properties</strong> for measurement context.</li>
+          <li>Drag a preview or use the arrow keys to turn it. Toggle <strong>Hitbox</strong> to compare the model with its outline. Double-click to reset the view. Under Settings → Encyclopedias, set <strong>Block lengths</strong> (default <strong>Pixels</strong>) and <strong>Entity lengths</strong> (default <strong>Blocks</strong>) independently; one block is 16 px.</li>
         </ul>
 
+        <h3 id="block-properties"><a class="anchor" href="#block-properties">Block properties and filters</a></h3>
+        <p>Blocks start with <strong>Hardness</strong>, <strong>Blast resistance</strong> and <strong>Light level</strong> columns. When sorted by <strong>Name</strong>, similar blocks fold into families; expand a family to see its variants (on wide screens, unfolding opens its main member).</p>
+        <p>To find a light source, search for <code>redstone_lamp</code>, open <strong>Properties</strong>, click <strong>Light level</strong> and set <strong>Min</strong> to <code>15</code>. Leave <strong>Max</strong> blank for no upper limit. On <strong>Match: default state</strong>, the unlit lamp fails, so the empty table tells you how many blocks match other states and offers a <strong>Match any state</strong> button (the toggle also appears above the table whenever a filter is active). Switch to <strong>Match: any state</strong> to find the lit lamp and open its <strong>Shape</strong> section to see the matching state.</p>
+        <p>Clear the search text to find other blocks that can emit 15, then add <strong>Movable</strong> set to <strong>Yes</strong> to narrow the results. A single state must pass every filter. Pocket lists each block once, using the first matching state it finds. If you later change a block’s state in the details to one outside the filters, a warning bar lets you jump <strong>Back to match</strong>. Use <strong>Clear filters</strong> when nothing matches.</p>
+        <p>Hover over any property header or value for the exact rule Pocket checks. Properties are grouped into detail sections:</p>
+        <ul>
+          <li><strong>Shape</strong> covers collision dimensions, full-cube/top/side checks, face gaps and individual internal collision cells.</li>
+          <li><strong>Support</strong> shows <strong>Top support</strong>, <strong>Bottom support</strong> and <strong>Side support</strong> (from None up to Full) and <strong>Holds redstone dust</strong>.</li>
+          <li><strong>Physics</strong> covers <strong>Piston reaction</strong> (Normal, Breaks, Blocks pistons, Ignored or Push only), <strong>Movable</strong> (includes push-only states), <strong>Sticky</strong> (slime and honey don’t stick to each other), <strong>Spawnable on</strong> (zombie spawn-surface check), waterlogging, replaceability, falling, suffocation, cactus obstruction, whether flowing water flushes it, mob pathfinding, and friction, speed, jump and bounce factors.</li>
+          <li><strong>Redstone</strong> distinguishes <strong>Conductive</strong>, <strong>Power source</strong>, <strong>Redirects redstone</strong> and <strong>Comparator output</strong> (whether a signal is possible; actual strength depends on state or inventory).</li>
+          <li><strong>Updates</strong> covers <strong>Neighbor update handler</strong>, <strong>Shape update handler</strong>, <strong>Block entity</strong> and <strong>Random tickable</strong>.</li>
+          <li><strong>Light</strong> separates <strong>Light level</strong> (0–15), <strong>Opacity</strong> (light blocked, 0–15) and <strong>Opaque</strong> (occlusion shape fills a cube).</li>
+          <li><strong>Material</strong> covers <strong>Hardness</strong> (−1 means unbreakable), base <strong>Blast resistance</strong>, <strong>Fastest tool</strong>, <strong>Tool needed for drops</strong> (gold counts as wooden, copper as stone), flammability and fire/lava odds, <strong>Has an item</strong>, <strong>Wither-proof</strong>, <strong>Dragon-proof</strong>, <strong>Note block sound</strong> and <strong>Map color</strong>.</li>
+        </ul>
+        <p>Tool, tier, wither-proof, dragon-proof and tags are read from world tags, so join a world to inspect them.</p>
+
         <h3 id="block-shape"><a class="anchor" href="#block-shape">Block states and collision</a></h3>
-        <p>Open <strong>Shape</strong> and click a state property to cycle its values. For example, switch a slab from bottom to top and watch the gaps change. Use <strong>Placement</strong> where available to switch between the regular and wall versions. <strong>Reset</strong> restores the default state and camera angle.</p>
+        <p>Under <strong>Shape</strong>, click a state property to cycle its values (properties with more than four values open a dropdown menu). For blocks with a separate wall form such as signs, torches and banners, toggle <strong>on wall</strong> right alongside the other state controls. <strong>Reset</strong> restores the default state and camera angle.</p>
         <figure class="shot detail">
           <img src="../assets/shots/blocks.webp" width="1200" height="756" loading="lazy" alt="Wall-mounted grindstone facing north, with its individual collision cells outlined in gold.">
           <figcaption>Change the grindstone’s face or direction to see how its collision cells move.</figcaption>
         </figure>
         <ul>
-          <li><strong>Geometry</strong> shows collision width (X), height (Y) and depth (Z) in pixels. One block is 16 px. Check whether collision fills the cube, the top face or at least one side. For blocks without collision, the preview can show the outline you aim at instead.</li>
+          <li><strong>Shape</strong> shows collision <strong>Width</strong> (X), <strong>Height</strong> (Y) and <strong>Depth</strong> (Z) in your chosen unit (default pixels; one block is 16 px). Check whether collision fills the cube, the top face or at least one side. For blocks without collision, the preview can show the outline you aim at instead.</li>
           <li><strong>Face gaps</strong> measures from each block boundary to exposed collision surfaces, including recesses. A bottom slab has an 8 px top gap. Negative gaps mean the shape extends outside the block. Hover over a face for its open percentage and whether the boundary is fully solid.</li>
           <li>Expand <strong>Internal hitboxes</strong> for the coordinates, dimensions and gaps of each occupied cell in Minecraft’s collision grid. Adjacent cells stay separate.</li>
         </ul>
@@ -580,16 +573,16 @@
         <p>Pocket measures the selected state surrounded by air, without an entity or block entity. To check a particular placement in your build, turn on <a href="#block-hitboxes">Internal block hitboxes</a>.</p>
 
         <h3 id="entity-encyclopedia"><a class="anchor" href="#entity-encyclopedia">Entity sizes, attributes and spawning</a></h3>
-        <p>Use <strong>All types</strong> to narrow the list to hostile mobs, animals, water mobs, ambient mobs, other living entities or objects and effects. To plan a spawning room, sort by <strong>Spawn space height</strong>, reverse the order to put the tallest first and compare the required space with each mob’s hitbox.</p>
+        <p>Entities start with <strong>Max health</strong>, <strong>Width</strong> and <strong>Height</strong> columns. To narrow the list to hostile mobs, animals, water mobs, ambient mobs, other living entities or objects and effects, open <strong>Properties</strong> and filter by <strong>Kind</strong> (or <strong>Mob category</strong>). To plan a spawning room, add <strong>Spawn space height</strong> as a column, click its header to sort tallest first and compare the required space with each mob’s hitbox.</p>
         <figure class="shot detail">
           <img src="../assets/shots/entities.webp" width="1200" height="756" loading="lazy" alt="A zombie’s gold hitbox measures 0.6 × 0.6 × 1.95 blocks. A blue line marks eye level.">
           <figcaption>The zombie’s arms extend past its hitbox. The blue line shows eye level.</figcaption>
         </figure>
         <ul>
-          <li><strong>Size</strong> gives width, length, height, volume and eye height. The hitbox has a square base. Spawn space can be wider or taller. Hover over a length in blocks to see pixels. You can also check whether the hitbox scales, where a name tag sits and how high a passenger rides. A negative riding offset puts the rider’s feet below the seat.</li>
-          <li><strong>Attributes</strong> lists the base values a living entity starts with, including any health, armor, attack damage, movement speed, follow range and knockback resistance it has. Babies, equipment, slime size and the Scale attribute can change what you see in the world. Use <a href="#entity-data">Entity data</a> to inspect an individual.</li>
-          <li><strong>Spawning and tracking</strong> gives the spawning category, its shared mob cap per 289 spawnable chunks and the despawn distance where applicable. Tracking range is how far away players receive updates, in blocks. Update interval is measured in ticks.</li>
-          <li>Check separately whether the type can spawn in Peaceful and whether it stays when you switch to Peaceful. Other flags cover spawning beyond 128 blocks, fire immunity, summoning and saving with the world.</li>
+          <li><strong>Size</strong> gives width, length, height, volume, eye height, spawn space, baby width/height (when in a world), whether the hitbox scales with size, name tag height, rider seat height and riding offset. A negative riding offset puts the rider’s feet below the seat. Values marked <strong>~</strong> can change when the entity spawns; hover for details.</li>
+          <li><strong>Attributes</strong> lists the base values a living entity starts with, including any health, armor, attack damage, movement speed, follow range and knockback resistance it has. Babies, equipment, slime size and the Scale attribute can change what you see in the world; values marked <strong>~</strong> vary on spawn. Use <a href="#entity-data">Entity data</a> to inspect an individual.</li>
+          <li><strong>Traits</strong> (in a world, except <strong>Fire immune</strong>) checks <strong>Undead</strong>, <strong>Arthropod</strong>, <strong>Aquatic</strong>, <strong>Fire immune</strong>, <strong>Breathes underwater</strong>, <strong>Immune to freezing</strong>, <strong>No fall damage</strong>, <strong>Hurt by water</strong>, <strong>Leashable</strong>, <strong>Bucketable</strong>, <strong>Shearable</strong> and <strong>Saddleable</strong>.</li>
+          <li><strong>Spawning</strong> gives the <strong>Kind</strong>, <strong>Mob category</strong>, shared <strong>Mob cap</strong> per 289 spawnable chunks, <strong>Despawn distance</strong>, <strong>Tracking range</strong> (in blocks; markers show <em>Never sent</em>), and <strong>Update interval</strong> (in ticks; hanging and static entities show <em>Only when changed</em>). Flags cover <strong>Spawns in Peaceful</strong>, <strong>Stays in Peaceful</strong>, <strong>Spawns far from players</strong>, <strong>Summonable</strong> and <strong>Saved with chunks</strong>.</li>
         </ul>
         <div class="shot-pair">
           <figure class="shot">
@@ -603,7 +596,7 @@
         </div>
 
         <h3 id="mob-drops"><a class="anchor" href="#mob-drops">Mob drops</a></h3>
-        <p>Join a singleplayer world or a server running Pocket, then open a living entity’s <strong>Drops</strong> section. Pocket reads the world’s loot tables, including data-pack changes.</p>
+        <p>Join a singleplayer world or a server running Pocket, then open a living entity’s <strong>Drops</strong> section. The column header stays pinned as you scroll. Pocket reads the world’s loot tables, including data-pack changes.</p>
         <ul>
           <li>Compare <strong>No Looting</strong> with <strong>Looting III</strong>. For a player kill, the percentage is the chance of getting at least one item. The range after × gives the possible count. Hover over the item for the average per kill, including kills that yield nothing.</li>
           <li>A <strong>*</strong> means the odds assume a condition is met. Hover to see which one, such as a burning mob, a particular slime or magma cube size, or a specific killer.</li>

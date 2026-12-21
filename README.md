@@ -47,8 +47,8 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 Highlight specific blocks or `#tags` across loaded chunks or a target area (`/pocket scan <blocks>`), save reusable presets, give each scan's area its own color, and use the built-in `#pocket:immovable` tag to find piston-immovable blocks.
 
 ### Encyclopedias
-- **Blocks** — Filter by state, compare properties and inspect collision shapes down to individual cells.
-- **Entities** — Compare hitbox and spawn space dimensions, default attributes, spawning rules and tracking ranges.
+- **Blocks** — Customizable table with sortable columns, a unified **Properties** picker (shape, per-face support, physics, redstone, updates, light, mining tool/tier, fire, map color, and more), `#tag` search with suggestions, state filtering (**Match: default state** / **any state**), **Give** and **Copy ID** actions, and collision shapes down to individual cells.
+- **Entities** — Same table workflow for hitbox, baby, and spawn space dimensions, base attributes, traits (undead, leashable, bucketable, shearable, saddleable, and more), spawning rules, tracking ranges, `#tag` search, and **Summon** / **Copy ID** actions. Choose pixels or blocks independently for each encyclopedia under Settings → Encyclopedias.
 - **Mob Drops** — Compare chances and average counts without Looting and with Looting III. Hover for conditions such as burning or slime size. Simulated odds are marked ≈. Requires singleplayer or Pocket on the server.
 
 ## Controls & Commands
