@@ -46,8 +46,10 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
     private WeakReference<ClientLevel> entriesLevel = new WeakReference<>(null);
     private List<EntityEncyclopedia.Entry> results = List.of();
 
-    /** The drops state the details were built with. */
+    /** The drops state and header sizing the details were built with. */
     private EncyclopediaDrops.State shownDrops;
+
+    private EncyclopediaDrops.Header dropsHeader;
 
     public EntityEncyclopediaScreen(Screen parent) {
         super(UiText.component("Entity Encyclopedia"), parent);
@@ -261,10 +263,11 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
         sections.add(new Section(UiText.mark("Size"), size));
 
         shownDrops = null;
+        dropsHeader = null;
         List<PocketList.Row> drops = new ArrayList<>();
         if (entry.living()) {
             shownDrops = EncyclopediaDrops.State.of(minecraft, entry.type());
-            EncyclopediaDrops.addRows(drops, font, details, width, shownDrops);
+            dropsHeader = EncyclopediaDrops.addRows(drops, font, details, width, shownDrops);
         } else
             drops.add(
                     EncyclopediaRows.text(
@@ -317,6 +320,53 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
             if (metric.section() == group && metric != EntityMetric.LENGTH)
                 cells.add(cell(metric, entry.value(metric), metric.note(entry), true));
         EncyclopediaRows.addCells(rows, font, details, cells, width);
+    }
+
+    @Override
+    protected void drawDetailsOverlay(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        if (dropsHeader == null || details == null) return;
+        double scroll = details.scrollAmount();
+        int headerStart = -1, dropsEnd = -1, y = 0;
+        for (var row : details.children()) {
+            Object key = row.focusKey();
+            if (EncyclopediaDrops.HEADER_KEY.equals(key)) headerStart = y;
+            else if (headerStart >= 0 && key instanceof String text && text.startsWith("section:")) {
+                dropsEnd = y;
+                break;
+            }
+            y += row.height();
+        }
+        if (dropsEnd < 0) dropsEnd = y;
+        if (headerStart < 0 || scroll <= headerStart || scroll >= dropsEnd - 18) return;
+        int top = details.getY() + 1;
+        int height = EncyclopediaDrops.HEADER_HEIGHT + 2;
+        graphics.fill(
+                details.getX() + 1,
+                top,
+                details.getRight() - 7,
+                top + height,
+                PocketStyle.SURFACE);
+        graphics.fill(
+                details.getX() + 1,
+                top + height - 1,
+                details.getRight() - 7,
+                top + height,
+                PocketStyle.LINE);
+        boolean hovered =
+                mouseX >= details.getX() + 1
+                        && mouseX < details.getRight() - 7
+                        && mouseY >= top
+                        && mouseY < top + height;
+        dropsHeader.draw(
+                graphics,
+                font,
+                width,
+                details.getRowLeft(),
+                top + 3,
+                details.getRowWidth(),
+                hovered,
+                mouseX,
+                mouseY);
     }
 
     @Override

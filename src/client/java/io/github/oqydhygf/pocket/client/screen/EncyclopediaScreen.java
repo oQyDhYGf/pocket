@@ -204,6 +204,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     protected void tickDetails() {}
 
+    /** Drawn over the scrolled details pane, such as the sticky Drops header. */
+    protected void drawDetailsOverlay(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {}
+
     record Family<R>(String key, String label, List<R> members) {}
 
     record Section(String title, List<PocketList.Row> rows) {}
@@ -1494,6 +1497,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         }
         if (detailsOpen && selected != null) drawDetailHeader(graphics, mouseX, mouseY);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
+        if (detailsOpen && selected != null && details != null && details.visible)
+            drawDetailsOverlay(graphics, mouseX, mouseY);
         drawSuggestions(graphics, mouseX, mouseY);
     }
 

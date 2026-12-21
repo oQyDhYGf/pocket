@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -61,7 +62,38 @@ final class EncyclopediaDrops {
 
     private static final int LINE = 20;
 
-    static void addRows(
+    static final int HEADER_HEIGHT = 13;
+    static final String HEADER_KEY = "drops-header";
+
+    /** Shared column sizing for the scrolling and sticky Drops column headers. */
+    record Header(Widths widths, boolean estimated) {
+        void draw(
+                GuiGraphicsExtractor graphics,
+                Font font,
+                int screenWidth,
+                int x,
+                int y,
+                int width,
+                boolean hovered,
+                int mouseX,
+                int mouseY) {
+            if (hovered)
+                graphics.setTooltipForNextFrame(
+                        font,
+                        font.split(
+                                Component.literal(note(estimated)),
+                                Math.min(300, screenWidth - 24)),
+                        mouseX,
+                        mouseY);
+            var columns = widths.at(x, width);
+            for (int i = 0; i < LEVELS.length; i++) {
+                String label = levelLabel(i);
+                graphics.text(font, label, columns.rights()[i] - font.width(label), y, MUTED);
+            }
+        }
+    }
+
+    static Header addRows(
             List<PocketList.Row> rows, Font font, PocketList list, int screenWidth, State state) {
         String message =
                 !state.inWorld()
@@ -81,7 +113,7 @@ final class EncyclopediaDrops {
                                                                 : null;
         if (message != null) {
             rows.add(EncyclopediaRows.text(font, list, message, MUTED));
-            return;
+            return null;
         }
         var report = state.report();
         // Counts sit in a slot as wide as the widest, so every chance lines up above the next.
@@ -100,9 +132,15 @@ final class EncyclopediaDrops {
                         countSlot,
                         Math.max(label, chanceSlot + 6 + countSlot) + 14,
                         Math.max(label, chanceSlot) + 14);
-        rows.add(headerRow(font, screenWidth, report.estimated(), columns));
+        Header header = new Header(columns, report.estimated());
+        rows.add(headerRow(font, screenWidth, header));
         for (var drop : report.drops())
             rows.add(dropRow(font, screenWidth, drop, report.estimated(), columns));
+        return header;
+    }
+
+    private static String note(boolean estimated) {
+        return estimated ? UiText.text(NOTE) + "\n" + UiText.text(ESTIMATED) : UiText.text(NOTE);
     }
 
     /**
@@ -128,38 +166,27 @@ final class EncyclopediaDrops {
     private record Columns(int[] rights, int nameWidth, int countSlot) {}
 
     /** Column labels; hovering explains what the numbers mean, so the table stays compact. */
-    private static PocketList.Row headerRow(
-            Font font, int screenWidth, boolean estimated, Widths widths) {
-        String note =
-                estimated ? UiText.text(NOTE) + "\n" + UiText.text(ESTIMATED) : UiText.text(NOTE);
+    private static PocketList.Row headerRow(Font font, int screenWidth, Header header) {
+        String note = note(header.estimated());
         return new PocketList.Row(
-                        13,
-                        (row, graphics, mouseX, mouseY, hovered, delta) -> {
-                            if (hovered)
-                                graphics.setTooltipForNextFrame(
+                        HEADER_HEIGHT,
+                        (row, graphics, mouseX, mouseY, hovered, delta) ->
+                                header.draw(
+                                        graphics,
                                         font,
-                                        font.split(
-                                                Component.literal(note),
-                                                Math.min(300, screenWidth - 24)),
+                                        screenWidth,
+                                        row.getContentX(),
+                                        row.getContentY() + 2,
+                                        row.getContentWidth(),
+                                        hovered,
                                         mouseX,
-                                        mouseY);
-                            int y = row.getContentY() + 2;
-                            var columns = widths.at(row.getContentX(), row.getContentWidth());
-                            for (int i = 0; i < LEVELS.length; i++) {
-                                String label = levelLabel(i);
-                                graphics.text(
-                                        font,
-                                        label,
-                                        columns.rights()[i] - font.width(label),
-                                        y,
-                                        MUTED);
-                            }
-                        })
+                                        mouseY))
                 .withNarration(
                         Component.literal(
                                 UiText.text("Columns: no Looting, then Looting III")
                                         + ". "
-                                        + note));
+                                        + note))
+                .withFocusKey(HEADER_KEY);
     }
 
     private static PocketList.Row dropRow(

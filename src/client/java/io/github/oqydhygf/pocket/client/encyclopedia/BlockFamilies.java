@@ -226,12 +226,20 @@ public final class BlockFamilies {
                 UiText.text(label),
                 chosen.stream()
                         .sorted(Comparator.comparingInt(QUALIFIERS::indexOf))
-                        .map(
-                                metric ->
-                                        UiText.format(
-                                                "%s: %s",
-                                                metric.label(), own.value(metric).display()))
+                        .map(metric -> qualifier(metric, own.value(metric)))
                         .collect(Collectors.joining(", ")));
+    }
+
+    /** Short qualifier labels so split families stay distinguishable inside narrow columns. */
+    private static String qualifier(BlockMetric metric, MetricValue value) {
+        return switch (metric) {
+            case FLAMMABLE -> UiText.text(value.yes() ? "flammable" : "fireproof");
+            case IGNITED_BY_LAVA -> UiText.text(value.yes() ? "lava-ignited" : "no lava fire");
+            case HARDNESS -> UiText.format("hardness %s", value.display());
+            case BLAST_RESISTANCE -> UiText.format("blast %s", value.display());
+            case LIGHT -> UiText.format("light %s", value.display());
+            default -> UiText.format("%s: %s", metric.label(), value.display());
+        };
     }
 
     private static void named(String label, String... paths) {
