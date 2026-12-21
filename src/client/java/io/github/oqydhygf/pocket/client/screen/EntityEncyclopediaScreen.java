@@ -286,7 +286,7 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
                                 attribute.key().identifier()
                                         + (note.isEmpty() ? "" : "\n" + note)));
             }
-            EncyclopediaRows.addCells(attributes, font, details, cells, width);
+            EncyclopediaRows.addCells(attributes, font, details, cells);
         }
         sections.add(new Section(UiText.mark("Attributes"), attributes));
 
@@ -312,7 +312,7 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
             // Length always equals width, which the row before it shows.
             if (metric.section() == group && metric != EntityMetric.LENGTH)
                 cells.add(cell(metric, entry.value(metric), metric.note(entry), true));
-        EncyclopediaRows.addCells(rows, font, details, cells, width);
+        EncyclopediaRows.addCells(rows, font, details, cells);
     }
 
     @Override

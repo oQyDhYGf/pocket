@@ -75,9 +75,8 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     private String descriptionTooltip() {
         String description = property.description();
         String unit = EncyclopediaScreen.unitSuffix(property).strip();
-        if (unit.isEmpty()) return description;
-        String suffix = UiText.format("In %s.", unit);
-        return description.isEmpty() ? suffix : description + "\n" + suffix;
+        return EncyclopediaStyle.tooltipText(
+                description, unit.isEmpty() ? "" : UiText.format("In %s.", unit));
     }
 
     private int choiceRowCount() {
@@ -649,11 +648,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                 && mouseX < titleEndX
                 && mouseY >= panelY + 4
                 && mouseY < panelY + 20)
-            graphics.setTooltipForNextFrame(
-                    font,
-                    font.split(Component.literal(info), Math.min(300, width - 24)),
-                    mouseX,
-                    mouseY);
+            EncyclopediaStyle.tooltip(graphics, font, mouseX, mouseY, info);
 
         graphics.text(font, UiText.text("Filter"), labelX, filterY + 5, TEXT, false);
         graphics.fill(

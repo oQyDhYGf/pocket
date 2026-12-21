@@ -24,23 +24,13 @@ final class EncyclopediaRows {
     }
 
     /** Cells two to a row when the list is wide enough, one otherwise. */
-    static void addCells(
-            List<PocketList.Row> rows,
-            Font font,
-            PocketList list,
-            List<Cell> cells,
-            int screenWidth) {
+    static void addCells(List<PocketList.Row> rows, Font font, PocketList list, List<Cell> cells) {
         int columns = list.getRowWidth() >= 300 ? 2 : 1;
         for (int i = 0; i < cells.size(); i += columns)
-            rows.add(
-                    values(
-                            font,
-                            list,
-                            cells.subList(i, Math.min(i + columns, cells.size())),
-                            screenWidth));
+            rows.add(values(font, list, cells.subList(i, Math.min(i + columns, cells.size()))));
     }
 
-    static PocketList.Row values(Font font, PocketList list, List<Cell> cells, int screenWidth) {
+    static PocketList.Row values(Font font, PocketList list, List<Cell> cells) {
         int cellWidth = (list.getRowWidth() - (cells.size() - 1) * 5) / cells.size();
         int rowHeight =
                 cells.stream()
@@ -90,23 +80,22 @@ final class EncyclopediaRows {
                                     y += 9;
                                 }
                                 String shown =
-                                        font.plainSubstrByWidth(
-                                                cell.value(), Math.max(20, valueWidth));
+                                        PocketStyle.fit(
+                                                font, cell.value(), Math.max(20, valueWidth));
                                 graphics.text(
                                         font,
                                         shown,
                                         x + w - font.width(shown) - 3,
                                         row.getContentY() + 5,
                                         cell.color());
-                                // Only an explanation earns a tooltip; the label is shown.
-                                if (cellHovered && !cell.tooltip().isEmpty())
-                                    graphics.setTooltipForNextFrame(
+                                if (cellHovered)
+                                    EncyclopediaStyle.tooltip(
+                                            graphics,
                                             font,
-                                            font.split(
-                                                    UiText.component(cell.tooltip()),
-                                                    Math.min(300, screenWidth - 24)),
                                             mouseX,
-                                            mouseY);
+                                            mouseY,
+                                            shown.equals(cell.value()) ? "" : cell.value(),
+                                            cell.tooltip());
                             }
                         })
                 .withNarration(
@@ -122,7 +111,6 @@ final class EncyclopediaRows {
                                         .collect(Collectors.joining("\n"))));
     }
 
-    /** An entry's tags as one wrapped line; searching #name finds everything with a tag. */
     /** Each tag a button that searches for it, wrapped into as many rows as they need. */
     static List<PocketList.Row> tags(
             Font font, PocketList list, List<String> tags, Consumer<String> search) {

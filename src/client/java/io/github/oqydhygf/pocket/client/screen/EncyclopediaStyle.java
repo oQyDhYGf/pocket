@@ -1,13 +1,17 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -24,6 +28,25 @@ final class EncyclopediaStyle {
                     UiText.mark("Updates"),
                     UiText.mark("Light"),
                     UiText.mark("Material"));
+
+    /** Optional descriptions and units must not reserve blank lines. */
+    static String tooltipText(String... parts) {
+        return Arrays.stream(parts)
+                .map(String::strip)
+                .filter(part -> !part.isEmpty())
+                .collect(Collectors.joining("\n"));
+    }
+
+    static void tooltip(
+            GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY, String... parts) {
+        String text = tooltipText(parts);
+        if (!text.isEmpty())
+            graphics.setTooltipForNextFrame(
+                    font,
+                    font.split(Component.literal(text), Math.min(300, graphics.guiWidth() - 24)),
+                    mouseX,
+                    mouseY);
+    }
 
     static void slot(GuiGraphicsExtractor graphics, int x, int y, int size) {
         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT, x, y, size, size);

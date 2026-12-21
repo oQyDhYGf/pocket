@@ -327,7 +327,7 @@ final class EncyclopediaDetails {
                                         screen.cell(
                                                 metric, report.value(metric), report.note(metric)))
                         .toList();
-        EncyclopediaRows.addCells(rows, font, details, cells, screen.width);
+        EncyclopediaRows.addCells(rows, font, details, cells);
     }
 
     private <T extends Comparable<T>> AbstractWidget stateDropdown(
@@ -365,7 +365,7 @@ final class EncyclopediaDetails {
     }
 
     private PocketList.Row valueRow(List<EncyclopediaRows.Cell> cells) {
-        return EncyclopediaRows.values(font, details, cells, screen.width);
+        return EncyclopediaRows.values(font, details, cells);
     }
 
     private PocketList.Row textRow(String text, int color) {

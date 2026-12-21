@@ -931,6 +931,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                             MetricValue value = value(row, column.property());
                             cell(
                                     graphics,
+                                    isHovered(),
+                                    mouseX,
+                                    mouseY,
                                     getX() + column.x(),
                                     getY(),
                                     column.width(),
@@ -997,6 +1000,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                             }
                             cell(
                                     graphics,
+                                    isHovered(),
+                                    mouseX,
+                                    mouseY,
                                     getX() + column.x(),
                                     getY(),
                                     column.width(),
@@ -1047,8 +1053,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         String shown = PocketStyle.fit(font, name, textWidth);
         graphics.text(font, shown, textX, button.getY() + 6, TEXT, false);
         // The full name only when it is cut short; the details header has the rest.
-        if (button.isHovered() && !shown.equals(name))
-            graphics.setTooltipForNextFrame(font, Component.literal(name), mouseX, mouseY);
+        if (button.isHovered() && mouseX < textX + nameWidth - indent && !shown.equals(name))
+            EncyclopediaStyle.tooltip(graphics, font, mouseX, mouseY, name);
         if (expanded != null)
             PocketStyle.chevron(
                     graphics,
@@ -1085,9 +1091,19 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     private void cell(
-            GuiGraphicsExtractor graphics, int x, int y, int width, String text, int color) {
+            GuiGraphicsExtractor graphics,
+            boolean hovered,
+            int mouseX,
+            int mouseY,
+            int x,
+            int y,
+            int width,
+            String text,
+            int color) {
         graphics.fill(x, y + 3, x + 1, y + ROW_HEIGHT - 4, LINE);
         String fitted = PocketStyle.fit(font, text, width - 8);
+        if (hovered && mouseX >= x && mouseX < x + width && !text.equals(fitted))
+            EncyclopediaStyle.tooltip(graphics, font, mouseX, mouseY, text);
         graphics.text(font, fitted, x + width - 4 - font.width(fitted), y + 6, color, false);
     }
 
@@ -1504,8 +1520,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                             "Filter & column settings (%s)",
                                                             condition(property, filter))
                                                     : UiText.text("Filter & column settings");
-                                    graphics.setTooltipForNextFrame(
-                                            font, Component.literal(tip), mouseX, mouseY);
+                                    EncyclopediaStyle.tooltip(graphics, font, mouseX, mouseY, tip);
                                 }
                             },
                             () -> editProperty(property));
@@ -1547,22 +1562,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         false);
                                 if (button.isHovered()) {
                                     String unit = unitSuffix(property).strip();
-                                    String body =
-                                            (text.startsWith(label) ? "" : label + "\n")
-                                                    + property.description()
-                                                    + (unit.isEmpty()
-                                                            ? ""
-                                                            : "\n" + UiText.format("In %s.", unit))
-                                                    + "\n"
-                                                    + UiText.text(
-                                                            "Click to sort · Right-click to filter");
-                                    graphics.setTooltipForNextFrame(
+                                    EncyclopediaStyle.tooltip(
+                                            graphics,
                                             font,
-                                            font.split(
-                                                    Component.literal(body),
-                                                    Math.min(300, width - 24)),
                                             mouseX,
-                                            mouseY);
+                                            mouseY,
+                                            text.startsWith(label) ? "" : label,
+                                            property.description(),
+                                            unit.isEmpty() ? "" : UiText.format("In %s.", unit),
+                                            UiText.text("Click to sort · Right-click to filter"));
                                 }
                             },
                             () -> editProperty(property));

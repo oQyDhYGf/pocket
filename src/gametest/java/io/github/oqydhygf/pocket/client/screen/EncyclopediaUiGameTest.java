@@ -32,6 +32,37 @@ public final class EncyclopediaUiGameTest {
         context.waitFor(client -> blocks(client).indexingComplete(), 1200);
     }
 
+    private static void hoverShot(ClientGameTestContext context, String label, String shot) {
+        context.waitTick();
+        var point =
+                context.computeOnClient(
+                        client -> {
+                            var button =
+                                    GameTestSupport.controls(client.gui.screen()).stream()
+                                            .filter(
+                                                    widget ->
+                                                            widget.visible
+                                                                    && widget.getMessage()
+                                                                            .getString()
+                                                                            .equals(label))
+                                            .findFirst()
+                                            .orElseThrow();
+                            var window = client.getWindow();
+                            return new double[] {
+                                (button.getX() + button.getWidth() * 0.5)
+                                        * window.getScreenWidth()
+                                        / window.getGuiScaledWidth(),
+                                (button.getY() + button.getHeight() * 0.5)
+                                        * window.getScreenHeight()
+                                        / window.getGuiScaledHeight()
+                            };
+                        });
+        context.getInput().setCursorPos(point[0], point[1]);
+        context.waitTick();
+        context.takeScreenshot(shot);
+        context.getInput().setCursorPos(0, 0);
+    }
+
     public static void blocks(ClientGameTestContext context) {
         context.setScreen(() -> new PocketSettingsScreen(null, PocketClient.settings()));
         context.clickScreenButton("Blocks");
@@ -43,6 +74,10 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(
                 client -> {
                     var screen = blocks(client);
+                    check(
+                            EncyclopediaStyle.tooltipText("", " ", "In blocks.", "", "Sort")
+                                    .equals("In blocks.\nSort"),
+                            "Missing descriptions leave no empty tooltip lines");
                     var unit = PocketClient.settings().blockLengthUnit;
                     String before = unit.get();
                     try {
@@ -99,6 +134,7 @@ public final class EncyclopediaUiGameTest {
                     checkLayout(client.gui.screen());
                 });
         context.takeScreenshot("encyclopedia-picker");
+        hoverShot(context, BlockMetric.HARDNESS.label(), "encyclopedia-picker-tooltip");
         fullscreenShots(context, "encyclopedia-picker");
         context.clickScreenButton("Mining");
         context.runOnClient(
@@ -600,6 +636,7 @@ public final class EncyclopediaUiGameTest {
     /** Entity filters work like block ones, including choices such as the kind of entity. */
     public static void entities(ClientGameTestContext context) {
         context.setScreen(() -> new EntityEncyclopediaScreen(PocketClient.settingsHub()));
+        hoverShot(context, EntityMetric.WIDTH.label(), "encyclopedia-width-tooltip");
         context.runOnClient(
                 client -> {
                     var screen = (EntityEncyclopediaScreen) client.gui.screen();

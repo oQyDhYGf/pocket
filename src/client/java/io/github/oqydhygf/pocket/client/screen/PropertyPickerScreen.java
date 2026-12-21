@@ -360,22 +360,18 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                             graphics, getRight() - 6, getY() + getHeight() / 2, iconColor);
                 }
                 if (isHovered()) {
-                    var lines = new ArrayList<String>();
-                    if (!shown.equals(label)) lines.add(label);
-                    if (filtered)
-                        lines.add(
-                                UiText.format(
-                                        "Filter: %s", encyclopedia.condition(property, filter)));
-                    if (!property.description().isEmpty()) lines.add(property.description());
-                    if (forFilter) lines.add(UiText.text("Click to filter · Box toggles column"));
-                    if (!lines.isEmpty())
-                        graphics.setTooltipForNextFrame(
-                                font,
-                                font.split(
-                                        Component.literal(String.join("\n", lines)),
-                                        Math.min(300, width - 24)),
-                                mouseX,
-                                mouseY);
+                    EncyclopediaStyle.tooltip(
+                            graphics,
+                            font,
+                            mouseX,
+                            mouseY,
+                            shown.equals(label) ? "" : label,
+                            filtered
+                                    ? UiText.format(
+                                            "Filter: %s", encyclopedia.condition(property, filter))
+                                    : "",
+                            property.description(),
+                            forFilter ? UiText.text("Click to filter · Box toggles column") : "");
                 }
             }
         };
