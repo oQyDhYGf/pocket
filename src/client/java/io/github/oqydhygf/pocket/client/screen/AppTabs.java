@@ -54,25 +54,53 @@ final class AppTabs {
                         ? settings
                         : PocketClient.settingsHub();
         var font = Minecraft.getInstance().font;
-        int labels = 0;
-        for (Tab tab : Tab.values()) labels += font.width(UiText.component(tab.label));
-        // Narrow windows trim the padding around labels before anything leaves the screen.
+        Tab[] tabs = Tab.values();
         int available = Minecraft.getInstance().getWindow().getGuiScaledWidth() - 12;
-        int gaps = 2 * (Tab.values().length - 1);
-        int padding = Math.clamp((available - labels - gaps) / Tab.values().length, 4, 14);
+        String[] shown = new String[tabs.length];
+        for (int i = 0; i < tabs.length; i++) shown[i] = UiText.text(tabs[i].label);
+        int labels = 0;
+        for (String text : shown) labels += font.width(text);
+        int gap = 2;
+        int padding = Math.clamp((available - labels - gap * (tabs.length - 1)) / tabs.length, 4, 14);
+        // Very narrow windows (e.g. 640×480 at GUI scale 2 = 320 px) tighten spacing and shorten
+        // "Give & summon" before clipping the last tab off the right edge.
+        if (labels + padding * tabs.length + gap * (tabs.length - 1) > available) {
+            for (int i = 0; i < tabs.length; i++)
+                if (tabs[i] == Tab.GIVE) shown[i] = UiText.text("Give");
+            labels = 0;
+            for (String text : shown) labels += font.width(text);
+            gap = 1;
+            padding =
+                    Math.clamp(
+                            (available - labels - gap * (tabs.length - 1)) / tabs.length, 2, 14);
+        }
+        int totalWidth = labels + padding * tabs.length + gap * (tabs.length - 1);
+        int[] widths = new int[tabs.length];
+        for (int i = 0; i < tabs.length; i++) widths[i] = font.width(shown[i]) + padding;
+        while (totalWidth > available) {
+            int widest = 0;
+            for (int i = 1; i < widths.length; i++)
+                if (widths[i] > widths[widest]) widest = i;
+            if (widths[widest] <= 18) break;
+            widths[widest]--;
+            totalWidth--;
+        }
         int x = 6;
-        for (Tab tab : Tab.values()) {
-            Component label = UiText.component(tab.label);
-            TabButton button = new TabButton(label, tab == active, ignored -> open(tab, hub));
-            button.setRectangle(font.width(label) + padding, PocketStyle.BAR, x, 0);
+        for (int i = 0; i < tabs.length; i++) {
+            Tab tab = tabs[i];
+            Component label = Component.literal(shown[i]);
+            Component full = UiText.component(tab.label);
+            TabButton button = new TabButton(label, full, tab == active, ignored -> open(tab, hub));
+            button.setRectangle(widths[i], PocketStyle.BAR, x, 0);
             button.active = !tab.needsWorld() || Minecraft.getInstance().player != null;
+            String tipPrefix = shown[i].equals(UiText.text(tab.label)) ? "" : full.getString() + " — ";
             button.setTooltip(
                     Tooltip.create(
                             button.active
-                                    ? UiText.component(tab.description)
-                                    : UiText.component("Join a world to use %s.", label)));
+                                    ? Component.literal(tipPrefix + UiText.text(tab.description))
+                                    : UiText.component("Join a world to use %s.", full)));
             add.accept(button);
-            x += button.getWidth() + 2;
+            x += button.getWidth() + gap;
         }
         return x;
     }
@@ -107,7 +135,7 @@ final class AppTabs {
     private static final class TabButton extends PocketButton {
         private final boolean current;
 
-        TabButton(Component label, boolean current, OnPress press) {
+        TabButton(Component label, Component fullLabel, boolean current, OnPress press) {
             // Said as a tab: screens have their own buttons with the same names, such as the
             // give & summon menu's Entities switch.
             super(
@@ -117,7 +145,7 @@ final class AppTabs {
                     PocketStyle.BAR,
                     label,
                     press,
-                    narration -> UiText.component("%s tab", label));
+                    narration -> UiText.component("%s tab", fullLabel));
             this.current = current;
         }
 
@@ -143,10 +171,11 @@ final class AppTabs {
                     !active
                             ? PocketStyle.FAINT
                             : current || hover ? PocketStyle.TEXT : PocketStyle.MUTED;
+            String text = PocketStyle.fit(font, getMessage().getString(), Math.max(4, getWidth() - 2));
             graphics.text(
                     font,
-                    getMessage(),
-                    getX() + (getWidth() - font.width(getMessage())) / 2,
+                    text,
+                    getX() + (getWidth() - font.width(text)) / 2,
                     getY() + (getHeight() - 8) / 2,
                     color,
                     false);

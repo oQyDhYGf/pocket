@@ -30,14 +30,14 @@ final class PocketStyle {
     static final int RAISED_HOVER = 0xFF363639;
     static final int DISABLED_FILL = 0xFF1F1F21;
     static final int LINE = 0xFF37373A;
-    static final int LINE_STRONG = 0xFF505054;
+    static final int LINE_STRONG = 0xFF64646A;
 
     // ---- Text: three clearly separate steps, so the main text always leads ----
     /** Names, values and anything the eye should land on first. */
     static final int TEXT = 0xFFF2F2F3;
 
     /** Secondary text, such as summaries and IDs: still easy to read, but plainly quieter. */
-    static final int MUTED = 0xFF8E8E94;
+    static final int MUTED = 0xFF9D9DA5;
 
     /**
      * Disabled controls only: about 3.4:1 on {@link #SURFACE}, too faint for text people need to
@@ -49,7 +49,7 @@ final class PocketStyle {
      * The name of a switch that is off: a step below {@link #TEXT}, so on rows stand out, yet well
      * above {@link #FAINT}, so off never looks disabled.
      */
-    static final int TEXT_OFF = 0xFFA2A2A7;
+    static final int TEXT_OFF = 0xFFB2B2B8;
 
     // ---- Meaning: one light gray for focus, "on" and the main action ----
     static final int SIGNAL = 0xFFD9D9DC;
@@ -65,6 +65,7 @@ final class PocketStyle {
 
     static final int AMBER = 0xFFEBB352;
     static final int RED = 0xFFE5686B;
+    static final int RED_HOVER = 0xFFEF8183;
     static final int GREEN = 0xFF7DD08F;
 
     // ---- On/off: a green fill for on, a red fill for off, for switches and toggle buttons ----
