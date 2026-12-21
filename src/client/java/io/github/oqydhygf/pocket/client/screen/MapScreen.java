@@ -3621,7 +3621,13 @@ public final class MapScreen extends Screen {
                         waypoint.visible()
                                 ? UiText.component("Hide in game")
                                 : UiText.component("Show in game"),
-                        () -> store.update(waypoint.withVisible(!waypoint.visible()))));
+                        () ->
+                                store.byId(waypoint.id())
+                                        .ifPresent(
+                                                current ->
+                                                        store.update(
+                                                                current.withVisible(
+                                                                        !waypoint.visible())))));
         Component problem = MapActions.teleportProblem(minecraft, waypoint.dimension());
         items.add(
                 problem == null

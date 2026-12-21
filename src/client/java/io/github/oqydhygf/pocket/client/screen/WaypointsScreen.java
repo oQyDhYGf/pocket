@@ -131,7 +131,8 @@ public final class WaypointsScreen extends ModalOverlayScreen {
         WaypointStore store = PocketClient.waypoints();
         int revision = store == null ? -1 : store.revision();
         if (revision == seenRevision && ++ticksSinceSort < RESORT_TICKS) return;
-        if (!currentRows().equals(rows)) {
+        // Permissions can change even when every waypoint still looks identical.
+        if (revision != seenRevision || !currentRows().equals(rows)) {
             populate();
             return;
         }
@@ -252,7 +253,7 @@ public final class WaypointsScreen extends ModalOverlayScreen {
     private void toggle(Waypoint w) {
         WaypointStore store = PocketClient.waypoints();
         if (store == null) return;
-        store.update(w.withVisible(!w.visible()));
+        store.byId(w.id()).ifPresent(current -> store.update(current.withVisible(!w.visible())));
         populate();
     }
 
