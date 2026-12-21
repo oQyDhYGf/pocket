@@ -13,6 +13,7 @@ import io.github.oqydhygf.pocket.client.encyclopedia.BlockEncyclopedia;
 import io.github.oqydhygf.pocket.client.map.MapClientService;
 import io.github.oqydhygf.pocket.client.render.BlockRangeRegistry;
 import io.github.oqydhygf.pocket.client.render.Map3DRenderer;
+import io.github.oqydhygf.pocket.client.render.MinimapCircleRenderer;
 import io.github.oqydhygf.pocket.client.render.ModelPreviewRenderer;
 import io.github.oqydhygf.pocket.client.render.OverlayRenderer;
 import io.github.oqydhygf.pocket.client.scan.BlockScanCommands;
@@ -219,6 +220,7 @@ public class PocketClient implements ClientModInitializer {
                 });
         PictureInPictureRendererRegistry.register(context -> new ModelPreviewRenderer());
         PictureInPictureRendererRegistry.register(context -> new Map3DRenderer());
+        PictureInPictureRendererRegistry.register(context -> new MinimapCircleRenderer());
         LevelExtractionEvents.END_EXTRACTION.register(overlays::extract);
         LevelExtractionEvents.END_EXTRACTION.register(scans::extract);
         LevelExtractionEvents.END_EXTRACTION.register(waypointRenderer::extract);

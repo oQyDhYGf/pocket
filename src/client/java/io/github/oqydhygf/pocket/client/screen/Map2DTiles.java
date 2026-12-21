@@ -165,6 +165,50 @@ final class Map2DTiles {
         return view != null ? view : textures.peekTextureView(key);
     }
 
+    /** A resolved coarser LOD placeholder tile with its texture sub-rectangle. */
+    record CoarseTile(GpuTextureView view, float u0, float u1, float v0, float v1) {}
+
+    /**
+     * Finds an already-resident or GPU-cached coarser LOD tile as a placeholder while the target
+     * tile loads from disk. Never triggers extra disk loads for coarser levels when viewing LOD 0.
+     */
+    static @Nullable CoarseTile findCoarseFallback(
+            MapTileStore store,
+            MapTileTextures textures,
+            String surfaceKey,
+            int targetLod,
+            int tx,
+            int tz,
+            boolean read) {
+        for (int coarse = targetLod + 1; coarse <= MapTileStore.MAX_LOD; coarse++) {
+            int shift = coarse - targetLod;
+            int ctx = tx >> shift;
+            int ctz = tz >> shift;
+            MapTileStore.TileKey cKey = new MapTileStore.TileKey(surfaceKey, coarse, ctx, ctz);
+            GpuTextureView view = textures.peekTextureView(cKey);
+            if (view == null) {
+                MapTileStore.LodTile lodTile = store.getLoadedLod(surfaceKey, coarse, ctx, ctz);
+                if (lodTile != null) {
+                    view = textures.textureForLod(store, cKey, lodTile);
+                } else if (read && targetLod > 0 && coarse == targetLod + 1) {
+                    store.requestViewTileAsync(surfaceKey, coarse, ctx, ctz);
+                }
+            }
+            if (view != null) {
+                int span = 1 << shift;
+                int subX = tx - (ctx << shift);
+                int subZ = tz - (ctz << shift);
+                return new CoarseTile(
+                        view,
+                        subX / (float) span,
+                        (subX + 1) / (float) span,
+                        subZ / (float) span,
+                        (subZ + 1) / (float) span);
+            }
+        }
+        return null;
+    }
+
     /**
      * Draws an already-resident or GPU-cached coarser LOD tile as a placeholder while the target
      * tile loads from disk. Never triggers extra disk loads for coarser levels when viewing LOD 0.
@@ -186,33 +230,24 @@ final class Map2DTiles {
             float darkness,
             ScreenRectangle scissor,
             boolean read) {
-        for (int coarse = targetLod + 1; coarse <= MapTileStore.MAX_LOD; coarse++) {
-            int shift = coarse - targetLod;
-            int ctx = tx >> shift;
-            int ctz = tz >> shift;
-            MapTileStore.TileKey cKey = new MapTileStore.TileKey(surfaceKey, coarse, ctx, ctz);
-            GpuTextureView view = textures.peekTextureView(cKey);
-            if (view == null) {
-                MapTileStore.LodTile lodTile = store.getLoadedLod(surfaceKey, coarse, ctx, ctz);
-                if (lodTile != null) {
-                    view = textures.textureForLod(store, cKey, lodTile);
-                } else if (read && targetLod > 0 && coarse == targetLod + 1) {
-                    store.requestViewTileAsync(surfaceKey, coarse, ctx, ctz);
-                }
-            }
-            if (view != null) {
-                int span = 1 << shift;
-                int subX = tx - (ctx << shift);
-                int subZ = tz - (ctz << shift);
-                float u0 = subX / (float) span;
-                float u1 = (subX + 1) / (float) span;
-                float v0 = subZ / (float) span;
-                float v1 = (subZ + 1) / (float) span;
-                blitMap(
-                        graphics, view, sampler, sx0, sy0, sx1, sy1, u0, u1, v0, v1, alpha,
-                        darkness, scissor);
-                return;
-            }
+        CoarseTile coarse =
+                findCoarseFallback(store, textures, surfaceKey, targetLod, tx, tz, read);
+        if (coarse != null) {
+            blitMap(
+                    graphics,
+                    coarse.view(),
+                    sampler,
+                    sx0,
+                    sy0,
+                    sx1,
+                    sy1,
+                    coarse.u0(),
+                    coarse.u1(),
+                    coarse.v0(),
+                    coarse.v1(),
+                    alpha,
+                    darkness,
+                    scissor);
         }
     }
 }
