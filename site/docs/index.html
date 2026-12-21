@@ -54,6 +54,7 @@
                 <li><a href="#map-selection">Selecting chunks</a></li>
                 <li><a href="#map-3d">3D view</a></li>
                 <li><a href="#waypoints">Waypoints</a></li>
+                <li><a href="#minimap">Minimap</a></li>
                 <li><a href="#map-sync">Map sync</a></li>
                 <li><a href="#map-storage">Recording and storage</a></li>
               </ol>
@@ -153,6 +154,7 @@
               <tr><th scope="row">Open give &amp; summon</th><td data-label="Default">None</td></tr>
               <tr><th scope="row">Add waypoint here</th><td data-label="Default">None</td></tr>
               <tr><th scope="row">Toggle waypoints in game</th><td data-label="Default">None</td></tr>
+              <tr><th scope="row">Toggle minimap</th><td data-label="Default">None</td></tr>
               <tr><th scope="row">Select Nether portal</th><td data-label="Default">None</td></tr>
             </tbody>
           </table>
@@ -307,6 +309,16 @@
           <img src="../assets/shots/waypoint-chat.webp" width="824" height="100" loading="lazy" alt="Alex writes Meet at followed by a blue Cabin waypoint link at 0, 13, 11.">
           <figcaption>Click the blue flag or the name to save Cabin.</figcaption>
         </figure>
+
+        <h3 id="minimap"><a class="anchor" href="#minimap">Minimap</a></h3>
+        <p>Turn on <strong>Minimap</strong> in Settings → Map → Minimap to keep a small map on your HUD, or bind the <strong>Toggle minimap</strong> key under Controls → Pocket. The minimap reads only saved and live-recorded 2D tiles and never requests chunks from the server. It hides automatically when a screen is open or the HUD is hidden, and it follows <strong>2D map style</strong>, <strong>2D map time</strong> and <strong>Show Nether caverns</strong>.</p>
+        <ul>
+          <li><strong>Minimap size</strong> sets its width and height (48–240 GUI pixels, default 96). <strong>Minimap zoom</strong> sets how many blocks each GUI pixel covers (0.25–16, default 1).</li>
+          <li><strong>Minimap position</strong> chooses a screen corner (Top left by default). In the top right, the minimap sits below status effects, and scan and map sync progress stack below it.</li>
+          <li><strong>Minimap rotation</strong> switches between <strong>North up</strong> and <strong>Player up</strong>. Player up keeps the direction you face at the top and puts an <strong>N</strong> marker on the border.</li>
+          <li><strong>Minimap shape</strong> draws the minimap as a <strong>Square</strong> or a <strong>Circle</strong>.</li>
+          <li><strong>Show waypoints on minimap</strong> (on by default) draws your current dimension’s waypoints, clamping waypoints outside the frame onto its border in the direction they lie.</li>
+        </ul>
 
         <h3 id="map-sync"><a class="anchor" href="#map-sync">Map sync</a></h3>
         <p>The 2D map records chunks your game loads. On a server running Pocket, you can also request terrain already saved by the server. A blank patch may be terrain nobody has generated yet.</p>
@@ -730,6 +742,9 @@
 
         <h3 id="help-map">The map only shows where I've been</h3>
         <p>On a server without Pocket, the map records only the chunks your game loads. With Pocket on the server, operators get unexplored chunks and map sync by default; admins can open them to everyone in <a href="#server-config"><code>server.json</code></a>.</p>
+
+        <h3 id="help-minimap">The minimap stays hidden or blank</h3>
+        <p>Check that <strong>Minimap</strong> is enabled in Settings → Map → Minimap, that no menu or screen is open, and that the HUD isn't hidden. Because the minimap is local-only, blank areas simply haven't been recorded yet or loaded into your saved 2D map.</p>
 
         <h3 id="help-drops">Mob drops are missing</h3>
         <p>Join a world and check that the server runs Pocket. If the entry says <strong>No loot table</strong> or the table is empty, the mob may only drop equipment or items controlled by game code. See <a href="#mob-drops">Mob drops</a>.</p>

@@ -27,6 +27,7 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 
 ### World Map & Waypoints
 - **2D Map** — Textured terrain with height shading, biome tinting, block light by day or night (following the world's time or fixed), a Nether caverns toggle, scan heatmaps, and right-click actions (teleport, copy coordinates, add waypoint). Go to typed coordinates from the toolbar, set both zoom limits with the **2D map zoom** slider (1/128 to 128 pixels per block), and hold right-click and drag from one corner chunk to the other to select an area of chunks (a right click away from it clears it), which stays selected while you play in that world. The selection and the outline of the chunk under the cursor take their colors from **Selection color** and **Hover outline color**. With **Scan areas** on, the areas of saved scans appear in each scan's area color, with the chunks a scan has yet to check striped; each scan can be hidden from the map apart from its outline in game. Turn off **Record map** to stop saving the map, and see or clear the space this world's map takes, under Settings → Map → Recording.
+- **Minimap** — Local-only HUD minimap using saved and live-recorded 2D tiles (never requests chunks from the server), with configurable corner, size, zoom, north-up or player-up rotation, square or circular shape, and waypoint markers.
 - **3D Voxel View** — Tilt smoothly from 2D into a rotatable 3D view in singleplayer or on servers with Pocket installed.
 - **Waypoints** — Per-world waypoints with optional in-world markers and beams, plus clickable waypoint sharing in chat.
 
@@ -52,7 +53,7 @@ Highlight specific blocks or `#tags` across loaded chunks or a target area (`/po
 
 ## Controls & Commands
 
-Keybinds can be changed under **Controls → Pocket**.
+Keybinds can be changed under **Controls → Pocket** (including unbound keys for the command editor, give & summon, adding and toggling waypoints, toggling the minimap, and selecting a Nether portal).
 
 | Tool | Shortcut / Command |
 | --- | --- |
