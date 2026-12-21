@@ -183,9 +183,7 @@ final class EncyclopediaDrops {
                                         mouseY))
                 .withNarration(
                         Component.literal(
-                                UiText.text("Columns: no Looting, then Looting III")
-                                        + ". "
-                                        + note))
+                                UiText.text("Columns: no Looting, then Looting III") + ". " + note))
                 .withFocusKey(HEADER_KEY);
     }
 

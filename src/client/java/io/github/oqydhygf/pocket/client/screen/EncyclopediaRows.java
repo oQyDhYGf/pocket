@@ -1,7 +1,6 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
-import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;

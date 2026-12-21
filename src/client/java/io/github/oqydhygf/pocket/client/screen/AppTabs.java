@@ -61,7 +61,8 @@ final class AppTabs {
         int labels = 0;
         for (String text : shown) labels += font.width(text);
         int gap = 2;
-        int padding = Math.clamp((available - labels - gap * (tabs.length - 1)) / tabs.length, 4, 14);
+        int padding =
+                Math.clamp((available - labels - gap * (tabs.length - 1)) / tabs.length, 4, 14);
         // Very narrow windows (e.g. 640×480 at GUI scale 2 = 320 px) tighten spacing and shorten
         // "Give & summon" before clipping the last tab off the right edge.
         if (labels + padding * tabs.length + gap * (tabs.length - 1) > available) {
@@ -71,16 +72,14 @@ final class AppTabs {
             for (String text : shown) labels += font.width(text);
             gap = 1;
             padding =
-                    Math.clamp(
-                            (available - labels - gap * (tabs.length - 1)) / tabs.length, 2, 14);
+                    Math.clamp((available - labels - gap * (tabs.length - 1)) / tabs.length, 2, 14);
         }
         int totalWidth = labels + padding * tabs.length + gap * (tabs.length - 1);
         int[] widths = new int[tabs.length];
         for (int i = 0; i < tabs.length; i++) widths[i] = font.width(shown[i]) + padding;
         while (totalWidth > available) {
             int widest = 0;
-            for (int i = 1; i < widths.length; i++)
-                if (widths[i] > widths[widest]) widest = i;
+            for (int i = 1; i < widths.length; i++) if (widths[i] > widths[widest]) widest = i;
             if (widths[widest] <= 18) break;
             widths[widest]--;
             totalWidth--;
@@ -93,7 +92,8 @@ final class AppTabs {
             TabButton button = new TabButton(label, full, tab == active, ignored -> open(tab, hub));
             button.setRectangle(widths[i], PocketStyle.BAR, x, 0);
             button.active = !tab.needsWorld() || Minecraft.getInstance().player != null;
-            String tipPrefix = shown[i].equals(UiText.text(tab.label)) ? "" : full.getString() + " — ";
+            String tipPrefix =
+                    shown[i].equals(UiText.text(tab.label)) ? "" : full.getString() + " — ";
             button.setTooltip(
                     Tooltip.create(
                             button.active
@@ -171,7 +171,8 @@ final class AppTabs {
                     !active
                             ? PocketStyle.FAINT
                             : current || hover ? PocketStyle.TEXT : PocketStyle.MUTED;
-            String text = PocketStyle.fit(font, getMessage().getString(), Math.max(4, getWidth() - 2));
+            String text =
+                    PocketStyle.fit(font, getMessage().getString(), Math.max(4, getWidth() - 2));
             graphics.text(
                     font,
                     text,

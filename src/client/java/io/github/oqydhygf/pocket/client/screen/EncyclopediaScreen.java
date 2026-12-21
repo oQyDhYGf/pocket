@@ -89,7 +89,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private SearchClearButton clearSearch;
     private Button columnsButton, filterButton, matchButton, infoButton;
     private final List<Button> chips = new ArrayList<>();
-    private final List<Button> headerButtons = new ArrayList<>();
+    private final List<HeaderButton> headerButtons = new ArrayList<>();
     private List<Object> headerLayoutKey = List.of();
     protected PocketList table;
     protected PocketList details;
@@ -210,7 +210,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                     row -> {
                                         clear.setX(row.getContentX());
                                         clear.setY(row.getContentY() + 2);
-                                        clear.setWidth(Math.min(row.getContentWidth(), buttonWidth));
+                                        clear.setWidth(
+                                                Math.min(row.getContentWidth(), buttonWidth));
                                     },
                                     (row, graphics, mouseX, mouseY, hovered, delta) -> {})
                             .withFocusKey("clear-filters"));
@@ -391,7 +392,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                 addRenderableWidget(
                         PocketStyle.button(closeLabel, button -> closeDetails())
                                 .bounds(
-                                        compact ? detailLeft : detailLeft + detailWidth - closeWidth,
+                                        compact
+                                                ? detailLeft
+                                                : detailLeft + detailWidth - closeWidth,
                                         detailY(),
                                         closeWidth,
                                         CONTROL_HEIGHT)
@@ -1398,9 +1401,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     private void rebuildHeaderButtons() {
         String restoreKey = null;
-        for (Button button : headerButtons) {
-            if (button.isFocused() && button instanceof HeaderButton header)
-                restoreKey = header.focusKey;
+        for (HeaderButton button : headerButtons) {
+            if (button.isFocused()) restoreKey = button.focusKey;
             removeWidget(button);
         }
         headerButtons.clear();
@@ -1423,7 +1425,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         (graphics, button, mouseX, mouseY) -> {
                             boolean sorted = sort == null;
                             String label =
-                                    UiText.text("Name") + (sorted ? (descending ? " ▾" : " ▴") : "");
+                                    UiText.text("Name")
+                                            + (sorted ? (descending ? " ▾" : " ▴") : "");
                             String shown = PocketStyle.fit(font, label, button.getWidth() - 2);
                             graphics.text(
                                     font,
@@ -1460,8 +1463,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                             AMBER,
                                             false),
                             null);
-            prev.setTooltip(
-                    Tooltip.create(UiText.component("Previous columns (Shift+scroll)")));
+            prev.setTooltip(Tooltip.create(UiText.component("Previous columns (Shift+scroll)")));
             addHeaderButton(prev, tableVisible);
         }
 
@@ -1522,15 +1524,13 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                             Math.max(12, column.width() - MENU_WIDTH - 1),
                             HEADER_HEIGHT,
                             Component.literal(property.label()),
-                            ignored ->
-                                    setSort(
-                                            property,
-                                            sort == property ? !descending : true),
+                            ignored -> setSort(property, sort == property ? !descending : true),
                             ignored ->
                                     sort == property
                                             ? UiText.component(
                                                     "Sort by %s, currently %s",
-                                                    property.label(), direction(property, descending))
+                                                    property.label(),
+                                                    direction(property, descending))
                                             : UiText.component("Sort by %s", property.label()),
                             (graphics, button, mouseX, mouseY) -> {
                                 boolean sorted = property == sort;
@@ -1614,10 +1614,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         }
 
         if (restoreKey != null) {
-            for (Button button : headerButtons)
-                if (button instanceof HeaderButton header
-                        && restoreKey.equals(header.focusKey)
-                        && button.visible) {
+            for (HeaderButton button : headerButtons)
+                if (restoreKey.equals(button.focusKey) && button.visible) {
                     setFocused(button);
                     break;
                 }
@@ -1631,8 +1629,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     /** Crisp 3-bar filter icon (7×5 px), distinct from the sort triangles. */
-    private static void drawFilterIcon(
-            GuiGraphicsExtractor graphics, int cx, int cy, int color) {
+    private static void drawFilterIcon(GuiGraphicsExtractor graphics, int cx, int cy, int color) {
         graphics.fill(cx - 3, cy - 2, cx + 4, cy - 1, color);
         graphics.fill(cx - 2, cy, cx + 3, cy + 1, color);
         graphics.fill(cx - 1, cy + 2, cx + 2, cy + 3, color);
@@ -1759,8 +1756,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         String word = typedTag();
         suggestions = word == null ? List.of() : tagSuggestions(word);
         suggestion = 0;
-        if (!suggestions.isEmpty() && ReadableText.narratorOn())
-            narrateSuggestion();
+        if (!suggestions.isEmpty() && ReadableText.narratorOn()) narrateSuggestion();
     }
 
     private void narrateSuggestion() {
@@ -1770,8 +1766,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                 .getNarrator()
                 .saySystemNow(
                         UiText.component(
-                                "%s, %s of %s",
-                                tag.name(), suggestion + 1, suggestions.size()));
+                                "%s, %s of %s", tag.name(), suggestion + 1, suggestions.size()));
     }
 
     /** Puts the chosen tag in place of the word being typed, ready for the next word. */
@@ -1833,8 +1828,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         graphics.fill(box.left() + 1, hintY, box.right() - 1, hintY + 1, LINE);
         graphics.text(
                 font,
-                PocketStyle.fit(
-                        font, UiText.text("Tab / Enter to apply · Esc"), box.width() - 10),
+                PocketStyle.fit(font, UiText.text("Tab / Enter to apply · Esc"), box.width() - 10),
                 box.left() + 5,
                 hintY + 3,
                 MUTED,
@@ -1930,8 +1924,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         // Header buttons draw the labels, filter icons, sort arrows and overflow markers;
         // draw matching vertical column hairlines so each filter icon reads inside its column.
         for (Column column : layoutColumns)
-            graphics.fill(
-                    x + column.x(), y + 2, x + column.x() + 1, y + HEADER_HEIGHT - 2, LINE);
+            graphics.fill(x + column.x(), y + 2, x + column.x() + 1, y + HEADER_HEIGHT - 2, LINE);
     }
 
     private void drawDetailHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {

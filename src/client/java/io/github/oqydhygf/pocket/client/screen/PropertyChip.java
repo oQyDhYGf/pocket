@@ -37,8 +37,7 @@ final class PropertyChip extends Button {
         this.property = property;
         setTooltip(Tooltip.create(UiText.component("Edit filter or column")));
         this.removeButton =
-                new RemoveButton(
-                        screen, property, label, getRight(), y, REMOVE_WIDTH, getHeight());
+                new RemoveButton(screen, property, label, getRight(), y, REMOVE_WIDTH, getHeight());
     }
 
     EncyclopediaProperty<?> property() {
@@ -114,7 +113,8 @@ final class PropertyChip extends Button {
                 GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
             var font = Minecraft.getInstance().font;
             boolean column = screen.isColumn(property);
-            boolean focused = isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
+            boolean focused =
+                    isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
             if (column) graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.RAISED);
             else {
                 graphics.fill(getX(), getY(), getRight(), getY() + 1, PocketStyle.LINE_STRONG);
@@ -125,8 +125,7 @@ final class PropertyChip extends Button {
             }
             if (isHovered() || focused) {
                 graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.HOVER_WASH);
-                graphics.fill(
-                        getX(), getY() + 2, getX() + 1, getBottom() - 2, PocketStyle.LINE);
+                graphics.fill(getX(), getY() + 2, getX() + 1, getBottom() - 2, PocketStyle.LINE);
             }
             if (focused)
                 graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);

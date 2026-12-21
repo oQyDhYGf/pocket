@@ -245,8 +245,7 @@ final class EncyclopediaDetails {
             // Long lists, such as 16 rotations or 16 power levels, pick from a menu instead of
             // cycling through every value.
             if (property.getPossibleValues().size() > 4) {
-                minControlWidth =
-                        Math.max(minControlWidth, widestLabel(property) + 22);
+                minControlWidth = Math.max(minControlWidth, widestLabel(property) + 22);
                 widgets.add(stateDropdown(report.state(), property));
                 continue;
             }
