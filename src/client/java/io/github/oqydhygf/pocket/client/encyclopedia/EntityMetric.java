@@ -382,7 +382,11 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     @Override
     public String pickerGroup() {
         return switch (this) {
-            case MAX_HEALTH, ARMOR, ATTACK_DAMAGE, MOVEMENT_SPEED, FOLLOW_RANGE,
+            case MAX_HEALTH,
+                    ARMOR,
+                    ATTACK_DAMAGE,
+                    MOVEMENT_SPEED,
+                    FOLLOW_RANGE,
                     KNOCKBACK_RESISTANCE ->
                     UiText.mark("Attributes");
             case WIDTH, LENGTH, HEIGHT, EYE_HEIGHT, VOLUME, BABY_WIDTH, BABY_HEIGHT, SCALABLE ->

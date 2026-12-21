@@ -129,10 +129,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                     .build());
             PocketStyle.selected(
                     chip,
-                    () ->
-                            query.isBlank()
-                                    ? selectedCategory.equals(chosen)
-                                    : chosen.isEmpty());
+                    () -> query.isBlank() ? selectedCategory.equals(chosen) : chosen.isEmpty());
             categoryChips.add(chip);
             chipX += chipWidth + CHIP_GAP;
         }
@@ -191,7 +188,8 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                 gridRow(
                                         List.copyOf(
                                                 members.subList(
-                                                        i, Math.min(i + columns, members.size())))));
+                                                        i,
+                                                        Math.min(i + columns, members.size())))));
                 });
         if (rows.isEmpty())
             rows.add(
@@ -285,8 +283,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                     @Override
                     protected void extractContents(
                             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-                        boolean focused =
-                                isFocused() && minecraft.getLastInputType().isKeyboard();
+                        boolean focused = isFocused() && minecraft.getLastInputType().isKeyboard();
                         if (isHovered() || focused)
                             graphics.fill(
                                     getX(),
