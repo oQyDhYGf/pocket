@@ -12,29 +12,43 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 
 /**
- * Everything one property does in the table: whether it is a column, where, whether the rows sort
- * by it, and its filter. Every change applies at once, and the match count follows, since the
- * encyclopedia keeps searching underneath.
+ * Filter and column settings for one property. The explanation sits behind the title's info icon so
+ * the controls stay focused; sorting lives on the column headers. Every change applies at once, and
+ * the match count follows in the footer while the encyclopedia keeps searching underneath.
  */
 final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     private final EncyclopediaScreen<R> encyclopedia;
     private final EncyclopediaProperty<?> property;
-    private List<FormattedCharSequence> description = List.of();
     private String minText, maxText;
     private String error = "";
+    private int labelX, filterY, columnY, columnDividerY, footerDividerY, fieldX, fieldWidth;
     private int positionX;
-    private int labelX, filterY, countX, countY, columnY, sortY, dividerY, fieldX, fieldWidth;
+    private int titleEndX;
+    private int countX, countY, countWidth;
+    private Button clearButton;
     private ReadableText feedback;
+    private ReadableText countFeedback;
+
+    /** Choice rows shown at once; longer lists, such as map colors, scroll. */
+    private static final int MAX_CHOICE_ROWS = 5;
+
+    /** Choice rows that fit this window, at most {@link #MAX_CHOICE_ROWS}. */
+    private int choiceRows = MAX_CHOICE_ROWS;
+
+    private String optionQuery = "";
+
+    /** Keeps focus on the column arrow button after rebuilding for a move. */
+    private String restoreFocus;
 
     PropertyEditorScreen(EncyclopediaScreen<R> encyclopedia, EncyclopediaProperty<?> property) {
         super(encyclopedia, Component.literal(property.label()));
@@ -45,74 +59,102 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         maxText = filter.max() == null ? "" : EncyclopediaScreen.number(property, filter.max());
     }
 
-    /** Choice rows shown at once; longer lists, such as map colors, scroll. */
-    private static final int MAX_CHOICE_ROWS = 5;
-
-    /** Choice rows that fit this window, at most {@link #MAX_CHOICE_ROWS}. */
-    private int choiceRows = MAX_CHOICE_ROWS;
-
-    private String optionQuery = "";
-
     private PropertyFilter current() {
         return encyclopedia.filter(property);
     }
 
     private void apply(PropertyFilter filter) {
         encyclopedia.setFilter(property, filter);
+        updateClear();
+        updateCount();
     }
 
-    /** Rows of filter controls, plus the "hide instead" box under a number range. */
-    private int filterRows() {
-        return switch (property.kind()) {
-            case FLAG -> 1;
-            case NUMBER -> 2;
-            // A long list has a search row above it, with "Hide these" beside the search;
-            // a short one ends with a row for "Hide these".
-            case CHOICE ->
-                    choicesScroll() ? 1 + choiceRows : (property.options().size() + 1) / 2 + 1;
-        };
+    private String descriptionTooltip() {
+        String description = property.description();
+        String unit = EncyclopediaScreen.unitSuffix(property).strip();
+        if (unit.isEmpty()) return description;
+        String suffix = UiText.format("In %s.", unit);
+        return description.isEmpty() ? suffix : description + "\n" + suffix;
     }
 
     private boolean choicesScroll() {
         return (property.options().size() + 1) / 2 > choiceRows;
     }
 
+    /** Extra spacing below choice buttons before "Hide these instead". */
+    private int hideGap() {
+        return property.kind() == EncyclopediaProperty.Kind.CHOICE ? 4 : 0;
+    }
+
+    /** Height of the filter area, including search/hide/error rows. */
+    private int filterAreaHeight(int step) {
+        return switch (property.kind()) {
+            case FLAG -> step;
+            // Min/Max, reserved 1-line validation error row, then "Hide these instead".
+            case NUMBER -> step + 14 + step;
+            case CHOICE ->
+                    choicesScroll()
+                            // Option search row, scrolling grid, gap, then "Hide these instead".
+                            ? step + choiceRows * step + hideGap() + step
+                            : (property.options().size() + 1) / 2 * step + hideGap() + step;
+        };
+    }
+
     @Override
     protected void init() {
         int panel = Math.min(width - 20, 300);
-        description =
-                property.description().isEmpty()
-                        ? List.of()
-                        : font.split(Component.literal(property.description()), panel - 24);
         int step = CONTROL_HEIGHT + 4;
-        // Everything but the filter rows; a long choice list gives up rows to fit the window.
-        int fixed = 30 + description.size() * 10 + 10 + 14 + 2 * step + 8 + step + 4;
-        // The extra row: a long list's search, with "Hide these" beside it.
-        choiceRows = Math.clamp((this.height - 12 - fixed) / step - 1, 2, MAX_CHOICE_ROWS);
-        int panelHeight =
-                30
-                        + description.size() * 10
-                        + 10
-                        + filterRows() * step
-                        + 14
-                        + 2 * step
-                        + 8
-                        + step
-                        + 4;
+        // Header (30) + column divider gap (8) + column row (step) + footer divider (8) + footer
+        // buttons (step) + bottom pad (4).
+        int fixed = 30 + 8 + step + 8 + step + 4;
+        // For scrolling choice lists, reserve room for the option search row and "Hide these instead".
+        choiceRows =
+                Math.clamp((this.height - 12 - fixed - 2 * step - 4) / step, 2, MAX_CHOICE_ROWS);
+        int panelHeight = fixed + filterAreaHeight(step);
         layoutPanel(panel, Math.min(this.height - 12, panelHeight));
+
         // Labels sit in a column on the left; every control starts at the same edge.
         labelX = panelX + 12;
         int x =
                 labelX
                         + 8
-                        + List.of("Filter", "Column", "Sort").stream()
+                        + List.of("Filter", "Column").stream()
                                 .mapToInt(label -> font.width(UiText.component(label)))
                                 .max()
                                 .orElse(0);
         int inner = panelX + panelWidth - 12 - x;
-        int y = panelY + 30 + description.size() * 10 + 10;
 
+        String info = descriptionTooltip();
+        int maxTitleWidth = panelWidth - 28 - (info.isEmpty() ? 0 : 18);
+        String shownTitle = PocketStyle.fit(font, title.getString(), Math.max(8, maxTitleWidth));
+        titleEndX = panelX + 12 + font.width(shownTitle);
+        if (!info.isEmpty()) {
+            Button infoButton =
+                    addRenderableWidget(
+                            PocketStyle.button(
+                                            Component.literal("?"),
+                                            ignored ->
+                                                    InfoPopupScreen.open(
+                                                            this, property.label(), info))
+                                    .quiet()
+                                    .bounds(titleEndX + 4, panelY + 6, 14, 14)
+                                    .tooltip(Tooltip.create(Component.literal(info)))
+                                    .createNarration(
+                                            ignored ->
+                                                    Component.literal(
+                                                            UiText.format(
+                                                                            "%s description",
+                                                                            property.label())
+                                                                    + ". "
+                                                                    + info))
+                                    .build());
+            infoButton.setY(panelY + 6);
+        }
+
+        int y = panelY + 30;
         filterY = y;
+        AbstractWidget defaultFocus = null;
+
         switch (property.kind()) {
             case FLAG -> {
                 // Any, Yes, No: clearing the filter is a choice like the others.
@@ -139,8 +181,8 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                                     i == 2 ? inner - 2 * (segment - 1) : segment,
                                                     CONTROL_HEIGHT)
                                             .build());
-                    PocketStyle.selected(
-                            button, () -> java.util.Objects.equals(value, current().flag()));
+                    PocketStyle.selected(button, () -> Objects.equals(value, current().flag()));
+                    if (Objects.equals(value, current().flag())) defaultFocus = button;
                 }
                 y += step;
             }
@@ -148,20 +190,17 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                 int unit = unitWidth();
                 fieldWidth = (inner - 14 - unit) / 2;
                 fieldX = x;
-                addRenderableWidget(numberField(x, y, fieldWidth, true));
+                EditBox minField = addRenderableWidget(numberField(x, y, fieldWidth, true));
                 addRenderableWidget(numberField(x + fieldWidth + 14, y, fieldWidth, false));
+                defaultFocus = minField;
                 y += step;
-                PocketCheckbox hide =
-                        addRenderableWidget(
-                                new PocketCheckbox(
-                                        UiText.component("Hide these instead"),
-                                        () -> current().negated(),
-                                        ignored ->
-                                                apply(
-                                                        current()
-                                                                .withNegated(
-                                                                        !current().negated()))));
+                feedback = addRenderableWidget(new ReadableText(Component.empty()).alert());
+                feedback.setRectangle(panelWidth - 24, 12, labelX, y);
+                updateFeedback();
+                y += 14;
+                PocketCheckbox hide = hideBox();
                 hide.setPosition(x - 4, y);
+                clearButton = addClearButton(x + inner, y);
                 y += step;
             }
             case CHOICE -> {
@@ -186,22 +225,22 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                 .setPosition(x + (i % 2) * (columnWidth + 4), y + (i / 2) * step);
                         addRenderableWidget(buttons.get(i));
                     }
+                    if (!buttons.isEmpty()) defaultFocus = buttons.getFirst();
                     y += (options.size() + 1) / 2 * step;
                 } else {
-                    // A search narrows long lists, such as the 62 map colors.
-                    PocketCheckbox hideBeside = hideBox();
-                    hideBeside.setPosition(x + inner - hideBeside.getWidth() + 4, y);
+                    // Option search sits inside the choice area, clearly separated from "Filter".
                     EditBox find =
                             addRenderableWidget(
                                     new PocketEditBox(
                                             font,
                                             x,
                                             y,
-                                            inner - hideBeside.getWidth() - 2,
+                                            inner,
                                             CONTROL_HEIGHT,
                                             UiText.component("Find an option")));
                     find.setHint(UiText.component("Find an option…"));
                     find.setValue(optionQuery);
+                    defaultFocus = find;
                     y += step;
                     // The list's rows start 5 pixels in and leave 17 for the scrollbar.
                     PocketList list =
@@ -255,40 +294,40 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                 fill.run();
                             });
                     fill.run();
-                    setInitialFocus(find);
                     y += choiceRows * step;
                 }
-                if (!choicesScroll()) {
-                    hideBox().setPosition(x - 4, y);
-                    y += step;
-                }
+                y += hideGap();
+                hideBox().setPosition(x - 4, y);
+                clearButton = addClearButton(x + inner, y);
+                y += step;
             }
         }
-        // The match count, or why the range is not applied.
-        countY = y;
-        countX = x;
-        feedback = addRenderableWidget(new ReadableText(Component.literal(error)));
-        feedback.setRectangle(panelWidth - 24, 12, labelX, countY);
-        updateFeedback();
-        y += 14;
+        updateClear();
 
+        columnDividerY = y + 2;
+        y += 8;
         columnY = y;
+        boolean shownAsColumn = encyclopedia.isColumn(property);
         PocketCheckbox column =
                 addRenderableWidget(
                         new PocketCheckbox(
                                 UiText.component("Show"),
                                 () -> encyclopedia.isColumn(property),
-                                ignored ->
-                                        encyclopedia.showColumn(
-                                                property, !encyclopedia.isColumn(property))));
+                                ignored -> {
+                                    encyclopedia.showColumn(
+                                            property, !encyclopedia.isColumn(property));
+                                    rebuildWidgets();
+                                }));
         column.setPosition(x - 4, y);
-        var order = List.copyOf(encyclopedia.chosen.keySet());
-        int index = order.indexOf(property);
+
+        var visibleOrder = encyclopedia.visibleColumns();
+        int visibleIndex = visibleOrder.indexOf(property);
         Button right =
                 addRenderableWidget(
                         PocketStyle.button(
                                         Component.literal("›"),
                                         ignored -> {
+                                            restoreFocus = "next";
                                             encyclopedia.moveProperty(property, 1);
                                             rebuildWidgets();
                                         })
@@ -301,6 +340,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                         PocketStyle.button(
                                         Component.literal("‹"),
                                         ignored -> {
+                                            restoreFocus = "prev";
                                             encyclopedia.moveProperty(property, -1);
                                             rebuildWidgets();
                                         })
@@ -309,91 +349,109 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                 .createNarration(ignored -> UiText.component("Move left"))
                                 .build());
         positionX = left.getX();
-        left.active = index > 0;
-        right.active = index >= 0 && index < order.size() - 1;
-        y += step;
-
-        sortY = y;
-        for (int i = 0; i < 2; i++) {
-            boolean descending = i == 1;
-            String label = EncyclopediaScreen.direction(property, descending);
-            Button sortButton =
-                    addRenderableWidget(
-                            PocketStyle.button(
-                                            UiText.component(
-                                                    label.substring(0, 1).toUpperCase(Locale.ROOT)
-                                                            + label.substring(1)),
-                                            ignored -> {
-                                                boolean active =
-                                                        encyclopedia.sort == property
-                                                                && encyclopedia.descending
-                                                                        == descending;
-                                                // Choosing the active sort again goes back to
-                                                // names.
-                                                encyclopedia.setSort(
-                                                        active ? null : property,
-                                                        !active && descending);
-                                            })
-                                    .segment()
-                                    .bounds(
-                                            x + i * (inner / 2 - 1),
-                                            y,
-                                            inner / 2 + (i == 0 ? 0 : inner % 2 + 1),
-                                            CONTROL_HEIGHT)
-                                    .build());
-            PocketStyle.selected(
-                    sortButton,
-                    () -> encyclopedia.sort == property && encyclopedia.descending == descending);
-        }
+        left.active = shownAsColumn && visibleIndex > 0;
+        right.active =
+                shownAsColumn && visibleIndex >= 0 && visibleIndex < visibleOrder.size() - 1;
 
         int buttonsY = panelY + this.panelHeight - CONTROL_HEIGHT - 8;
-        dividerY = buttonsY - 8;
+        footerDividerY = buttonsY - 8;
+        Component removeLabel = UiText.component("Remove");
+        int removeWidth = Math.max(54, font.width(removeLabel) + 14);
         Button remove =
                 addRenderableWidget(
                         PocketStyle.button(
-                                        UiText.component("Remove"),
+                                        removeLabel,
                                         ignored -> {
                                             encyclopedia.removeProperty(property);
                                             onClose();
                                         })
-                                .bounds(labelX, buttonsY, 60, CONTROL_HEIGHT)
+                                .danger()
+                                .bounds(labelX, buttonsY, removeWidth, CONTROL_HEIGHT)
                                 .build());
-        addRenderableWidget(
-                PocketStyle.button(
-                                UiText.component("Replace…"),
-                                ignored ->
-                                        minecraft.gui.setScreen(
-                                                new PropertyPickerScreen<>(
-                                                        encyclopedia,
-                                                        property,
-                                                        replacement -> {
-                                                            encyclopedia.replaceProperty(
-                                                                    property, replacement);
-                                                            encyclopedia.editProperty(replacement);
-                                                        })))
-                        .bounds(remove.getRight() + 4, buttonsY, 64, CONTROL_HEIGHT)
-                        .build());
-        addRenderableWidget(
-                PocketStyle.button(UiText.component("Done"), ignored -> onClose())
-                        .primary()
-                        .bounds(panelX + panelWidth - 72, buttonsY, 60, CONTROL_HEIGHT)
-                        .build());
-        if (property.kind() == EncyclopediaProperty.Kind.NUMBER)
-            setInitialFocus(
-                    children().stream()
-                            .filter(EditBox.class::isInstance)
-                            .map(EditBox.class::cast)
-                            .findFirst()
-                            .orElseThrow());
+        Component replaceLabel = UiText.component("Replace…");
+        int replaceWidth = Math.max(58, font.width(replaceLabel) + 14);
+        Button replace =
+                addRenderableWidget(
+                        PocketStyle.button(
+                                        replaceLabel,
+                                        ignored ->
+                                                minecraft.gui.setScreen(
+                                                        new PropertyPickerScreen<>(
+                                                                encyclopedia,
+                                                                property,
+                                                                replacement -> {
+                                                                    encyclopedia.replaceProperty(
+                                                                            property, replacement);
+                                                                    encyclopedia.editProperty(
+                                                                            replacement);
+                                                                })))
+                                .bounds(
+                                        remove.getRight() + 4,
+                                        buttonsY,
+                                        replaceWidth,
+                                        CONTROL_HEIGHT)
+                                .build());
+        Component doneLabel = UiText.component("Done");
+        int doneWidth = Math.max(48, font.width(doneLabel) + 16);
+        Button done =
+                addRenderableWidget(
+                        PocketStyle.button(doneLabel, ignored -> onClose())
+                                .primary()
+                                .bounds(
+                                        panelX + panelWidth - 12 - doneWidth,
+                                        buttonsY,
+                                        doneWidth,
+                                        CONTROL_HEIGHT)
+                                .build());
+
+        countX = replace.getRight() + 6;
+        countY = buttonsY + 5;
+        countWidth = Math.max(0, done.getX() - countX - 6);
+        countFeedback = addRenderableWidget(new ReadableText(Component.empty()));
+        countFeedback.setRectangle(countWidth, 12, countX, countY - 1);
+        updateCount();
+
+        if (restoreFocus != null) {
+            String wanted = restoreFocus;
+            restoreFocus = null;
+            if (wanted.equals("prev")) setInitialFocus(left.active ? left : right);
+            else setInitialFocus(right.active ? right : left);
+        } else if (defaultFocus != null) setInitialFocus(defaultFocus);
     }
 
     /** "Hide these instead": keep the entries the filter would reject. */
     private PocketCheckbox hideBox() {
         return addRenderableWidget(
                 new PocketCheckbox(
-                        UiText.component(choicesScroll() ? "Hide these" : "Hide these instead"),
+                        UiText.component("Hide these instead"),
                         () -> current().negated(),
                         ignored -> apply(current().withNegated(!current().negated()))));
+    }
+
+    private Button addClearButton(int rightEdge, int y) {
+        Component label = UiText.component("Clear");
+        int buttonWidth = Math.max(36, font.width(label) + 12);
+        return addRenderableWidget(
+                PocketStyle.button(
+                                label,
+                                ignored -> {
+                                    minText = "";
+                                    maxText = "";
+                                    error = "";
+                                    apply(PropertyFilter.any());
+                                    rebuildWidgets();
+                                })
+                        .quiet()
+                        .bounds(rightEdge - buttonWidth, y, buttonWidth, CONTROL_HEIGHT)
+                        .tooltip(Tooltip.create(UiText.component("Clear this filter")))
+                        .build());
+    }
+
+    private void updateClear() {
+        if (clearButton == null) return;
+        boolean hasFilter = current().active() || current().negated();
+        clearButton.visible = hasFilter;
+        clearButton.active = hasFilter;
     }
 
     private int unitWidth() {
@@ -471,7 +529,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         }
     }
 
-    /** The error and the range still in use, read out and drawn in place of the count. */
+    /** The error and the range still in use, read out as an alert under the range fields. */
     private void updateFeedback() {
         if (feedback == null) return;
         PropertyFilter applied = current();
@@ -494,6 +552,13 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         feedback.visible = !message.isEmpty();
     }
 
+    private void updateCount() {
+        if (countFeedback == null) return;
+        boolean show = current().active() && countWidth >= 32;
+        countFeedback.setMessage(show ? Component.literal(encyclopedia.countText()) : Component.empty());
+        countFeedback.visible = show;
+    }
+
     private static Double parse(String text) {
         if (text.isBlank()) return null;
         double value = Double.parseDouble(text.strip());
@@ -504,41 +569,79 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     @Override
     public void tick() {
         encyclopedia.tick();
+        updateCount();
+    }
+
+    @Override
+    protected void drawPanelHeader(GuiGraphicsExtractor graphics) {
+        int maxTitleWidth =
+                panelWidth - 28 - (descriptionTooltip().isEmpty() ? 0 : 18);
+        String shown = PocketStyle.fit(font, title.getString(), Math.max(8, maxTitleWidth));
+        graphics.text(font, shown, panelX + 12, panelY + 9, TEXT, false);
+        graphics.fill(
+                panelX + 1, panelY + 22, panelX + panelWidth - 1, panelY + 23, PocketStyle.LINE);
     }
 
     @Override
     protected void drawPanelContent(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        int y = panelY + 30;
-        for (var line : description) {
-            graphics.text(font, line, labelX, y, MUTED, false);
-            y += 10;
-        }
+        // Hovering the title shows the same property explanation as the ? icon beside it.
+        String info = descriptionTooltip();
+        if (!info.isEmpty()
+                && mouseX >= panelX + 12
+                && mouseX < titleEndX
+                && mouseY >= panelY + 4
+                && mouseY < panelY + 20)
+            graphics.setTooltipForNextFrame(
+                    font,
+                    font.split(Component.literal(info), Math.min(300, width - 24)),
+                    mouseX,
+                    mouseY);
+
         graphics.text(font, UiText.text("Filter"), labelX, filterY + 5, TEXT, false);
+        graphics.fill(
+                panelX + 1,
+                columnDividerY,
+                panelX + panelWidth - 1,
+                columnDividerY + 1,
+                PocketStyle.LINE);
         graphics.text(font, UiText.text("Column"), labelX, columnY + 5, TEXT, false);
-        // The arrows move the column, and its chip, among the others.
         String position = UiText.text("Position");
         graphics.text(
-                font, position, positionX - 6 - font.width(position), columnY + 5, MUTED, false);
-        graphics.text(font, UiText.text("Sort"), labelX, sortY + 5, TEXT, false);
+                font,
+                position,
+                positionX - 6 - font.width(position),
+                columnY + 5,
+                encyclopedia.isColumn(property) ? MUTED : PocketStyle.FAINT,
+                false);
         if (property.kind() == EncyclopediaProperty.Kind.NUMBER) {
             graphics.centeredText(font, "–", fieldX + fieldWidth + 7, filterY + 5, MUTED);
             String unit = EncyclopediaScreen.unitSuffix(property).strip();
             if (!unit.isEmpty())
                 graphics.text(
                         font, unit, fieldX + 2 * fieldWidth + 14 + 6, filterY + 5, MUTED, false);
+            if (!error.isEmpty() && feedback != null)
+                graphics.text(
+                        font,
+                        PocketStyle.fit(font, feedback.getMessage().getString(), panelWidth - 24),
+                        labelX,
+                        feedback.getY(),
+                        RED,
+                        false);
         }
-        if (!error.isEmpty())
+        if (countFeedback != null && countFeedback.visible)
             graphics.text(
                     font,
-                    PocketStyle.fit(font, feedback.getMessage().getString(), panelWidth - 24),
-                    labelX,
+                    PocketStyle.fit(font, countFeedback.getMessage().getString(), countWidth),
+                    countX,
                     countY,
-                    RED,
+                    GREEN,
                     false);
-        else if (current().active())
-            graphics.text(font, encyclopedia.countText(), countX, countY, GREEN, false);
         graphics.fill(
-                panelX + 1, dividerY, panelX + panelWidth - 1, dividerY + 1, PocketStyle.LINE);
+                panelX + 1,
+                footerDividerY,
+                panelX + panelWidth - 1,
+                footerDividerY + 1,
+                PocketStyle.LINE);
     }
 }

@@ -487,9 +487,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return filters.getOrDefault(property, PropertyFilter.any());
     }
 
-    /** Applies a filter as it is edited; the property stays chosen when its filter clears. */
+    /** Applies a filter as it is edited; flag filters stay chip-only until shown as a column. */
     void setFilter(EncyclopediaProperty<?> property, PropertyFilter filter) {
-        chosen.putIfAbsent(property, true);
+        chosen.putIfAbsent(property, property.kind() != EncyclopediaProperty.Kind.FLAG);
         // "Hide these" checked before anything is chosen is kept for when something is.
         if (filter.active() || filter.negated()) filters.put(property, filter);
         else filters.remove(property);
@@ -676,20 +676,33 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return fit(visibleColumns(), 0).size();
     }
 
-    /** Shows or hides a property's column; a new property joins at the end. */
+    /** Shows or hides a property's column; hiding the sorted column clears its sort. */
     void showColumn(EncyclopediaProperty<?> property, boolean show) {
         chosen.put(property, show);
+        if (!show && sort == property) sort = null;
         rebuild();
     }
 
-    /** Moves a chip, and with it the column, {@code delta} places among the chips. */
+    /** Moves a property {@code delta} places among visible columns (or among all if hidden). */
     void moveProperty(EncyclopediaProperty<?> property, int delta) {
         var order = new ArrayList<>(chosen.keySet());
-        int index = order.indexOf(property);
-        int target = index + delta;
-        if (index < 0 || target < 0 || target >= order.size()) return;
-        order.remove(index);
-        order.add(target, property);
+        if (!order.contains(property) || delta == 0) return;
+        if (isColumn(property)) {
+            var visible = visibleColumns();
+            int index = visible.indexOf(property);
+            int target = Math.clamp(index + delta, 0, visible.size() - 1);
+            if (index < 0 || target == index) return;
+            var anchor = visible.get(target);
+            order.remove(property);
+            int anchorIndex = order.indexOf(anchor);
+            order.add(delta > 0 ? anchorIndex + 1 : anchorIndex, property);
+        } else {
+            int index = order.indexOf(property);
+            int target = Math.clamp(index + delta, 0, order.size() - 1);
+            if (target == index) return;
+            order.remove(index);
+            order.add(target, property);
+        }
         var shown = new LinkedHashMap<>(chosen);
         chosen.clear();
         for (var key : order) chosen.put(key, shown.get(key));
