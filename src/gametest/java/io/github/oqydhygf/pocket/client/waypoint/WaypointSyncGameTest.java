@@ -93,7 +93,7 @@ public final class WaypointSyncGameTest implements FabricClientGameTest {
                                     store.isSharedHidden(wpId),
                                     "Hiding a shared waypoint must persist locally");
                             PocketClient.waypointSync()
-                                    .update(wp.withName("Renamed Shared").withVisible(false));
+                                    .update(wp, wp.withName("Renamed Shared").withVisible(false));
                         });
                 context.waitFor(
                         client ->
@@ -110,6 +110,23 @@ public final class WaypointSyncGameTest implements FabricClientGameTest {
                                                 .orElseThrow()
                                                 .visible(),
                                         "Server update must preserve local hidden override"));
+
+                // Saving a visibility change from an old editor must not revert the rename.
+                context.runOnClient(
+                        client ->
+                                PocketClient.waypointSync()
+                                        .update(created, created.withVisible(false)));
+                game.getServer().runOnServer(server -> {});
+                context.waitTicks(3);
+                context.runOnClient(
+                        client ->
+                                check(
+                                        PocketClient.waypoints()
+                                                .byId(wpId)
+                                                .orElseThrow()
+                                                .name()
+                                                .equals("Renamed Shared"),
+                                        "Visibility-only save must preserve newer server fields"));
 
                 // Opening WaypointsScreen with a shared waypoint renders cleanly.
                 context.runOnClient(
@@ -174,7 +191,7 @@ public final class WaypointSyncGameTest implements FabricClientGameTest {
                         client -> {
                             Waypoint wp = PocketClient.waypoints().byId(wpId).orElseThrow();
                             check(
-                                    PocketClient.waypointSync().unshare(wp),
+                                    PocketClient.waypointSync().unshare(wp.withName("Local draft")),
                                     "unshare must send delete packet");
                         });
                 context.waitFor(client -> !PocketClient.waypoints().isShared(wpId), 100);
@@ -183,6 +200,9 @@ public final class WaypointSyncGameTest implements FabricClientGameTest {
                             WaypointStore store = PocketClient.waypoints();
                             Waypoint local = store.byId(wpId).orElseThrow();
                             check(!local.visible(), "Unshared local copy must keep visibility");
+                            check(
+                                    local.name().equals("Local draft"),
+                                    "Unsharing must preserve edits");
                             store.remove(wpId);
                         });
             } finally {

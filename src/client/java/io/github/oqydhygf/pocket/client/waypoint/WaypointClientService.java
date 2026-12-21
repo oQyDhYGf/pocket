@@ -154,11 +154,12 @@ public final class WaypointClientService {
     }
 
     /** Updates a shared waypoint if permitted, always applying visibility locally only. */
-    public void update(Waypoint next) {
+    public void update(Waypoint original, Waypoint next) {
         SharedWaypoint existing = store.sharedById(next.id()).orElse(null);
         if (existing == null) return;
         store.setSharedVisible(next.id(), next.visible());
-        if (!canModify(next.id())) return;
+        // A visibility-only edit must not send stale fields over another player's edit.
+        if (original.withVisible(next.visible()).equals(next) || !canModify(next.id())) return;
         String dim = SharedWaypoint.syncDimensionId(next.dimension());
         if (dim == null) return;
         String sanitized = SharedWaypoint.sanitizeName(next.name());

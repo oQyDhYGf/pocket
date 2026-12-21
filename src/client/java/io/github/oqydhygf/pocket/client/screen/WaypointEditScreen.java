@@ -326,7 +326,7 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
             if (canEdit) {
                 Waypoint next = edited();
                 if (next == null || sync == null) return;
-                sync.update(next);
+                sync.update(original, next);
             } else if (store != null) {
                 store.setSharedVisible(original.id(), visible);
             }
@@ -363,7 +363,8 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
 
     private void makeLocal() {
         WaypointClientService sync = PocketClient.waypointSync();
-        if (sync == null || !sync.unshare(original.withVisible(visible))) return;
+        Waypoint next = edited();
+        if (next == null || sync == null || !sync.unshare(next)) return;
         onClose();
     }
 
@@ -375,7 +376,7 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
             if (canEdit) {
                 Waypoint next = edited();
                 if (next == null) return;
-                if (sync != null) sync.update(next);
+                if (sync != null) sync.update(original, next);
                 WaypointShare.openChat(minecraft, next);
             } else {
                 if (store != null) store.setSharedVisible(original.id(), visible);
