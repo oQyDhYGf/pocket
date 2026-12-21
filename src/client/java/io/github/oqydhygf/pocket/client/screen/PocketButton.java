@@ -106,9 +106,9 @@ class PocketButton extends Button {
                         !active
                                 ? PocketStyle.DISABLED_FILL
                                 : chosen
-                                        ? PocketStyle.RAISED_HOVER
-                                        : hover ? 0xFF1C1C1E : PocketStyle.WELL;
-                edge = PocketStyle.LINE;
+                                        ? hover ? PocketStyle.LINE_STRONG : PocketStyle.RAISED_HOVER
+                                        : hover ? PocketStyle.RAISED : PocketStyle.WELL;
+                edge = hover ? PocketStyle.LINE_STRONG : PocketStyle.LINE;
             }
             case TOGGLE -> {
                 if (!active) {
