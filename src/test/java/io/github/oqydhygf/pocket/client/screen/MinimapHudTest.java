@@ -107,6 +107,14 @@ final class MinimapHudTest {
     }
 
     @Test
+    void shrinksLargeTopRightMapBelowOtherHudElements() {
+        var frame = MinimapHud.bounds(320, 180, 240, PocketSettings.MINIMAP_TOP_RIGHT, 51);
+        assertEquals(58, frame.y());
+        assertEquals(171, frame.bottom());
+        assertEquals(311, frame.right());
+    }
+
+    @Test
     void selectsLodUsingRealScreenPixelsAndHysteresis() {
         // GUI scale 2: 2 blocks/GUI px is 1 block/screen px -> LOD 0.
         assertEquals(0, MinimapHud.selectLod(2.0, 2.0, 0));

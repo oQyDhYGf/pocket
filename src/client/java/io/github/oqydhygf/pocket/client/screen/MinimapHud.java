@@ -77,14 +77,21 @@ public final class MinimapHud {
     static Rect bounds(
             int guiWidth, int guiHeight, int requestedSize, String corner, int topRightOffset) {
         int maxSize = Math.max(1, Math.min(guiWidth, guiHeight) - 2 * (MARGIN + BORDER));
+        int top = MARGIN + BORDER;
+        if (PocketSettings.MINIMAP_TOP_RIGHT.equals(corner) && topRightOffset > 0) {
+            top =
+                    Math.clamp(
+                            topRightOffset + 6 + BORDER,
+                            top,
+                            Math.max(top, guiHeight - MARGIN - BORDER - 1));
+            maxSize = Math.max(1, Math.min(maxSize, guiHeight - MARGIN - BORDER - top));
+        }
         int size = Math.clamp(requestedSize, 1, maxSize);
         int left = MARGIN + BORDER;
         int right = Math.max(left, guiWidth - MARGIN - BORDER - size);
-        int top = MARGIN + BORDER;
         int bottom = Math.max(top, guiHeight - MARGIN - BORDER - size);
         if (PocketSettings.MINIMAP_TOP_RIGHT.equals(corner)) {
-            int y = topRightOffset > 0 ? Math.max(top, topRightOffset + 6 + BORDER) : top;
-            return new Rect(right, Math.min(y, bottom), size);
+            return new Rect(right, top, size);
         }
         if (PocketSettings.MINIMAP_BOTTOM_LEFT.equals(corner)) {
             return new Rect(left, bottom, size);
