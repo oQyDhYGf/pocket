@@ -111,6 +111,7 @@ public final class ServerData {
                                     reset(null);
                                     loot.clear();
                                     lootRequested.clear();
+                                    lootConnection = null;
                                     access = SyncPayloads.Access.ALL;
                                 }));
     }
