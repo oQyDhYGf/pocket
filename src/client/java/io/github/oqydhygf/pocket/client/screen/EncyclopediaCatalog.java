@@ -1,7 +1,6 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockEncyclopedia;
-import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -46,24 +45,6 @@ final class EncyclopediaCatalog {
                                         labels.get(entry.getKey()),
                                         List.copyOf(entry.getValue())))
                 .sorted(order.thenComparing(Group::key))
-                .toList();
-    }
-
-    static List<BlockEncyclopedia.Match> sorted(
-            List<BlockEncyclopedia.Match> matches, BlockMetric sort, boolean descending) {
-        Comparator<BlockEncyclopedia.Match> comparator =
-                sort == null
-                        ? Comparator.comparing(
-                                match -> match.entry().name().toLowerCase(Locale.ROOT))
-                        : Comparator.comparingDouble(match -> match.report().value(sort).min());
-        if (descending) comparator = comparator.reversed();
-        if (sort != null)
-            comparator =
-                    Comparator.<BlockEncyclopedia.Match, Boolean>comparing(
-                                    match -> !match.report().value(sort).available())
-                            .thenComparing(comparator);
-        return matches.stream()
-                .sorted(comparator.thenComparing(match -> match.entry().id()))
                 .toList();
     }
 }

@@ -2,18 +2,12 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.List;
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -30,58 +24,6 @@ final class EncyclopediaStyle {
                     UiText.mark("Updates"),
                     UiText.mark("Light"),
                     UiText.mark("Material"));
-
-    /** The ▴/▾ button beside a sort control; {@code flip} reverses the order it shows. */
-    static Button reverseSortButton(BooleanSupplier descending, Runnable flip, int x, int y) {
-        return PocketStyle.button(
-                        sortArrow(descending.getAsBoolean()),
-                        button -> {
-                            flip.run();
-                            button.setMessage(sortArrow(descending.getAsBoolean()));
-                        })
-                .bounds(x, y, 19, PocketStyle.CONTROL_HEIGHT)
-                .tooltip(Tooltip.create(UiText.component("Reverse sort order")))
-                .createNarration(
-                        ignored ->
-                                UiText.component(
-                                        descending.getAsBoolean()
-                                                ? "Sort descending"
-                                                : "Sort ascending"))
-                .build();
-    }
-
-    private static Component sortArrow(boolean descending) {
-        return Component.literal(descending ? "▾" : "▴");
-    }
-
-    /**
-     * The "?" button explaining how values were measured and the Done button, at the bottom right
-     * of a panel ending at {@code right}.
-     */
-    static void footer(
-            Screen screen,
-            Consumer<Button> add,
-            String context,
-            String narration,
-            int right,
-            int y) {
-        add.accept(
-                PocketStyle.button(
-                                UiText.component("?"),
-                                button ->
-                                        InfoPopupScreen.open(
-                                                screen,
-                                                UiText.mark("Measurement context"),
-                                                context))
-                        .bounds(right - 94, y, 19, PocketStyle.CONTROL_HEIGHT)
-                        .tooltip(Tooltip.create(UiText.component(context)))
-                        .createNarration(ignored -> UiText.component(narration))
-                        .build());
-        add.accept(
-                PocketStyle.button(UiText.component("Done"), button -> screen.onClose())
-                        .bounds(right - 70, y, 62, PocketStyle.CONTROL_HEIGHT)
-                        .build());
-    }
 
     static void slot(GuiGraphicsExtractor graphics, int x, int y, int size) {
         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, SLOT, x, y, size, size);

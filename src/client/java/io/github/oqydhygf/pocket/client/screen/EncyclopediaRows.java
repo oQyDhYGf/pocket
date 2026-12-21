@@ -1,6 +1,5 @@
 package io.github.oqydhygf.pocket.client.screen;
 
-import static io.github.oqydhygf.pocket.client.screen.EncyclopediaStyle.slot;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.MUTED;
 import static io.github.oqydhygf.pocket.client.screen.PocketStyle.TEXT;
 
@@ -9,9 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
@@ -175,74 +172,10 @@ final class EncyclopediaRows {
         return PocketList.text(font, list.getRowWidth() - 8, UiText.component(text), color);
     }
 
-    @FunctionalInterface
-    interface IconDrawer {
-        void draw(GuiGraphicsExtractor graphics, int x, int y);
-    }
-
-    /** Draws a two-line catalog entry button with a 20px icon slot and optional chevron. */
-    static void drawCatalogButton(
-            Minecraft minecraft,
-            Font font,
-            Button button,
-            GuiGraphicsExtractor graphics,
-            IconDrawer icon,
-            String title,
-            String subtitle,
-            boolean selected,
-            Boolean expanded) {
-        PocketStyle.row(
-                graphics,
-                button.getX(),
-                button.getY(),
-                button.getWidth(),
-                button.getHeight(),
-                button.isHovered(),
-                selected);
-        if (button.isFocused() && minecraft.getLastInputType().isKeyboard())
-            graphics.outline(
-                    button.getX(),
-                    button.getY(),
-                    button.getWidth(),
-                    button.getHeight(),
-                    PocketStyle.SIGNAL);
-        slot(graphics, button.getX() + 5, button.getY() + 5, 20);
-        icon.draw(graphics, button.getX() + 7, button.getY() + 7);
-        int textWidth = button.getWidth() - (expanded == null ? 34 : 46);
-        graphics.text(
-                font,
-                font.plainSubstrByWidth(title, textWidth),
-                button.getX() + 30,
-                button.getY() + 6,
-                TEXT);
-        graphics.text(
-                font,
-                font.plainSubstrByWidth(subtitle, textWidth),
-                button.getX() + 30,
-                button.getY() + 17,
-                MUTED);
-        if (expanded != null)
-            PocketStyle.chevron(
-                    graphics, button.getRight() - 8, button.getY() + 15, expanded, MUTED);
-    }
-
     /** Wraps a table row's button, which draws its own cells. */
     static PocketList.Row tableRow(Button button) {
         return new PocketList.Row(
                 EncyclopediaScreen.ROW_HEIGHT,
-                List.of(button),
-                row -> {
-                    button.setX(row.getContentX());
-                    button.setY(row.getContentY());
-                    button.setWidth(row.getContentWidth());
-                },
-                (row, graphics, mouseX, mouseY, hovered, delta) -> {});
-    }
-
-    /** Wraps a catalog button in a standard 33px list row. */
-    static PocketList.Row catalogRow(Button button) {
-        return new PocketList.Row(
-                33,
                 List.of(button),
                 row -> {
                     button.setX(row.getContentX());
