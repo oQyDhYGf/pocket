@@ -46,10 +46,12 @@ import org.jspecify.annotations.Nullable;
  *       entities around it.
  *   <li>{@code allowLootSync}: sends mob drop chances worked out from the loot tables, data-pack
  *       changes included.
+ *   <li>{@code allowWaypointSync}: syncs server-shared waypoints between Pocket players while
+ *       keeping personal waypoints local.
  * </ul>
  *
  * The map features are limited to operators by default; the host of a singleplayer or LAN world
- * counts as one. Entity, explosion and loot data go to every player by default.
+ * counts as one. Entity, explosion, loot and shared waypoint sync go to every player by default.
  *
  * <p>A file that cannot be parsed, or holds a value of the wrong type, never falls back to the
  * defaults: at startup every feature is disabled, and on a live reload the current settings are
@@ -63,6 +65,9 @@ public final class MapServerConfig implements Cloneable {
 
     /** The largest 3D area a server may allow, which clients also hold servers to. */
     public static final int MAX_3D_AREA_CHUNKS = 1024;
+
+    /** The largest number of shared waypoints a server may allow, which clients also enforce. */
+    public static final int MAX_SHARED_WAYPOINTS = 2048;
 
     /** A setting of the file: its key and what it does. */
     public sealed interface Option permits Toggle, Amount {
@@ -181,6 +186,23 @@ public final class MapServerConfig implements Cloneable {
                             "Only operators get mob drop chances.",
                             cfg -> cfg.lootSyncOperatorsOnly,
                             (cfg, on) -> cfg.lootSyncOperatorsOnly = on),
+                    new Toggle(
+                            "allowWaypointSync",
+                            "Sync shared waypoints between Pocket players on this server.",
+                            cfg -> cfg.allowWaypointSync,
+                            (cfg, on) -> cfg.allowWaypointSync = on),
+                    new Toggle(
+                            "waypointSyncOperatorsOnly",
+                            "Only operators may view or change shared waypoints.",
+                            cfg -> cfg.waypointSyncOperatorsOnly,
+                            (cfg, on) -> cfg.waypointSyncOperatorsOnly = on),
+                    new Amount(
+                            "maxSharedWaypoints",
+                            "Maximum number of shared waypoints stored for this world.",
+                            1,
+                            MAX_SHARED_WAYPOINTS,
+                            cfg -> cfg.maxSharedWaypoints,
+                            (cfg, n) -> cfg.maxSharedWaypoints = n),
                     new Amount(
                             "max3DAreaChunks",
                             "Largest area, in chunks, the 3D view may show at once.",
@@ -217,6 +239,11 @@ public final class MapServerConfig implements Cloneable {
     public boolean explosionSyncOperatorsOnly = false;
     public boolean allowLootSync = true;
     public boolean lootSyncOperatorsOnly = false;
+    public boolean allowWaypointSync = true;
+    public boolean waypointSyncOperatorsOnly = false;
+
+    /** Maximum number of shared waypoints stored for this server world. */
+    public int maxSharedWaypoints = 256;
 
     /** Maximum visible area (in chunks) permitted for 3D view (default 256 = 16×16 chunks). */
     public int max3DAreaChunks = 256;
@@ -262,7 +289,13 @@ public final class MapServerConfig implements Cloneable {
         cfg.allowEntitySync = false;
         cfg.allowExplosionSync = false;
         cfg.allowLootSync = false;
+        cfg.allowWaypointSync = false;
         return cfg;
+    }
+
+    /** Whether a player may view and publish shared waypoints. */
+    public boolean waypointSync(boolean operator) {
+        return allowWaypointSync && (operator || !waypointSyncOperatorsOnly);
     }
 
     /** Whether a player gets exact entity data. */

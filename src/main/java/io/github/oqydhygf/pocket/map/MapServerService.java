@@ -5,6 +5,7 @@ import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.collection.GenerationalCache;
 import io.github.oqydhygf.pocket.mixin.ChunkMapMapAccessor;
 import io.github.oqydhygf.pocket.mixin.SimpleRegionStorageAccessor;
+import io.github.oqydhygf.pocket.waypoint.WaypointServerService;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -635,6 +636,7 @@ public final class MapServerService {
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 sendCapabilities(player);
             }
+            WaypointServerService.onConfigChanged(server);
         }
     }
 

@@ -65,6 +65,7 @@ final class MapServerConfigTest {
         assertFalse(cfg.entitySync(true));
         assertFalse(cfg.explosionSync(true));
         assertFalse(cfg.lootSync(true));
+        assertFalse(cfg.waypointSync(true));
         assertEquals(2, warnings.size());
         assertTrue(warnings.get(1).contains("disabled"), warnings.get(1));
         assertEquals(broken, Files.readString(file));
@@ -84,6 +85,20 @@ final class MapServerConfigTest {
         cfg.allowExplosionSync = false;
         assertFalse(cfg.explosionSync(true));
         assertTrue(cfg.entitySync(false));
+
+        assertTrue(cfg.waypointSync(false));
+        assertEquals(256, cfg.maxSharedWaypoints);
+        cfg.waypointSyncOperatorsOnly = true;
+        assertFalse(cfg.waypointSync(false));
+        assertTrue(cfg.waypointSync(true));
+        cfg.allowWaypointSync = false;
+        assertFalse(cfg.waypointSync(true));
+        cfg.maxSharedWaypoints = 9999;
+        cfg.clamp();
+        assertEquals(MapServerConfig.MAX_SHARED_WAYPOINTS, cfg.maxSharedWaypoints);
+        cfg.maxSharedWaypoints = 0;
+        cfg.clamp();
+        assertEquals(1, cfg.maxSharedWaypoints);
     }
 
     @ParameterizedTest
