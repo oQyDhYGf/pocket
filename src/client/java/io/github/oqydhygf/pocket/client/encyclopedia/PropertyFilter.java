@@ -39,16 +39,15 @@ public record PropertyFilter(
         return negated != accepts(value);
     }
 
-    public boolean matchesGap(CollisionGeometry.FaceGaps gaps) {
-        if (!active()) return true;
-        if (gaps.pixels().isEmpty()) return false;
-        boolean any = gaps.pixels().stream().anyMatch(pixel -> accepts(MetricValue.number(pixel)));
-        return negated != any;
-    }
-
     private boolean accepts(MetricValue value) {
         if (flag != null) return value.yes() == flag;
         if (!choices.isEmpty()) return choices.contains((int) value.min());
+        if (!value.samples().isEmpty())
+            return value.samples().stream()
+                    .anyMatch(
+                            sample ->
+                                    (min == null || sample >= min)
+                                            && (max == null || sample <= max));
         return (min == null || value.max() >= min) && (max == null || value.min() <= max);
     }
 }

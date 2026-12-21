@@ -16,7 +16,8 @@ public final class CollisionGeometry {
             return new MetricValue(
                     pixels.getFirst(),
                     pixels.getLast(),
-                    String.join(", ", pixels.stream().map(MetricValue::format).toList()));
+                    String.join(", ", pixels.stream().map(MetricValue::format).toList()),
+                    pixels);
         }
     }
 

@@ -40,6 +40,17 @@ class CollisionGeometryTest {
     }
 
     @Test
+    void negationAppliesToAllSideMeasurementsTogether() {
+        var geometry = new CollisionGeometry(List.of(new AABB(0.125, 0, 0, 0.625, 1, 1)));
+        var gaps = geometry.sideGaps();
+        assertEquals(List.of(0.0, 2.0, 6.0), gaps.samples());
+        var filter = new PropertyFilter(null, 2.0, 2.0);
+        assertTrue(filter.matches(gaps));
+        assertFalse(filter.withNegated(true).matches(gaps));
+        assertTrue(new PropertyFilter(null, 3.0, 5.0).withNegated(true).matches(gaps));
+    }
+
+    @Test
     void honeyRetainsItsOnePixelSideAndTopInsets() {
         CollisionGeometry geometry =
                 new CollisionGeometry(
@@ -66,9 +77,10 @@ class CollisionGeometryTest {
         assertEquals(List.of(0.0), geometry.face(Direction.DOWN).pixels());
         assertEquals(List.of(0.0, 14.0), geometry.face(Direction.WEST).pixels());
         assertEquals(0, geometry.face(Direction.UP).openFraction());
-        assertTrue(new PropertyFilter(null, 12.0, 12.0).matchesGap(geometry.face(Direction.UP)));
+        assertTrue(
+                new PropertyFilter(null, 12.0, 12.0).matches(geometry.face(Direction.UP).value()));
         assertFalse(
-                new PropertyFilter(null, 6.0, 6.0).matchesGap(geometry.face(Direction.UP)),
+                new PropertyFilter(null, 6.0, 6.0).matches(geometry.face(Direction.UP).value()),
                 "The range summary must not invent a surface inside a cavity");
     }
 

@@ -11,7 +11,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.locale.Language;
@@ -154,29 +153,7 @@ public final class BlockEncyclopedia {
     public static boolean matches(BlockReport report, Map<BlockMetric, PropertyFilter> filters) {
         for (var filter : filters.entrySet()) {
             if (!filter.getValue().active()) continue;
-            CollisionGeometry geometry = report.geometry();
-            boolean match =
-                    switch (filter.getKey()) {
-                        case TOP_GAP ->
-                                geometry != null
-                                        && filter.getValue()
-                                                .matchesGap(geometry.face(Direction.UP));
-                        case BOTTOM_GAP ->
-                                geometry != null
-                                        && filter.getValue()
-                                                .matchesGap(geometry.face(Direction.DOWN));
-                        case SIDE_GAP ->
-                                geometry != null
-                                        && Direction.Plane.HORIZONTAL.stream()
-                                                .anyMatch(
-                                                        direction ->
-                                                                filter.getValue()
-                                                                        .matchesGap(
-                                                                                geometry.face(
-                                                                                        direction)));
-                        default -> filter.getValue().matches(report.value(filter.getKey()));
-                    };
-            if (!match) return false;
+            if (!filter.getValue().matches(report.value(filter.getKey()))) return false;
         }
         return true;
     }

@@ -1,10 +1,19 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.List;
 import java.util.Locale;
 
-/** Numeric intervals preserve the multiple measurements of a compound shape. */
-public record MetricValue(double min, double max, String display) {
+/** Nonempty samples denote discrete measurements, not a continuous interval. */
+public record MetricValue(double min, double max, String display, List<Double> samples) {
+    public MetricValue {
+        samples = List.copyOf(samples);
+    }
+
+    public MetricValue(double min, double max, String display) {
+        this(min, max, display, List.of());
+    }
+
     public static MetricValue flag(boolean value) {
         return new MetricValue(value ? 1 : 0, value ? 1 : 0, UiText.text(value ? "Yes" : "No"));
     }
