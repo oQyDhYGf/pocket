@@ -115,6 +115,16 @@ final class MinimapHudTest {
     }
 
     @Test
+    void keepsWideBadgeCornersInsideCircleAfterPixelSnapping() {
+        var frame = new MinimapHud.Rect(9, 9, 96);
+        double inset = MinimapHud.waypointInset(17, 1, true);
+        var point = MinimapHud.projectClamped(900, 700, 0, 0, 1, frame, inset, 0, true);
+        double dx = Math.round(point.x()) + 9 * MinimapHud.WAYPOINT_SCALE - frame.centerX();
+        double dy = Math.round(point.y()) + 7 * MinimapHud.WAYPOINT_SCALE - frame.centerY();
+        assertTrue(Math.hypot(dx, dy) <= frame.size() / 2.0);
+    }
+
+    @Test
     void selectsLodUsingRealScreenPixelsAndHysteresis() {
         // GUI scale 2: 2 blocks/GUI px is 1 block/screen px -> LOD 0.
         assertEquals(0, MinimapHud.selectLod(2.0, 2.0, 0));

@@ -37,7 +37,6 @@ public final class MinimapHud {
     static final float PLAYER_ARROW_SCALE = 0.65F;
     static final float WAYPOINT_SCALE = 0.75F;
     static final float NORTH_SCALE = 0.7F;
-    static final double WAYPOINT_EDGE_INSET = 6.0;
     private static final double SQRT2 = Math.sqrt(2.0);
     private static final long LOD_NUDGE_NANOS = 1_000_000_000L;
     private static final int LOD_NUDGE_TILES = 8;
@@ -578,6 +577,14 @@ public final class MinimapHud {
                                 scissor));
     }
 
+    // Include the furthest badge corner and up to half a screen pixel of snapping on each axis.
+    static double waypointInset(int width, double guiScale, boolean circular) {
+        double snap = 0.5 / guiScale;
+        double x = ((width + 1) / 2) * WAYPOINT_SCALE + snap;
+        double y = ((MarkerIcons.TILE_HEIGHT + 1) / 2) * WAYPOINT_SCALE + snap;
+        return circular ? Math.hypot(x, y) : Math.max(x, y);
+    }
+
     private static void renderWaypoints(
             GuiGraphicsExtractor graphics,
             Minecraft client,
@@ -601,7 +608,10 @@ public final class MinimapHud {
                             centerZ,
                             blocksPerGuiPixel,
                             frame,
-                            WAYPOINT_EDGE_INSET,
+                            waypointInset(
+                                    MarkerIcons.tileWidth(client.font, waypoint.symbol()),
+                                    guiScale,
+                                    circular),
                             mapAngleRad,
                             circular);
             float alpha = (point.clamped ? 0.75F : 0.9F) * (waypoint.visible() ? 1.0F : 0.55F);
