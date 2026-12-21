@@ -60,9 +60,10 @@ public final class EncyclopediaUiGameTest {
                             "Sorting must leave the column order alone");
                 });
 
-        // "Columns" opens a checklist: checking adds the column at once, and it stays open.
+        // "Properties" opens the unified multi-column picker: checkbox toggles the column without
+        // closing; clicking a property label jumps straight to its filter editor.
         // Description search: "piston" finds Movable, whose label does not say it.
-        context.clickScreenButton("Columns");
+        context.clickScreenButton("Properties");
         context.waitForScreen(PropertyPickerScreen.class);
         context.runOnClient(
                 client -> {
@@ -71,43 +72,69 @@ public final class EncyclopediaUiGameTest {
                                     && PropertyPickerScreen.matches(BlockMetric.FLUSHED, "water")
                                     && !PropertyPickerScreen.matches(BlockMetric.LIGHT, "piston"),
                             "The property search must read descriptions");
+                    check(
+                            GameTestSupport.controls(client.gui.screen()).stream()
+                                    .noneMatch(
+                                            widget ->
+                                                    widget.getMessage()
+                                                            .getString()
+                                                            .equals("Most used")),
+                            "The picker must use balanced categories instead of Most used");
                     checkLayout(client.gui.screen());
                 });
         context.takeScreenshot("encyclopedia-picker");
+        fullscreenShots(context, "encyclopedia-picker");
+        context.clickScreenButton("Mining");
+        context.runOnClient(
+                client -> {
+                    var controls = GameTestSupport.controls(client.gui.screen());
+                    check(
+                            controls.stream()
+                                            .anyMatch(
+                                                    widget ->
+                                                            widget.getMessage()
+                                                                    .getString()
+                                                                    .equals(
+                                                                            BlockMetric.HARDNESS
+                                                                                    .label()))
+                                    && controls.stream()
+                                            .noneMatch(
+                                                    widget ->
+                                                            widget.getMessage()
+                                                                    .getString()
+                                                                    .equals(
+                                                                            BlockMetric.LIGHT
+                                                                                    .label())),
+                            "Selecting the Mining chip must show only Mining properties");
+                });
+        context.clickScreenButton("All");
         context.runOnClient(
                 client -> GameTestSupport.search(client.gui.screen()).setValue("piston"));
-        GameTestSupport.clickButton(context, BlockMetric.MOVABLE.label());
+        String toggleMovable = "Show " + BlockMetric.MOVABLE.label() + " column";
+        GameTestSupport.clickButton(context, toggleMovable);
         context.runOnClient(
                 client -> {
                     check(
                             client.gui.screen() instanceof PropertyPickerScreen<?>,
-                            "The checklist stays open for more picks");
+                            "Toggling a column checkbox keeps the picker open");
                     var screen = (BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen());
                     check(screen.isColumn(BlockMetric.MOVABLE), "Checking adds the column at once");
                 });
-        GameTestSupport.clickButton(context, BlockMetric.MOVABLE.label());
+        GameTestSupport.clickButton(context, toggleMovable);
         context.runOnClient(
                 client ->
                         check(
                                 !((BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen()))
                                         .chosen.containsKey(BlockMetric.MOVABLE),
                                 "Unchecking takes it out again"));
-        GameTestSupport.clickButton(context, BlockMetric.MOVABLE.label());
+        GameTestSupport.clickButton(context, toggleMovable);
         context.takeScreenshot("encyclopedia-picker-search");
         context.clickScreenButton("Done");
         context.waitForScreen(BlockEncyclopediaScreen.class);
 
-        // "+ Filter" jumps straight into a property's filter editor without toggling columns.
-        context.clickScreenButton("+ Filter");
+        // Clicking a property label in "Properties" opens its filter editor directly.
+        context.clickScreenButton("Properties");
         context.waitForScreen(PropertyPickerScreen.class);
-        context.runOnClient(
-                client -> {
-                    check(
-                            client.gui.screen().getTitle().getString().equals("Filter"),
-                            "+ Filter opens the filter property picker");
-                    checkLayout(client.gui.screen());
-                });
-        context.takeScreenshot("encyclopedia-filter-picker");
         context.runOnClient(
                 client -> GameTestSupport.search(client.gui.screen()).setValue("flammable"));
         GameTestSupport.clickButton(context, BlockMetric.FLAMMABLE.label());
@@ -259,6 +286,7 @@ public final class EncyclopediaUiGameTest {
                             "Long choice lists use the same 'Hide these instead' label");
                 });
         context.takeScreenshot("encyclopedia-choice-editor");
+        fullscreenShots(context, "encyclopedia-choice-editor");
         context.clickScreenButton("Remove");
 
         // Tool needed for drops: check compact choice editor without description prose or Sort.
