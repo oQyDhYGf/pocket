@@ -162,6 +162,20 @@ public final class EncyclopediaUiGameTest {
         context.clickScreenButton("All");
         context.runOnClient(
                 client -> GameTestSupport.search(client.gui.screen()).setValue("piston"));
+        context.clickScreenButton("Mining");
+        context.runOnClient(
+                client ->
+                        check(
+                                GameTestSupport.controls(client.gui.screen()).stream()
+                                        .noneMatch(
+                                                widget ->
+                                                        widget.getMessage()
+                                                                .getString()
+                                                                .equals(
+                                                                        BlockMetric.MOVABLE
+                                                                                .label())),
+                                "Category chips still narrow an active search"));
+        context.clickScreenButton("All");
         String toggleMovable = "Show " + BlockMetric.MOVABLE.label() + " column";
         GameTestSupport.clickButton(context, toggleMovable);
         context.runOnClient(

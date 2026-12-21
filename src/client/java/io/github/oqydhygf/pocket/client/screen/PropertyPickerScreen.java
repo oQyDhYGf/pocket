@@ -21,20 +21,19 @@ import net.minecraft.network.chat.Component;
 /**
  * Unified property picker in a responsive multi-column grid with category chips. In the table's own
  * picker each item has a column checkbox on the left and opens its filter editor when the label is
- * clicked; replacing a property picks one and closes instead. Search spans every category and also
- * reads descriptions, so "piston" finds Movable.
+ * clicked; replacing a property picks one and closes instead. Search respects the selected category
+ * and reads descriptions, so "piston" finds Movable.
  */
 final class PropertyPickerScreen<R> extends ModalOverlayScreen {
-    private static final int ROW = 16;
+    private static final int ROW = 18;
     private static final int CELL_GAP = 4;
-    private static final int CHECK_WIDTH = 14;
-    private static final int CHIP_HEIGHT = 14;
+    private static final int CHECK_WIDTH = 16;
+    private static final int CHIP_HEIGHT = 16;
     private static final int CHIP_GAP = 2;
 
     private final EncyclopediaScreen<R> encyclopedia;
     private final EncyclopediaProperty<?> replacing;
     private final Consumer<EncyclopediaProperty<?>> pick;
-    private final List<Button> categoryChips = new ArrayList<>();
     private String query = "";
     private String selectedCategory = "";
     private int columns = 2;
@@ -77,7 +76,6 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
 
     @Override
     protected void init() {
-        categoryChips.clear();
         layoutPanel(Math.min(width - 20, 560), Math.min(height - 12, 340));
         columns = panelWidth >= 460 ? 3 : 2;
         boolean tight = height < 210;
@@ -127,10 +125,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                     .segment()
                                     .bounds(chipX, chipY, chipWidth, CHIP_HEIGHT)
                                     .build());
-            PocketStyle.selected(
-                    chip,
-                    () -> query.isBlank() ? selectedCategory.equals(chosen) : chosen.isEmpty());
-            categoryChips.add(chip);
+            PocketStyle.selected(chip, () -> selectedCategory.equals(chosen));
             chipX += chipWidth + CHIP_GAP;
         }
 
@@ -166,11 +161,10 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
 
     private void populate() {
         if (list == null) return;
-        boolean searchAll = !query.isBlank();
-        boolean singleCategory = !searchAll && !selectedCategory.isEmpty();
+        boolean singleCategory = !selectedCategory.isEmpty();
         var groups = new LinkedHashMap<String, List<EncyclopediaProperty<?>>>();
         for (String category : categories())
-            if (searchAll || selectedCategory.isEmpty() || selectedCategory.equals(category))
+            if (!singleCategory || selectedCategory.equals(category))
                 groups.put(category, new ArrayList<>());
         for (var property : encyclopedia.properties()) {
             if (property == replacing || !matches(property, query)) continue;
@@ -296,7 +290,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                     getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
                         PocketStyle.checkbox(
                                 graphics,
-                                getX() + 2,
+                                getX() + (getWidth() - 10) / 2,
                                 getY() + (getHeight() - 10) / 2,
                                 encyclopedia.isColumn(property));
                     }
@@ -330,14 +324,17 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
             @Override
             protected void extractContents(
                     GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+                boolean focused = isFocused() && minecraft.getLastInputType().isKeyboard();
                 PocketStyle.row(
                         graphics,
                         getX(),
                         getY(),
                         getWidth(),
                         getHeight(),
-                        isHoveredOrFocused(),
+                        isHovered() || focused,
                         false);
+                if (focused)
+                    graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
                 var filter = encyclopedia.filter(property);
                 boolean filtered = filter.active();
                 int iconSpace = forFilter ? 13 : 0;
@@ -352,9 +349,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                         filtered ? AMBER : TEXT,
                         false);
                 if (forFilter) {
-                    boolean active =
-                            isHovered()
-                                    || (isFocused() && minecraft.getLastInputType().isKeyboard());
+                    boolean active = isHovered() || focused;
                     int iconColor = filtered ? AMBER : active ? TEXT : MUTED;
                     EncyclopediaScreen.drawFilterIcon(
                             graphics, getRight() - 6, getY() + getHeight() / 2, iconColor);
