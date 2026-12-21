@@ -3,6 +3,7 @@ package io.github.oqydhygf.pocket.client.map;
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
+import io.github.oqydhygf.pocket.client.screen.OverlayScreen;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.map.MapPayloads;
 import io.github.oqydhygf.pocket.map.MapTile;
@@ -34,6 +35,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
@@ -127,6 +129,7 @@ public final class MapClientService {
     private String worldKey;
     private String currentDimension;
     private MapTileStore store;
+    private boolean minimapOwnsViewport;
     private CompletableFuture<Void> pendingClose = CompletableFuture.completedFuture(null);
     private long appliedSurfaceCacheBytes;
     private long appliedVoxelCacheBytes;
@@ -592,11 +595,18 @@ public final class MapClientService {
         synchronize(client);
         applyRecording(client);
         if (store == null) return;
-        // When the 2D map screen is open, render2DMap advances the epoch once per rendered frame
-        // so low-FPS lag spikes cannot double-advance and evict visible tiles mid-frame.
-        boolean in2DMap =
-                client.gui.screen() instanceof MapScreen mapScreen && !mapScreen.is3DMode();
-        if (!in2DMap) {
+        // When the 2D map screen or HUD minimap is rendering, it advances the epoch once per
+        // rendered frame so low-FPS lag spikes cannot double-advance and evict visible tiles
+        // mid-frame.
+        Screen screen = client.gui.screen();
+        Screen rootScreen = screen == null ? null : OverlayScreen.root(screen);
+        boolean mapScreenOpen = rootScreen instanceof MapScreen;
+        boolean in2DMap = rootScreen instanceof MapScreen mapScreen && !mapScreen.is3DMode();
+        boolean minimapVisible = isMinimapVisible(client);
+        if (!minimapVisible) {
+            setMinimapViewport(null, mapScreenOpen);
+        }
+        if (shouldAdvanceEpochOnTick(in2DMap, minimapVisible)) {
             store.advanceEpoch();
         }
 
@@ -620,6 +630,56 @@ public final class MapClientService {
             autosaveTicks = 0;
             store.saveDirtyAsync(4);
         }
+    }
+
+    /** Whether the HUD minimap should currently be visible and rendering. */
+    public boolean isMinimapVisible(Minecraft client) {
+        return minimapVisible(
+                settings.minimap.get(),
+                client.gui.screen() != null,
+                client.gui.hud.isHidden(),
+                client.level != null,
+                client.player != null);
+    }
+
+    /** Pure visibility rule for the HUD minimap. */
+    public static boolean minimapVisible(
+            boolean enabled,
+            boolean hasScreen,
+            boolean hudHidden,
+            boolean hasLevel,
+            boolean hasPlayer) {
+        return enabled && !hasScreen && !hudHidden && hasLevel && hasPlayer;
+    }
+
+    /** Pure epoch-advance rule: skip tick advance while 2D MapScreen or minimap owns frames. */
+    public static boolean shouldAdvanceEpochOnTick(
+            boolean in2DMapScreen, boolean minimapRendering) {
+        return !in2DMapScreen && !minimapRendering;
+    }
+
+    /**
+     * Coordinates {@link MapTileStore#setViewport} for the HUD minimap without overwriting {@link
+     * MapScreen}'s viewport. Clears the store viewport only when the minimap previously owned it
+     * and {@code MapScreen} is not open.
+     */
+    public void setMinimapViewport(
+            MapTileStore.@Nullable Viewport viewport, boolean mapScreenOpen) {
+        if (mapScreenOpen || store == null) {
+            minimapOwnsViewport = false;
+            return;
+        }
+        if (viewport != null) {
+            store.setViewport(viewport);
+            minimapOwnsViewport = true;
+        } else if (minimapOwnsViewport) {
+            store.setViewport(null);
+            minimapOwnsViewport = false;
+        }
+    }
+
+    boolean minimapOwnsViewport() {
+        return minimapOwnsViewport;
     }
 
     /**
@@ -1307,6 +1367,7 @@ public final class MapClientService {
         refresh.cancel();
         selection.clearAll();
         checkedAtMillis.clear();
+        minimapOwnsViewport = false;
         textures.closeAll();
         voxelStream.clearAll();
         abandonStoreOpening();

@@ -27,6 +27,7 @@ import io.github.oqydhygf.pocket.client.screen.EntityEncyclopediaScreen;
 import io.github.oqydhygf.pocket.client.screen.GiveSummonScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.MapSyncHud;
+import io.github.oqydhygf.pocket.client.screen.MinimapHud;
 import io.github.oqydhygf.pocket.client.screen.OverlayScreen;
 import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
 import io.github.oqydhygf.pocket.client.sync.ServerData;
@@ -171,6 +172,11 @@ public class PocketClient implements ClientModInitializer {
                         "key.pocket.toggle_waypoints",
                         InputConstants.UNKNOWN.getValue(),
                         keyCategory);
+        KeyMapping toggleMinimap =
+                registerKey(
+                        "key.pocket.toggle_minimap",
+                        InputConstants.UNKNOWN.getValue(),
+                        keyCategory);
         KeyMapping addWaypoint =
                 registerKey(
                         "key.pocket.add_waypoint", InputConstants.UNKNOWN.getValue(), keyCategory);
@@ -208,6 +214,7 @@ public class PocketClient implements ClientModInitializer {
                     onPress(openCommands, inGame, () -> CommandEditorScreen.open(client, null, ""));
                     onPress(openMap, inGame, () -> MapScreen.open(client, null));
                     onPress(toggleWaypoints, inGame, () -> toggleWaypoints(client));
+                    onPress(toggleMinimap, inGame, () -> toggleMinimap(client));
                     onPress(addWaypoint, inGame && waypoints.ready(), () -> addWaypoint(client));
                 });
         PictureInPictureRendererRegistry.register(context -> new ModelPreviewRenderer());
@@ -221,6 +228,8 @@ public class PocketClient implements ClientModInitializer {
         HudElementRegistry.addLast(Pocket.id("scan_progress"), scans::extractHud);
         // After the scan progress, so it can go underneath it.
         HudElementRegistry.addLast(Pocket.id("map_sync"), MapSyncHud::extractHud);
+        // After map sync, so a top-right minimap can sit below it.
+        HudElementRegistry.addLast(Pocket.id("minimap"), MinimapHud::extractHud);
         ScreenEvents.AFTER_INIT.register(
                 (client, screen, width, height) -> {
                     if (screen instanceof ChatScreen chat && client.player != null)
@@ -406,6 +415,15 @@ public class PocketClient implements ClientModInitializer {
                 show
                         ? UiText.component("Waypoints shown in game")
                         : UiText.component("Waypoints hidden in game"),
+                false);
+    }
+
+    private static void toggleMinimap(Minecraft client) {
+        boolean show = !settings.minimap.get();
+        settings.minimap.edit(Boolean.toString(show));
+        settings.store.save();
+        client.gui.hud.setOverlayMessage(
+                show ? UiText.component("Minimap shown") : UiText.component("Minimap hidden"),
                 false);
     }
 
