@@ -11,6 +11,7 @@ import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.screen.CreateScanScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
+import io.github.oqydhygf.pocket.client.screen.MinimapHud;
 import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
 import io.github.oqydhygf.pocket.client.screen.SavedScansScreen;
 import io.github.oqydhygf.pocket.client.screen.WaypointEditScreen;
@@ -1622,13 +1623,40 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.waitFor(client -> PocketClient.map().syncAvailable(), 100);
 
         // 1. With the map closed, a sync brings the forgotten chunk back from storage.
-        context.runOnClient(
-                client -> check(PocketClient.map().startSync(overworld), "A map sync must start"));
-        context.waitFor(client -> PocketClient.map().sync().progress() > 0.0, 600);
-        context.takeScreenshot("map-sync-hud");
-        context.waitFor(client -> !PocketClient.map().sync().running(), 2400);
+        PocketSettings hudSettings = PocketClient.settings();
         context.runOnClient(
                 client -> {
+                    hudSettings.minimapCorner.edit(PocketSettings.MINIMAP_TOP_RIGHT);
+                    hudSettings.minimap.edit("true");
+                });
+        context.waitTicks(5);
+        int[] beforeSync = new int[1];
+        context.runOnClient(
+                client -> {
+                    beforeSync[0] = MinimapHud.progressTop(client);
+                    check(
+                            beforeSync[0]
+                                    > BlockScanner.effectRowsBottom(client)
+                                            + hudSettings.minimapSize.get().intValue(),
+                            "Progress must start below the top-right minimap");
+                    check(PocketClient.map().startSync(overworld), "A map sync must start");
+                });
+        context.waitFor(client -> PocketClient.map().sync().progress() > 0.0, 600);
+        context.takeScreenshot("map-sync-hud");
+        context.runOnClient(
+                client ->
+                        check(
+                                MinimapHud.progressTop(client) == beforeSync[0],
+                                "Starting sync must leave the minimap in place"));
+        context.waitFor(client -> !PocketClient.map().sync().running(), 2400);
+        context.waitTicks(2);
+        context.runOnClient(
+                client -> {
+                    check(
+                            MinimapHud.progressTop(client) == beforeSync[0],
+                            "Finishing sync must leave the minimap in place");
+                    hudSettings.minimap.reset();
+                    hudSettings.minimapCorner.reset();
                     MapSync sync = PocketClient.map().sync();
                     check(sync.phase() == MapSync.Phase.DONE, "The sync must finish");
                     check(sync.newChunks() >= 1, "The sync must bring back forgotten chunks");
@@ -3739,6 +3767,12 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         settings.minimapShape.edit(PocketSettings.MINIMAP_SQUARE);
                     });
             context.waitTicks(10);
+            context.runOnClient(
+                    client ->
+                            check(
+                                    MinimapHud.progressTop(client)
+                                            == BlockScanner.effectRowsBottom(client),
+                                    "Moving the minimap left must release its top-right space"));
             context.takeScreenshot("map-minimap-square-player-up");
 
             // Circular minimap (north-up) and circular minimap (player-up).

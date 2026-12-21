@@ -5,7 +5,9 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
+import io.github.oqydhygf.pocket.client.screen.MinimapHud;
 import io.github.oqydhygf.pocket.client.screen.SavedScansGameTest;
+import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.scan.ScanStore;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import java.io.IOException;
@@ -486,6 +488,18 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                                                     .getChunk(64, 0, ChunkStatus.FULL, false)
                                             == null,
                                     "The remote fixture must be unloaded on the client"));
+            var hud = PocketClient.settings();
+            context.runOnClient(
+                    client -> {
+                        hud.minimapCorner.edit(PocketSettings.MINIMAP_TOP_RIGHT);
+                        hud.minimap.edit("true");
+                    });
+            context.waitFor(
+                    client ->
+                            MinimapHud.progressTop(client) > BlockScanner.effectRowsBottom(client),
+                    100);
+            int[] beforeScan = new int[1];
+            context.runOnClient(client -> beforeScan[0] = MinimapHud.progressTop(client));
             command(context, "pocket scan diamond_ore 0 30 0 1024 30 0");
             done(context);
             context.runOnClient(
@@ -494,6 +508,16 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                                     PocketClient.scans().markedCount() == 5
                                             && PocketClient.scans().pendingChunks() > 0,
                                     "Partly unloaded areas must scan their loaded portion and retain the rest"));
+            context.waitFor(client -> PocketClient.scans().hudBottom() > beforeScan[0], 100);
+            context.takeScreenshot("scan-below-minimap");
+            context.runOnClient(
+                    client -> {
+                        check(
+                                MinimapHud.progressTop(client) == beforeScan[0],
+                                "Pending chunks must leave the minimap in place");
+                        hud.minimap.reset();
+                        hud.minimapCorner.reset();
+                    });
             command(context, "pocket scan emerald_ore 1024 30 0 1040 30 0");
             done(context);
             context.runOnClient(

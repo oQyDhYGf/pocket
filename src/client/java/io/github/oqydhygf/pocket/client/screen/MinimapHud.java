@@ -41,6 +41,7 @@ public final class MinimapHud {
     private static final long LOD_NUDGE_NANOS = 1_000_000_000L;
     private static final int LOD_NUDGE_TILES = 8;
 
+    private static int topRightBottom;
     private static int shownLevel;
     private static long lastLodNudgeNanos;
 
@@ -71,7 +72,7 @@ public final class MinimapHud {
     /**
      * Computes the minimap inner rectangle for the chosen corner, keeping its outer border inside
      * {@value #MARGIN} px of the screen edges. Top right drops below {@code topRightOffset} when
-     * positive (status effects, scan progress, or map sync).
+     * positive (status effects).
      */
     static Rect bounds(
             int guiWidth, int guiHeight, int requestedSize, String corner, int topRightOffset) {
@@ -257,7 +258,15 @@ public final class MinimapHud {
                 surfaceKey, centerX, centerZ, half, half, centerX, centerZ, half, half, lod);
     }
 
+    /**
+     * Bottom of the top-right minimap, or just the effect rows when no map occupies that corner.
+     */
+    public static int progressTop(Minecraft client) {
+        return topRightBottom > 0 ? topRightBottom : BlockScanner.effectRowsBottom(client);
+    }
+
     public static void extractHud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
+        topRightBottom = 0;
         Minecraft client = Minecraft.getInstance();
         MapClientService map = PocketClient.map();
         PocketSettings settings = PocketClient.settings();
@@ -271,20 +280,15 @@ public final class MinimapHud {
         }
 
         String corner = settings.minimapCorner.get();
-        int topRightOffset = 0;
-        if (PocketSettings.MINIMAP_TOP_RIGHT.equals(corner)) {
-            topRightOffset = BlockScanner.effectRowsBottom(client);
-            BlockScanner scans = PocketClient.scans();
-            if (scans != null) topRightOffset = Math.max(topRightOffset, scans.hudBottom());
-            topRightOffset = Math.max(topRightOffset, MapSyncHud.hudBottom());
-        }
+        boolean topRight = PocketSettings.MINIMAP_TOP_RIGHT.equals(corner);
         Rect frame =
                 bounds(
                         graphics.guiWidth(),
                         graphics.guiHeight(),
                         settings.minimapSize.get().intValue(),
                         corner,
-                        topRightOffset);
+                        topRight ? BlockScanner.effectRowsBottom(client) : 0);
+        if (topRight) topRightBottom = frame.bottom() + BORDER;
 
         boolean playerUp = PocketSettings.MINIMAP_PLAYER_UP.equals(settings.minimapRotation.get());
         boolean circular = PocketSettings.MINIMAP_CIRCLE.equals(settings.minimapShape.get());

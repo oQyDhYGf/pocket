@@ -235,11 +235,10 @@ public class PocketClient implements ClientModInitializer {
         // Under the crosshair, so aiming at a waypoint never hides it.
         HudElementRegistry.attachElementBefore(
                 VanillaHudElements.CROSSHAIR, Pocket.id("waypoints"), waypointRenderer::extractHud);
-        HudElementRegistry.addLast(Pocket.id("scan_progress"), scans::extractHud);
-        // After the scan progress, so it can go underneath it.
-        HudElementRegistry.addLast(Pocket.id("map_sync"), MapSyncHud::extractHud);
-        // After map sync, so a top-right minimap can sit below it.
+        // Each progress panel sits below the preceding top-right elements drawn this frame.
         HudElementRegistry.addLast(Pocket.id("minimap"), MinimapHud::extractHud);
+        HudElementRegistry.addLast(Pocket.id("scan_progress"), scans::extractHud);
+        HudElementRegistry.addLast(Pocket.id("map_sync"), MapSyncHud::extractHud);
         ScreenEvents.AFTER_INIT.register(
                 (client, screen, width, height) -> {
                     if (screen instanceof ChatScreen chat && client.player != null)

@@ -1360,7 +1360,7 @@ public final class PocketSettings {
                                         "minimap.corner",
                                         "Map",
                                         "Minimap position",
-                                        "Which corner of the screen the minimap sits in. Top right moves down below status effects, scan progress and map sync.",
+                                        "Which corner of the screen the minimap sits in. In the top right, the minimap sits below status effects and above scan and map sync progress.",
                                         MINIMAP_TOP_LEFT,
                                         List.of(
                                                 MINIMAP_TOP_LEFT,

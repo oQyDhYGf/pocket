@@ -8,6 +8,7 @@ import io.github.oqydhygf.pocket.client.scan.ScanWork.Capture;
 import io.github.oqydhygf.pocket.client.scan.ScanWork.ChunkWork;
 import io.github.oqydhygf.pocket.client.scan.ScanWork.Section;
 import io.github.oqydhygf.pocket.client.scan.ScanWorld.Area;
+import io.github.oqydhygf.pocket.client.screen.MinimapHud;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.scan.PendingChunks;
 import io.github.oqydhygf.pocket.scan.ScanPersistence;
@@ -1333,7 +1334,7 @@ public final class BlockScanner {
                 .forEach(chunk -> lines.add(UiText.format("Chunk %s, %s", chunk.x(), chunk.z())));
         int textWidth = lines.stream().mapToInt(client.font::width).max().orElse(0);
         int x = graphics.guiWidth() - textWidth - 10;
-        int top = effectRowsBottom(client);
+        int top = MinimapHud.progressTop(client);
         // Opaque text on a backdrop dark enough to read over snow and sky.
         hudBottom = top + 9 + lines.size() * 11;
         graphics.fill(x - 4, top + 6, x + textWidth + 4, hudBottom, 0x90000000);

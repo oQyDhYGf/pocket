@@ -18,14 +18,8 @@ import net.minecraft.network.chat.Component;
 public final class MapSyncHud {
     private static final SystemToast.SystemToastId TOAST = new SystemToast.SystemToastId(8000L);
     private static final int BAR_HEIGHT = 2;
-    private static int hudBottom;
 
     private MapSyncHud() {}
-
-    /** Where the map sync line drawn this frame ends, or 0 when hidden. */
-    static int hudBottom() {
-        return hudBottom;
-    }
 
     /** What the sync is doing, in a few words, with its progress; {@code fast} for a fast one. */
     static String status(MapSync sync, boolean fast, long nowNanos) {
@@ -53,7 +47,6 @@ public final class MapSyncHud {
     }
 
     public static void extractHud(GuiGraphicsExtractor graphics, DeltaTracker delta) {
-        hudBottom = 0;
         Minecraft client = Minecraft.getInstance();
         MapClientService map = PocketClient.map();
         if (map == null
@@ -66,10 +59,9 @@ public final class MapSyncHud {
         int textWidth = client.font.width(text);
         int x = graphics.guiWidth() - textWidth - 10;
         BlockScanner scans = PocketClient.scans();
-        int top = BlockScanner.effectRowsBottom(client);
+        int top = MinimapHud.progressTop(client);
         if (scans != null) top = Math.max(top, scans.hudBottom());
         int bottom = top + 9 + 11 + BAR_HEIGHT + 2;
-        hudBottom = bottom;
         // Like the scan progress: opaque text on a backdrop dark enough for snow and sky.
         graphics.fill(x - 4, top + 6, x + textWidth + 4, bottom, 0x90000000);
         graphics.text(client.font, text, x, top + 10, 0xFFE6E6E8, false);
