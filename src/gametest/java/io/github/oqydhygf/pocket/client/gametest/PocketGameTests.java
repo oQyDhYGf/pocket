@@ -27,6 +27,7 @@ import io.github.oqydhygf.pocket.client.scan.ImmovableStateGameTest;
 import io.github.oqydhygf.pocket.client.screen.CommandEditorGameTest;
 import io.github.oqydhygf.pocket.client.screen.GiveSummonGameTest;
 import io.github.oqydhygf.pocket.client.screen.SettingsGameTest;
+import io.github.oqydhygf.pocket.client.waypoint.WaypointSyncGameTest;
 import io.github.oqydhygf.pocket.config.Setting;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -87,6 +88,7 @@ public final class PocketGameTests implements FabricClientGameTest {
                     new ServerSyncGameTest().runTest(syncContext);
                     new EntityGeometrySyncGameTest().runTest(syncContext);
                     new ShulkerBoxSyncGameTest().runTest(syncContext);
+                    new WaypointSyncGameTest().runTest(syncContext);
                 });
         suites.put(
                 "commands",
