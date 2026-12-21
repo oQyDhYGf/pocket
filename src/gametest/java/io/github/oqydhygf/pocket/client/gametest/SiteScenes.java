@@ -2,11 +2,13 @@ package io.github.oqydhygf.pocket.client.gametest;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.scan.BlockScanner;
+import io.github.oqydhygf.pocket.client.screen.BlockEncyclopediaScreen;
 import io.github.oqydhygf.pocket.client.screen.EntityEncyclopediaScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.MapScreenAccess;
 import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
 import io.github.oqydhygf.pocket.client.screen.SavedScansScreen;
+import io.github.oqydhygf.pocket.client.screen.WaypointsScreen;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import java.util.Random;
@@ -259,7 +261,49 @@ public final class SiteScenes implements FabricClientGameTest {
         }
         c.setScreen(() -> null);
         c.runOnClient(mc -> PocketClient.settings().map3dTextures.reset());
+        minimapTour(c, game);
         c.runOnClient(mc -> PocketClient.settings().waypointsInGame.edit("false"));
+    }
+
+    private static void minimapTour(ClientGameTestContext c, TestSingleplayerContext game) {
+        var server = game.getServer();
+        server.runCommand("tp @a 0.5 11 -3 0 -6");
+        c.runOnClient(
+                mc -> {
+                    var settings = PocketClient.settings();
+                    if (mc.gui.hud.isHidden()) mc.gui.hud.toggle();
+                    settings.minimap.edit("true");
+                    settings.minimapSize.edit("112");
+                    settings.minimapZoom.edit("1");
+                    settings.minimapCorner.edit(PocketSettings.MINIMAP_TOP_LEFT);
+                    settings.minimapRotation.edit(PocketSettings.MINIMAP_NORTH_UP);
+                    settings.minimapShape.edit(PocketSettings.MINIMAP_SQUARE);
+                    settings.minimapWaypoints.edit("true");
+                });
+        c.waitTicks(20);
+        shot(c, "minimap-square");
+        server.runCommand("tp @a 0.5 11 -3 32 -6");
+        c.runOnClient(
+                mc -> {
+                    var settings = PocketClient.settings();
+                    settings.minimapRotation.edit(PocketSettings.MINIMAP_PLAYER_UP);
+                    settings.minimapShape.edit(PocketSettings.MINIMAP_CIRCLE);
+                });
+        c.waitTicks(20);
+        shot(c, "minimap-circle");
+        c.runOnClient(
+                mc -> {
+                    var settings = PocketClient.settings();
+                    settings.minimap.reset();
+                    settings.minimapSize.reset();
+                    settings.minimapZoom.reset();
+                    settings.minimapCorner.reset();
+                    settings.minimapRotation.reset();
+                    settings.minimapShape.reset();
+                    settings.minimapWaypoints.reset();
+                    if (!mc.gui.hud.isHidden()) mc.gui.hud.toggle();
+                });
+        server.runCommand("tp @a 0.5 11 -3 0 -6");
     }
 
     private static void dock(ClientGameTestContext c, TestSingleplayerContext game) {
@@ -401,6 +445,41 @@ public final class SiteScenes implements FabricClientGameTest {
                     screen.openRow(screen.shownRows().getFirst());
                 });
         shot(c, "zombie");
+        c.setScreen(() -> new BlockEncyclopediaScreen(PocketClient.settingsHub()));
+        c.waitFor(
+                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete(), 600);
+        c.runOnClient(mc -> GameTestSupport.search(mc.gui.screen()).setValue("grindstone"));
+        c.waitFor(
+                client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete(), 600);
+        c.runOnClient(
+                mc -> {
+                    var screen = (BlockEncyclopediaScreen) mc.gui.screen();
+                    screen.openRow(screen.shownRows().getFirst());
+                });
+        shot(c, "grindstone");
+        // Show the synced shared waypoint beside a local one in the waypoints list.
+        c.waitFor(mc -> PocketClient.waypoints().serverSharedAllowed(), 200);
+        c.runOnClient(
+                mc -> {
+                    var store = PocketClient.waypoints();
+                    var cabin = store.personal().getFirst();
+                    PocketClient.waypointSync().publishLocal(cabin);
+                    store.add(
+                            Waypoint.create("Dock", "minecraft:overworld", 0, 10, -2, 0xFF55B6FF));
+                });
+        c.waitFor(mc -> PocketClient.waypoints().sharedAll().size() == 1, 200);
+        c.runOnClient(mc -> MapScreen.open(mc, null));
+        c.waitTicks(15);
+        c.runOnClient(mc -> ((MapScreen) mc.gui.screen()).setViewImmediate(0, 6, 2.52));
+        c.waitTicks(20);
+        c.runOnClient(mc -> mc.gui.setScreen(new WaypointsScreen((MapScreen) mc.gui.screen())));
+        shot(c, "waypoints");
+        c.runOnClient(
+                mc -> {
+                    var store = PocketClient.waypoints();
+                    for (var wp : store.personal())
+                        if (wp.name().equals("Dock")) store.remove(wp.id());
+                });
         c.setScreen(() -> new PocketSettingsScreen(null, PocketClient.settings()));
         GameTestSupport.clickButton(c, "Ranges");
         shot(c, "settings");

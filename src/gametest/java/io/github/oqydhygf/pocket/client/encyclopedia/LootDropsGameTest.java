@@ -87,19 +87,34 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                         screen.openRow(screen.shownRows().getFirst());
                     });
             context.waitTicks(3);
-            context.runOnClient(
-                    client -> {
-                        checkLayout(client.gui.screen());
-                        details(client.gui.screen()).setScrollAmount(330);
-                    });
+            context.runOnClient(client -> checkLayout(client.gui.screen()));
+            jumpToSection(context, "Drops");
             context.getInput().setCursorPos(4, 716);
             context.waitTick();
             context.takeScreenshot("loot-drops");
-            context.getInput().setCursorPos(700, 385);
+            var ironPoint =
+                    context.computeOnClient(
+                            client -> {
+                                var list = details(client.gui.screen());
+                                var window = client.getWindow();
+                                double sx =
+                                        (double) window.getScreenWidth()
+                                                / window.getGuiScaledWidth();
+                                double sy =
+                                        (double) window.getScreenHeight()
+                                                / window.getGuiScaledHeight();
+                                // Section heading (14) + Drops header (13) + Rotten Flesh (20) +
+                                // half of Iron Ingot (10)
+                                return new double[] {
+                                    (list.getX() + 60) * sx,
+                                    (list.getY() + 4 + 14 + 13 + 20 + 10) * sy
+                                };
+                            });
+            context.getInput().setCursorPos(ironPoint[0], ironPoint[1]);
             context.waitTick();
             context.takeScreenshot("loot-tooltip");
             context.getInput().setCursorPos(4, 716);
-            context.runOnClient(client -> details(client.gui.screen()).setScrollAmount(440));
+            jumpToSection(context, "Attributes");
             context.waitTick();
             context.takeScreenshot("zombie-attributes");
             jumpToSection(context, "Spawning");

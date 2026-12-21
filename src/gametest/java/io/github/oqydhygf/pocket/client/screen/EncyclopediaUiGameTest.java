@@ -414,6 +414,12 @@ public final class EncyclopediaUiGameTest {
                     screen.setFilter(BlockMetric.LIGHT, new PropertyFilter(null, 15.0, null));
                 });
         waitIndexed(context);
+        context.runOnClient(client -> blocks(client).editProperty(BlockMetric.LIGHT));
+        context.waitForScreen(PropertyEditorScreen.class);
+        context.runOnClient(client -> checkLayout(client.gui.screen()));
+        context.takeScreenshot("lamp-filter");
+        context.clickScreenButton("Done");
+        waitIndexed(context);
         context.waitFor(
                 client ->
                         GameTestSupport.controls(client.gui.screen()).stream()
@@ -439,6 +445,12 @@ public final class EncyclopediaUiGameTest {
                             lamp.report().state().getValue(BlockStateProperties.LIT),
                             "The match is the lit state");
                     screen.openRow(lamp);
+                });
+        fullscreenShots(context, "lamp-lit");
+        context.runOnClient(
+                client -> {
+                    var screen = blocks(client);
+                    var lamp = screen.selectedBlock();
                     // Turning it off leaves the filters, which every section must say.
                     screen.selectState(
                             lamp.report().state().setValue(BlockStateProperties.LIT, false));
