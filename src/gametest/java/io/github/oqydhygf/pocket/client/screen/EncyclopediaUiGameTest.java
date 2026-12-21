@@ -37,8 +37,11 @@ public final class EncyclopediaUiGameTest {
         var point =
                 context.computeOnClient(
                         client -> {
+                            var controls = GameTestSupport.controls(client.gui.screen());
+                            for (var child : client.gui.screen().children())
+                                if (child instanceof Button button) controls.add(button);
                             var button =
-                                    GameTestSupport.controls(client.gui.screen()).stream()
+                                    controls.stream()
                                             .filter(
                                                     widget ->
                                                             widget.visible
@@ -46,7 +49,11 @@ public final class EncyclopediaUiGameTest {
                                                                             .getString()
                                                                             .equals(label))
                                             .findFirst()
-                                            .orElseThrow();
+                                            .orElseThrow(
+                                                    () ->
+                                                            new AssertionError(
+                                                                    "Missing hover target: "
+                                                                            + label));
                             var window = client.getWindow();
                             return new double[] {
                                 (button.getX() + button.getWidth() * 0.5)
