@@ -3729,6 +3729,35 @@ public final class WorldMapGameTest implements FabricClientGameTest {
             context.waitTicks(10);
             context.takeScreenshot("map-minimap-top-right-night");
 
+            // Player-up rotation (square) facing roughly north-east so diagonal fill is exercised.
+            context.runOnClient(
+                    client -> {
+                        client.player.setYRot(-45.0F);
+                        settings.minimapCorner.edit(PocketSettings.MINIMAP_TOP_LEFT);
+                        settings.mapTime.edit(PocketSettings.MAP_TIME_DAY);
+                        settings.minimapRotation.edit(PocketSettings.MINIMAP_PLAYER_UP);
+                        settings.minimapShape.edit(PocketSettings.MINIMAP_SQUARE);
+                    });
+            context.waitTicks(10);
+            context.takeScreenshot("map-minimap-square-player-up");
+
+            // Circular minimap (north-up) and circular minimap (player-up).
+            context.runOnClient(
+                    client -> {
+                        settings.minimapShape.edit(PocketSettings.MINIMAP_CIRCLE);
+                        settings.minimapRotation.edit(PocketSettings.MINIMAP_NORTH_UP);
+                    });
+            context.waitTicks(10);
+            context.takeScreenshot("map-minimap-circle-north-up");
+
+            context.runOnClient(
+                    client -> {
+                        client.player.setYRot(-90.0F);
+                        settings.minimapRotation.edit(PocketSettings.MINIMAP_PLAYER_UP);
+                    });
+            context.waitTicks(10);
+            context.takeScreenshot("map-minimap-circle-player-up");
+
             // Hiding the HUD hides the minimap and releases its viewport.
             context.runOnClient(client -> client.gui.hud.toggle());
             context.waitTicks(3);
@@ -3774,6 +3803,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                         settings.minimapSize.reset();
                         settings.minimapZoom.reset();
                         settings.minimapCorner.reset();
+                        settings.minimapRotation.reset();
+                        settings.minimapShape.reset();
                         settings.minimapWaypoints.reset();
                         settings.mapTime.reset();
                     });

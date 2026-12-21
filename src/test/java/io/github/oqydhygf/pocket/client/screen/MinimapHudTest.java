@@ -144,5 +144,78 @@ final class MinimapHudTest {
         assertEquals(96.0, vp.halfHeight());
         assertEquals(1, vp.minLevel());
         assertEquals(MapTile.TILE_PIXELS, 512);
+
+        // Rotated square expands half-extent by sqrt(2); rotated circle stays at radius.
+        assertEquals(48.0 * Math.sqrt(2.0), MinimapHud.halfExtent(96, true, false), 1e-9);
+        assertEquals(48.0, MinimapHud.halfExtent(96, true, true), 1e-9);
+        assertEquals(48.0, MinimapHud.halfExtent(96, false, false), 1e-9);
+
+        MapTileStore.Viewport rotatedSquareVp =
+                MinimapHud.viewport("minecraft:overworld", 0.0, 0.0, 1.0, 96, 0, true, false);
+        assertEquals(48.0 * Math.sqrt(2.0), rotatedSquareVp.halfWidth(), 1e-9);
+        MapTileStore.Viewport rotatedCircleVp =
+                MinimapHud.viewport("minecraft:overworld", 0.0, 0.0, 1.0, 96, 0, true, true);
+        assertEquals(48.0, rotatedCircleVp.halfWidth(), 1e-9);
+    }
+
+    @Test
+    void rotatesPlayerUpCoordinatesAndNorthIndicator() {
+        MinimapHud.Rect frame = new MinimapHud.Rect(10, 20, 100);
+        // Facing north (yaw 180): no rotation.
+        assertEquals(0.0, normalizeAngle(MinimapHud.mapAngleRadians(180.0F, true)), 1e-9);
+        assertEquals(0.0, MinimapHud.mapAngleRadians(-90.0F, false), 1e-9);
+
+        // Facing east (yaw -90): east (+10, 0) rotates straight up (0, -10); north (0, -10) left.
+        double eastAngle = MinimapHud.mapAngleRadians(-90.0F, true);
+        double[] east = MinimapHud.rotate(10.0, 0.0, eastAngle);
+        assertEquals(0.0, east[0], 1e-9);
+        assertEquals(-10.0, east[1], 1e-9);
+        double[] northWhenEast = MinimapHud.rotate(0.0, -10.0, eastAngle);
+        assertEquals(-10.0, northWhenEast[0], 1e-9);
+        assertEquals(0.0, northWhenEast[1], 1e-9);
+
+        // Facing south (yaw 0): south (0, +10) rotates straight up (0, -10).
+        double southAngle = MinimapHud.mapAngleRadians(0.0F, true);
+        double[] south = MinimapHud.rotate(0.0, 10.0, southAngle);
+        assertEquals(0.0, south[0], 1e-9);
+        assertEquals(-10.0, south[1], 1e-9);
+
+        // North indicator sits on the left border when facing east, on top when facing north.
+        double outerRadius = frame.size() * 0.5 + MinimapHud.BORDER * 0.5;
+        MinimapHud.Point nCircleEast = MinimapHud.northIndicator(frame, eastAngle, true);
+        assertEquals(frame.centerX() - outerRadius, nCircleEast.x(), 1e-9);
+        assertEquals(frame.centerY(), nCircleEast.y(), 1e-9);
+
+        MinimapHud.Point nSquareNorth = MinimapHud.northIndicator(frame, 0.0, false);
+        assertEquals(frame.centerX(), nSquareNorth.x(), 1e-9);
+        assertEquals(frame.centerY() - outerRadius, nSquareNorth.y(), 1e-9);
+    }
+
+    @Test
+    void clampsWaypointsToCircularBoundaryWithRotation() {
+        MinimapHud.Rect frame = new MinimapHud.Rect(10, 20, 100);
+        double inset = 6.0;
+        double radius = frame.size() * 0.5 - inset;
+
+        // Diagonal inside the square corner but outside the circle gets clamped onto the circle.
+        MinimapHud.Point diag =
+                MinimapHud.projectClamped(40, 40, 0, 0, 1.0, frame, inset, 0.0, true);
+        assertTrue(diag.clamped());
+        assertEquals(
+                radius, Math.hypot(diag.x() - frame.centerX(), diag.y() - frame.centerY()), 1e-9);
+        assertEquals(diag.x() - frame.centerX(), diag.y() - frame.centerY(), 1e-9);
+
+        // Facing east (yaw -90), an east waypoint sits at the top edge of the circle.
+        double eastAngle = MinimapHud.mapAngleRadians(-90.0F, true);
+        MinimapHud.Point eastFar =
+                MinimapHud.projectClamped(500, 0, 0, 0, 1.0, frame, inset, eastAngle, true);
+        assertTrue(eastFar.clamped());
+        assertEquals(frame.centerX(), eastFar.x(), 1e-9);
+        assertEquals(frame.centerY() - radius, eastFar.y(), 1e-9);
+    }
+
+    private static double normalizeAngle(double radians) {
+        double wrapped = Math.IEEEremainder(radians, 2.0 * Math.PI);
+        return Math.abs(wrapped) < 1e-12 ? 0.0 : wrapped;
     }
 }
