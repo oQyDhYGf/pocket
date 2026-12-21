@@ -110,6 +110,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
                 testSharedWaypointInChat(context);
+                testMinimapHud(context);
                 testRecordingOffAndClearingTheMap(context, game);
             } finally {
                 context.setScreen(() -> null);
@@ -3660,5 +3661,122 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                         .toString()
                                         .equals("minecraft:overworld"),
                 300);
+    }
+
+    /**
+     * Verifies the local-only HUD minimap defaults off, renders waypoints (including edge-clamped
+     * distant ones) and corners cleanly without background network requests, respects screen and
+     * HUD hiding, and yields viewport ownership to MapScreen.
+     */
+    private static void testMinimapHud(ClientGameTestContext context) {
+        PocketSettings settings = PocketClient.settings();
+        context.setScreen(() -> null);
+        String dim = "minecraft:overworld";
+        Waypoint[] added = new Waypoint[2];
+        long[] baselineChecks = new long[1];
+        context.runOnClient(
+                client -> {
+                    check(!settings.minimap.get(), "Minimap must default to disabled");
+                    check(
+                            !PocketClient.map().isMinimapVisible(client),
+                            "Disabled minimap must stay hidden");
+                    var store = PocketClient.waypoints();
+                    added[0] =
+                            store.add(
+                                    Waypoint.create(
+                                            "Near",
+                                            dim,
+                                            client.player.getBlockX() + 18,
+                                            client.player.getBlockY(),
+                                            client.player.getBlockZ() - 12,
+                                            0xFF7DD08F));
+                    added[1] =
+                            store.add(
+                                    Waypoint.create(
+                                            "Far",
+                                            dim,
+                                            client.player.getBlockX() + 400,
+                                            client.player.getBlockY(),
+                                            client.player.getBlockZ() + 180,
+                                            0xFFEBB352));
+                    baselineChecks[0] = PocketClient.map().unseenChecks();
+                    settings.minimap.edit("true");
+                    settings.minimapWaypoints.edit("true");
+                    settings.minimapCorner.edit(PocketSettings.MINIMAP_TOP_LEFT);
+                    settings.mapTime.edit(PocketSettings.MAP_TIME_DAY);
+                });
+        try {
+            context.waitTicks(10);
+            context.runOnClient(
+                    client -> {
+                        MapClientService map = PocketClient.map();
+                        check(map.isMinimapVisible(client), "Enabled minimap must be visible");
+                        check(
+                                ((MapClientServiceAccessor) (Object) map)
+                                        .pocketTest$minimapOwnsViewport(),
+                                "Visible minimap must own the tile store viewport");
+                        check(
+                                map.inFlightCount() == 0 && map.unseenChecks() == baselineChecks[0],
+                                "Minimap must never send background server fill requests");
+                    });
+            context.takeScreenshot("map-minimap-top-left");
+
+            context.runOnClient(
+                    client -> {
+                        settings.minimapCorner.edit(PocketSettings.MINIMAP_TOP_RIGHT);
+                        settings.mapTime.edit(PocketSettings.MAP_TIME_NIGHT);
+                    });
+            context.waitTicks(10);
+            context.takeScreenshot("map-minimap-top-right-night");
+
+            // Hiding the HUD hides the minimap and releases its viewport.
+            context.runOnClient(client -> client.gui.hud.toggle());
+            context.waitTicks(3);
+            context.runOnClient(
+                    client -> {
+                        MapClientService map = PocketClient.map();
+                        check(
+                                !map.isMinimapVisible(client),
+                                "Minimap must hide when the HUD is hidden");
+                        check(
+                                !((MapClientServiceAccessor) (Object) map)
+                                        .pocketTest$minimapOwnsViewport(),
+                                "Hidden minimap must release its viewport");
+                        client.gui.hud.toggle();
+                    });
+            context.waitTicks(3);
+
+            // Opening MapScreen hides the minimap and takes over viewport ownership.
+            context.runOnClient(client -> MapScreen.open(client, null));
+            context.waitForScreen(MapScreen.class);
+            context.waitTicks(5);
+            context.runOnClient(
+                    client -> {
+                        MapClientService map = PocketClient.map();
+                        check(
+                                !map.isMinimapVisible(client),
+                                "Minimap must hide while MapScreen is open");
+                        check(
+                                !((MapClientServiceAccessor) (Object) map)
+                                        .pocketTest$minimapOwnsViewport(),
+                                "Minimap must yield viewport ownership to MapScreen");
+                    });
+            context.setScreen(() -> null);
+        } finally {
+            context.setScreen(() -> null);
+            context.runOnClient(
+                    client -> {
+                        if (client.gui.hud.isHidden()) client.gui.hud.toggle();
+                        for (Waypoint wp : added) {
+                            if (wp != null) PocketClient.waypoints().remove(wp.id());
+                        }
+                        settings.minimap.reset();
+                        settings.minimapSize.reset();
+                        settings.minimapZoom.reset();
+                        settings.minimapCorner.reset();
+                        settings.minimapWaypoints.reset();
+                        settings.mapTime.reset();
+                    });
+        }
     }
 }
