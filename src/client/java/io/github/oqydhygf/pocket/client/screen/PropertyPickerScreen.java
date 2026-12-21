@@ -24,7 +24,14 @@ import net.minecraft.network.chat.Component;
 final class PropertyPickerScreen<R> extends ModalOverlayScreen {
     private static final int ROW = CONTROL_HEIGHT + 2;
 
+    private enum Mode {
+        COLUMNS,
+        FILTER,
+        REPLACE
+    }
+
     private final EncyclopediaScreen<R> encyclopedia;
+    private final Mode mode;
     private final EncyclopediaProperty<?> replacing;
     private final Consumer<EncyclopediaProperty<?>> pick;
     private String query = "";
@@ -34,8 +41,19 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
     PropertyPickerScreen(EncyclopediaScreen<R> encyclopedia) {
         super(encyclopedia, UiText.component("Columns"));
         this.encyclopedia = encyclopedia;
+        this.mode = Mode.COLUMNS;
         this.replacing = null;
         this.pick = null;
+    }
+
+    /** Picks a property to open its filter editor directly. */
+    static <R> PropertyPickerScreen<R> forFilter(EncyclopediaScreen<R> encyclopedia) {
+        return new PropertyPickerScreen<>(
+                encyclopedia,
+                UiText.component("Filter"),
+                Mode.FILTER,
+                null,
+                encyclopedia::editProperty);
     }
 
     /** Picks the property that takes {@code replacing}'s place. */
@@ -45,12 +63,26 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
             Consumer<EncyclopediaProperty<?>> pick) {
         super(encyclopedia, UiText.component("Replace %s", replacing.label()));
         this.encyclopedia = encyclopedia;
+        this.mode = Mode.REPLACE;
+        this.replacing = replacing;
+        this.pick = pick;
+    }
+
+    private PropertyPickerScreen(
+            EncyclopediaScreen<R> encyclopedia,
+            Component title,
+            Mode mode,
+            EncyclopediaProperty<?> replacing,
+            Consumer<EncyclopediaProperty<?>> pick) {
+        super(encyclopedia, title);
+        this.encyclopedia = encyclopedia;
+        this.mode = mode;
         this.replacing = replacing;
         this.pick = pick;
     }
 
     private boolean checklist() {
-        return pick == null;
+        return mode == Mode.COLUMNS;
     }
 
     @Override
@@ -82,12 +114,16 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                 panelY + 54,
                                 panelWidth - 12,
                                 buttonsY - 6 - (panelY + 54)));
+        Component closeLabel = UiText.component(checklist() ? "Done" : "Cancel");
+        int closeWidth = Math.max(48, font.width(closeLabel) + 16);
         addRenderableWidget(
-                PocketStyle.button(
-                                UiText.component(checklist() ? "Done" : "Cancel"),
-                                ignored -> onClose())
+                PocketStyle.button(closeLabel, ignored -> onClose())
                         .primary()
-                        .bounds(panelX + panelWidth - 72, buttonsY, 60, CONTROL_HEIGHT)
+                        .bounds(
+                                panelX + panelWidth - 12 - closeWidth,
+                                buttonsY,
+                                closeWidth,
+                                CONTROL_HEIGHT)
                         .build());
         populate();
         setInitialFocus(search);
@@ -147,7 +183,9 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                                         ? "%s, a column"
                                                         : "%s, not a column",
                                                 property.label())
-                                        : narration.get()) {
+                                        : mode == Mode.FILTER
+                                                ? UiText.component("Filter by %s", property.label())
+                                                : narration.get()) {
                     @Override
                     protected void extractContents(
                             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {

@@ -87,8 +87,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     private EditBox search;
     private SearchClearButton clearSearch;
-    private Button addButton, matchButton, infoButton;
+    private Button columnsButton, filterButton, matchButton, infoButton;
     private final List<Button> chips = new ArrayList<>();
+    private final List<Button> headerButtons = new ArrayList<>();
+    private List<Object> headerLayoutKey = List.of();
     protected PocketList table;
     protected PocketList details;
     private Button closeDetails, copyId, give;
@@ -103,7 +105,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private static final int OVERFLOW_ROOM = 22;
     private static final int MAX_NAME_WIDTH = 170;
 
-    /** The strip at a column header's left that opens its editor. */
+    /** Strip at a column header's left holding the always-visible filter icon button. */
     private static final int MENU_WIDTH = 12;
 
     private int nameWidth, overflowLeft, overflowRight;
@@ -112,6 +114,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     // Tags offered while a #word is typed; nothing filters by it until it names one.
     private static final int SUGGESTION_HEIGHT = 14;
+    private static final int SUGGESTION_HINT_HEIGHT = 12;
     private List<EncyclopediaTags.Suggestion> suggestions = List.of();
     private int suggestion;
 
@@ -186,12 +189,42 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     /** Rows shown when nothing matches; the base says to change the search or a filter. */
     protected List<PocketList.Row> emptyRows() {
-        return List.of(
+        List<PocketList.Row> rows = new ArrayList<>();
+        rows.add(
                 EncyclopediaRows.text(
                         font,
                         table,
                         UiText.mark("Nothing matches. Change the search or remove a filter."),
                         MUTED));
+        if (!query.isBlank() || activeFilters() > 0) {
+            Component label = UiText.component("Clear filters");
+            int buttonWidth = Math.max(60, font.width(label) + 16);
+            Button clear =
+                    PocketStyle.button(label, ignored -> clearSearchAndFilters())
+                            .bounds(0, 0, buttonWidth, CONTROL_HEIGHT)
+                            .build();
+            rows.add(
+                    new PocketList.Row(
+                                    CONTROL_HEIGHT + 4,
+                                    List.of(clear),
+                                    row -> {
+                                        clear.setX(row.getContentX());
+                                        clear.setY(row.getContentY() + 2);
+                                        clear.setWidth(Math.min(row.getContentWidth(), buttonWidth));
+                                    },
+                                    (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                            .withFocusKey("clear-filters"));
+        }
+        return rows;
+    }
+
+    private void clearSearchAndFilters() {
+        filters.clear();
+        anyState = false;
+        query = "";
+        if (search != null) search.setValue("");
+        expandedFamilies.clear();
+        filtersChanged();
     }
 
     /** A note pinned above the details, with an action, or null. */
@@ -235,6 +268,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         }
         laidOutWidth = width;
         chips.clear();
+        headerButtons.clear();
+        headerLayoutKey = List.of();
         jumpButtons.clear();
         panelWidth = Math.min(width - 16, 1100);
         left = (width - panelWidth) / 2;
@@ -248,10 +283,25 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             for (var property : defaultColumns()) chosen.put(property, true);
         }
         int right = left + panelWidth;
-        addButton =
+        Component columnsLabel = UiText.component("Columns");
+        int columnsWidth = Math.max(48, font.width(columnsLabel) + 14);
+        columnsButton =
                 addRenderableWidget(
-                        PocketStyle.button(UiText.component("+ Add"), button -> pickProperty())
-                                .bounds(right - 48, 32, 48, CONTROL_HEIGHT)
+                        PocketStyle.button(columnsLabel, button -> pickProperty())
+                                .bounds(right - columnsWidth, 32, columnsWidth, CONTROL_HEIGHT)
+                                .tooltip(Tooltip.create(UiText.component("Choose table columns")))
+                                .build());
+        Component filterLabel = UiText.component("+ Filter");
+        int filterWidth = Math.max(48, font.width(filterLabel) + 14);
+        filterButton =
+                addRenderableWidget(
+                        PocketStyle.button(filterLabel, button -> pickFilter())
+                                .bounds(
+                                        columnsButton.getX() - 4 - filterWidth,
+                                        32,
+                                        filterWidth,
+                                        CONTROL_HEIGHT)
+                                .tooltip(Tooltip.create(UiText.component("Add or edit a filter")))
                                 .build());
         // "?" sits with the other table tools, clear of the details.
         infoButton =
@@ -263,7 +313,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                                         this,
                                                         UiText.mark("Measurement context"),
                                                         context()))
-                                .bounds(addButton.getX() - 4 - 19, 32, 19, CONTROL_HEIGHT)
+                                .bounds(filterButton.getX() - 4 - 19, 32, 19, CONTROL_HEIGHT)
                                 .tooltip(Tooltip.create(UiText.component("Measurement context")))
                                 .createNarration(ignored -> UiText.component("Measurement context"))
                                 .build());
@@ -322,6 +372,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
         // Leave 2 px clear below Match: default/any state (height 18 starting at countY - 4).
         headerY = countY + 16;
+        // Build header buttons before the list so keyboard Tab moves across headers first.
+        layoutColumns();
+        rebuildHeaderButtons();
         int tableTop = headerY + HEADER_HEIGHT;
         table =
                 addRenderableWidget(
@@ -332,22 +385,25 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                 tableWidth,
                                 Math.max(28, bottom - tableTop)));
 
+        Component closeLabel = UiText.component(compact ? "‹ List" : "×");
+        int closeWidth = compact ? Math.max(42, font.width(closeLabel) + 14) : 19;
         closeDetails =
                 addRenderableWidget(
-                        PocketStyle.button(
-                                        UiText.component(compact ? "‹ List" : "×"),
-                                        button -> closeDetails())
+                        PocketStyle.button(closeLabel, button -> closeDetails())
                                 .bounds(
-                                        compact ? detailLeft : detailLeft + detailWidth - 19,
+                                        compact ? detailLeft : detailLeft + detailWidth - closeWidth,
                                         detailY(),
-                                        compact ? 48 : 19,
+                                        closeWidth,
                                         CONTROL_HEIGHT)
                                 .tooltip(Tooltip.create(UiText.component("Close the details")))
                                 .build());
+        Component copyLabel = UiText.component("Copy ID");
+        int copyWidth =
+                Math.max(font.width(copyLabel), font.width(UiText.component("Copied"))) + 14;
         copyId =
                 addRenderableWidget(
                         PocketStyle.button(
-                                        UiText.component("Copy ID"),
+                                        copyLabel,
                                         button -> {
                                             if (selected == null) return;
                                             minecraft.keyboardHandler.setClipboard(id(selected));
@@ -357,10 +413,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         })
                                 .bounds(
                                         compact
-                                                ? detailLeft + detailWidth - 52
-                                                : closeDetails.getX() - 4 - 52,
+                                                ? detailLeft + detailWidth - copyWidth
+                                                : closeDetails.getX() - 4 - copyWidth,
                                         detailY(),
-                                        52,
+                                        copyWidth,
                                         CONTROL_HEIGHT)
                                 .build());
         Component giveLabel = UiText.component(giveLabel());
@@ -435,9 +491,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private void updateVisibility() {
         boolean tableVisible = !compact || !detailsOpen;
         boolean detailVisible = detailsOpen && selected != null;
-        setVisible(tableVisible, table, search, addButton, infoButton);
+        setVisible(tableVisible, table, search, columnsButton, filterButton, infoButton);
         clearSearch.visible = tableVisible;
         for (Button chip : chips) setVisible(tableVisible, chip);
+        for (Button button : headerButtons) setVisible(tableVisible, button);
         setVisible(tableVisible && anyStateSupported() && activeFilters() > 0, matchButton);
         setVisible(detailVisible, details, closeDetails, copyId, give);
         updateGive();
@@ -462,6 +519,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     /** Opens the column checklist; checked properties join the table at once. */
     void pickProperty() {
         minecraft.gui.setScreen(new PropertyPickerScreen<>(this));
+    }
+
+    /** Opens the property list to jump directly into a property's filter editor. */
+    void pickFilter() {
+        minecraft.gui.setScreen(PropertyPickerScreen.forFilter(this));
     }
 
     /** Swaps a chosen property for another in the same place; the old filter goes with it. */
@@ -533,15 +595,18 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         }
         for (var property : chipped) {
             String label = chipLabel(property);
-            int chipWidth = Math.min(panelWidth, font.width(label) + 24);
+            int chipWidth =
+                    Math.min(panelWidth, font.width(label) + PropertyChip.REMOVE_WIDTH + 14);
             if (x + chipWidth > lineEnd && x > left) {
                 x = left;
                 y += CONTROL_HEIGHT + 4;
                 lineEnd = left + panelWidth;
             }
-            Button chip =
+            PropertyChip chip =
                     addRenderableWidget(new PropertyChip(this, property, label, x, y, chipWidth));
+            Button remove = addRenderableWidget(chip.removeButton());
             chips.add(chip);
+            chips.add(remove);
             x += chipWidth + 4;
         }
         toolbarBottom = y + CONTROL_HEIGHT;
@@ -809,6 +874,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         if (table == null) return;
         double scroll = table.scrollAmount();
         layoutColumns();
+        rebuildHeaderButtonsIfChanged();
         shown = sorted(results());
         // A search fills in over several ticks, so only a finished one can drop the selection.
         if (selected != null
@@ -1308,40 +1374,321 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                 return true;
             }
         }
-        boolean tableVisible = !compact || !detailsOpen;
-        if (tableVisible
-                && event.y() >= headerY
-                && event.y() < headerY + HEADER_HEIGHT
-                && event.x() >= left
-                && event.x() < left + tableWidth) {
-            headerClicked(event);
-            return true;
-        }
         return super.mouseClicked(event, doubleClick);
     }
 
-    private void headerClicked(MouseButtonEvent event) {
-        int x = (int) event.x() - table.getRowLeft();
-        if (overflowLeft > 0 && x >= ICON_WIDTH + nameWidth - 12 && x < ICON_WIDTH + nameWidth) {
-            columnScroll--;
-            refreshTable();
-            return;
+    private List<Object> currentHeaderKey() {
+        var key = new ArrayList<Object>(layoutColumns.size() * 3 + 3);
+        key.add(nameWidth);
+        key.add(overflowLeft);
+        key.add(overflowRight);
+        for (Column column : layoutColumns) {
+            key.add(column.property());
+            key.add(column.x());
+            key.add(column.width());
         }
-        if (overflowRight > 0 && x >= tableWidth - 17 - OVERFLOW_ROOM) {
-            columnScroll++;
-            refreshTable();
-            return;
+        return key;
+    }
+
+    private void rebuildHeaderButtonsIfChanged() {
+        var key = currentHeaderKey();
+        if (key.equals(headerLayoutKey)) return;
+        rebuildHeaderButtons();
+    }
+
+    private void rebuildHeaderButtons() {
+        String restoreKey = null;
+        for (Button button : headerButtons) {
+            if (button.isFocused() && button instanceof HeaderButton header)
+                restoreKey = header.focusKey;
+            removeWidget(button);
         }
-        for (Column column : layoutColumns)
-            if (x >= column.x() && x < column.x() + column.width()) {
-                // Clicking sorts and clicking again reverses; the columns never move.
-                // The ▾ at a header's left, or a right-click, opens the property's editor.
-                if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT || x < column.x() + MENU_WIDTH)
-                    editProperty(column.property());
-                else setSort(column.property(), sort == column.property() ? !descending : true);
-                return;
+        headerButtons.clear();
+        headerLayoutKey = currentHeaderKey();
+        int rowLeft = left + 5;
+        int y = headerY;
+        boolean tableVisible = !compact || !detailsOpen;
+
+        int nameButtonWidth = Math.max(20, nameWidth - (overflowLeft > 0 ? 14 : 0));
+        HeaderButton nameButton =
+                new HeaderButton(
+                        "name",
+                        rowLeft + ICON_WIDTH,
+                        y,
+                        nameButtonWidth,
+                        HEADER_HEIGHT,
+                        UiText.component("Name"),
+                        ignored -> setSort(null, sort == null && !descending),
+                        ignored -> UiText.component("Sort by name"),
+                        (graphics, button, mouseX, mouseY) -> {
+                            boolean sorted = sort == null;
+                            String label =
+                                    UiText.text("Name") + (sorted ? (descending ? " ▾" : " ▴") : "");
+                            String shown = PocketStyle.fit(font, label, button.getWidth() - 2);
+                            graphics.text(
+                                    font,
+                                    shown,
+                                    button.getX(),
+                                    button.getY() + 3,
+                                    sorted ? TEXT : MUTED,
+                                    false);
+                        },
+                        null);
+        nameButton.setTooltip(Tooltip.create(UiText.component("Click to sort by name")));
+        addHeaderButton(nameButton, tableVisible);
+
+        if (overflowLeft > 0) {
+            HeaderButton prev =
+                    new HeaderButton(
+                            "overflow-left",
+                            rowLeft + ICON_WIDTH + nameWidth - 13,
+                            y,
+                            13,
+                            HEADER_HEIGHT,
+                            Component.literal("‹"),
+                            ignored -> {
+                                columnScroll--;
+                                refreshTable();
+                            },
+                            ignored -> UiText.component("Previous columns"),
+                            (graphics, button, mouseX, mouseY) ->
+                                    graphics.text(
+                                            font,
+                                            "‹",
+                                            button.getX() + 4,
+                                            button.getY() + 3,
+                                            AMBER,
+                                            false),
+                            null);
+            prev.setTooltip(
+                    Tooltip.create(UiText.component("Previous columns (Shift+scroll)")));
+            addHeaderButton(prev, tableVisible);
+        }
+
+        for (Column column : layoutColumns) {
+            var property = column.property();
+            int colX = rowLeft + column.x();
+            HeaderButton filterIcon =
+                    new HeaderButton(
+                            "filter:" + property.id(),
+                            colX + 1,
+                            y,
+                            MENU_WIDTH,
+                            HEADER_HEIGHT,
+                            UiText.component("Filter %s", property.label()),
+                            ignored -> editProperty(property),
+                            ignored -> {
+                                PropertyFilter filter = filter(property);
+                                return filter.active()
+                                        ? UiText.component(
+                                                "Filter and edit %s: %s",
+                                                property.label(), condition(property, filter))
+                                        : UiText.component("Filter and edit %s", property.label());
+                            },
+                            (graphics, button, mouseX, mouseY) -> {
+                                boolean filtered = filter(property).active();
+                                boolean active =
+                                        button.isHovered()
+                                                || (button.isFocused()
+                                                        && minecraft
+                                                                .getLastInputType()
+                                                                .isKeyboard());
+                                int color = filtered ? AMBER : active ? TEXT : MUTED;
+                                drawFilterIcon(
+                                        graphics,
+                                        button.getX() + button.getWidth() / 2,
+                                        button.getY() + button.getHeight() / 2,
+                                        color);
+                                if (button.isHovered()) {
+                                    PropertyFilter filter = filter(property);
+                                    String tip =
+                                            filter.active()
+                                                    ? UiText.format(
+                                                            "Filter & column settings (%s)",
+                                                            condition(property, filter))
+                                                    : UiText.text("Filter & column settings");
+                                    graphics.setTooltipForNextFrame(
+                                            font, Component.literal(tip), mouseX, mouseY);
+                                }
+                            },
+                            () -> editProperty(property));
+            addHeaderButton(filterIcon, tableVisible);
+
+            HeaderButton sortButton =
+                    new HeaderButton(
+                            "sort:" + property.id(),
+                            colX + 1 + MENU_WIDTH,
+                            y,
+                            Math.max(12, column.width() - MENU_WIDTH - 1),
+                            HEADER_HEIGHT,
+                            Component.literal(property.label()),
+                            ignored ->
+                                    setSort(
+                                            property,
+                                            sort == property ? !descending : true),
+                            ignored ->
+                                    sort == property
+                                            ? UiText.component(
+                                                    "Sort by %s, currently %s",
+                                                    property.label(), direction(property, descending))
+                                            : UiText.component("Sort by %s", property.label()),
+                            (graphics, button, mouseX, mouseY) -> {
+                                boolean sorted = property == sort;
+                                boolean filtered = filter(property).active();
+                                String label = property.label();
+                                String suffix = sorted ? (descending ? " ▾" : " ▴") : "";
+                                String text =
+                                        PocketStyle.fit(
+                                                        font,
+                                                        label,
+                                                        button.getWidth() - 4 - font.width(suffix))
+                                                + suffix;
+                                graphics.text(
+                                        font,
+                                        text,
+                                        button.getRight() - 4 - font.width(text),
+                                        button.getY() + 3,
+                                        sorted ? TEXT : filtered ? AMBER : MUTED,
+                                        false);
+                                if (button.isHovered()) {
+                                    String unit = unitSuffix(property).strip();
+                                    String body =
+                                            (text.startsWith(label) ? "" : label + "\n")
+                                                    + property.description()
+                                                    + (unit.isEmpty()
+                                                            ? ""
+                                                            : "\n" + UiText.format("In %s.", unit))
+                                                    + "\n"
+                                                    + UiText.text(
+                                                            "Click to sort · Right-click to filter");
+                                    graphics.setTooltipForNextFrame(
+                                            font,
+                                            font.split(
+                                                    Component.literal(body),
+                                                    Math.min(300, width - 24)),
+                                            mouseX,
+                                            mouseY);
+                                }
+                            },
+                            () -> editProperty(property));
+            addHeaderButton(sortButton, tableVisible);
+        }
+
+        if (overflowRight > 0) {
+            String more = UiText.format("› %s", overflowRight);
+            HeaderButton next =
+                    new HeaderButton(
+                            "overflow-right",
+                            left + tableWidth - OVERFLOW_ROOM,
+                            y,
+                            OVERFLOW_ROOM,
+                            HEADER_HEIGHT,
+                            Component.literal(more),
+                            ignored -> {
+                                columnScroll++;
+                                refreshTable();
+                            },
+                            ignored ->
+                                    UiText.component(
+                                            overflowRight == 1
+                                                    ? "%s more column"
+                                                    : "%s more columns",
+                                            overflowRight),
+                            (graphics, button, mouseX, mouseY) ->
+                                    graphics.text(
+                                            font,
+                                            more,
+                                            button.getRight() - 4 - font.width(more),
+                                            button.getY() + 3,
+                                            AMBER,
+                                            false),
+                            null);
+            next.setTooltip(
+                    Tooltip.create(
+                            UiText.component(
+                                    overflowRight == 1
+                                            ? "%s more column (Shift+scroll)"
+                                            : "%s more columns (Shift+scroll)",
+                                    overflowRight)));
+            addHeaderButton(next, tableVisible);
+        }
+
+        if (restoreKey != null) {
+            for (Button button : headerButtons)
+                if (button instanceof HeaderButton header
+                        && restoreKey.equals(header.focusKey)
+                        && button.visible) {
+                    setFocused(button);
+                    break;
+                }
+        }
+    }
+
+    private void addHeaderButton(HeaderButton button, boolean visible) {
+        button.visible = visible;
+        button.active = visible;
+        headerButtons.add(addRenderableWidget(button));
+    }
+
+    /** Crisp 3-bar filter icon (7×5 px), distinct from the sort triangles. */
+    private static void drawFilterIcon(
+            GuiGraphicsExtractor graphics, int cx, int cy, int color) {
+        graphics.fill(cx - 3, cy - 2, cx + 4, cy - 1, color);
+        graphics.fill(cx - 2, cy, cx + 3, cy + 1, color);
+        graphics.fill(cx - 1, cy + 2, cx + 2, cy + 3, color);
+    }
+
+    private final class HeaderButton extends Button {
+        final String focusKey;
+        private final HeaderDrawer drawer;
+        private final Runnable rightClick;
+
+        HeaderButton(
+                String focusKey,
+                int x,
+                int y,
+                int width,
+                int height,
+                Component label,
+                OnPress press,
+                CreateNarration narration,
+                HeaderDrawer drawer,
+                Runnable rightClick) {
+            super(x, y, width, height, label, press, narration);
+            this.focusKey = focusKey;
+            this.drawer = drawer;
+            this.rightClick = rightClick;
+        }
+
+        @Override
+        public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (visible
+                    && active
+                    && event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT
+                    && rightClick != null
+                    && isMouseOver(event.x(), event.y())) {
+                playDownSound(minecraft.getSoundManager());
+                rightClick.run();
+                return true;
             }
-        if (x < ICON_WIDTH + nameWidth) setSort(null, sort == null && !descending);
+            return super.mouseClicked(event, doubleClick);
+        }
+
+        @Override
+        protected void extractContents(
+                GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+            boolean focused = isFocused() && minecraft.getLastInputType().isKeyboard();
+            if (isHovered() || focused)
+                graphics.fill(getX(), getY(), getRight(), getBottom() - 1, PocketStyle.HOVER_WASH);
+            if (focused)
+                graphics.outline(getX(), getY(), getWidth(), getHeight() - 1, PocketStyle.SIGNAL);
+            drawer.draw(graphics, this, mouseX, mouseY);
+        }
+    }
+
+    @FunctionalInterface
+    private interface HeaderDrawer {
+        void draw(GuiGraphicsExtractor graphics, Button button, int mouseX, int mouseY);
     }
 
     @Override
@@ -1389,12 +1736,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return sectionMenu;
     }
 
-    /** For tests: the middle of a shown column's ▾, in GUI pixels, or null. */
+    /** For tests: the middle of a shown column's filter icon button, in GUI pixels, or null. */
     public double[] headerMenu(EncyclopediaProperty<?> property) {
         for (Column column : layoutColumns)
             if (column.property() == property)
                 return new double[] {
-                    table.getRowLeft() + column.x() + MENU_WIDTH / 2.0,
+                    (table == null ? left + 5 : table.getRowLeft())
+                            + column.x()
+                            + 1
+                            + MENU_WIDTH / 2.0,
                     headerY + HEADER_HEIGHT / 2.0
                 };
         return null;
@@ -1409,6 +1759,19 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         String word = typedTag();
         suggestions = word == null ? List.of() : tagSuggestions(word);
         suggestion = 0;
+        if (!suggestions.isEmpty() && ReadableText.narratorOn())
+            narrateSuggestion();
+    }
+
+    private void narrateSuggestion() {
+        if (!ReadableText.narratorOn() || suggestions.isEmpty()) return;
+        var tag = suggestions.get(suggestion);
+        minecraft
+                .getNarrator()
+                .saySystemNow(
+                        UiText.component(
+                                "%s, %s of %s",
+                                tag.name(), suggestion + 1, suggestions.size()));
     }
 
     /** Puts the chosen tag in place of the word being typed, ready for the next word. */
@@ -1430,7 +1793,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                 search.getX(),
                 search.getBottom() + 1,
                 width,
-                suggestions.size() * SUGGESTION_HEIGHT + 4);
+                suggestions.size() * SUGGESTION_HEIGHT + SUGGESTION_HINT_HEIGHT + 4);
     }
 
     private void drawSuggestions(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
@@ -1466,6 +1829,16 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                     false);
             graphics.text(font, count, box.right() - 5 - font.width(count), y + 3, MUTED, false);
         }
+        int hintY = box.top() + 2 + suggestions.size() * SUGGESTION_HEIGHT;
+        graphics.fill(box.left() + 1, hintY, box.right() - 1, hintY + 1, LINE);
+        graphics.text(
+                font,
+                PocketStyle.fit(
+                        font, UiText.text("Tab / Enter to apply · Esc"), box.width() - 10),
+                box.left() + 5,
+                hintY + 3,
+                MUTED,
+                false);
     }
 
     @Override
@@ -1474,10 +1847,12 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             switch (event.key()) {
                 case GLFW.GLFW_KEY_DOWN -> {
                     suggestion = (suggestion + 1) % suggestions.size();
+                    narrateSuggestion();
                     return true;
                 }
                 case GLFW.GLFW_KEY_UP -> {
                     suggestion = (suggestion + suggestions.size() - 1) % suggestions.size();
+                    narrateSuggestion();
                     return true;
                 }
                 case GLFW.GLFW_KEY_TAB, GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
@@ -1550,69 +1925,13 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     private void drawHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        int x = table.getRowLeft(), y = headerY;
+        int x = table == null ? left + 5 : table.getRowLeft(), y = headerY;
         graphics.fill(left, y + HEADER_HEIGHT - 1, left + tableWidth, y + HEADER_HEIGHT, LINE);
-        String name = UiText.text("Name") + (sort == null ? (descending ? " ▾" : " ▴") : "");
-        graphics.text(font, name, x + ICON_WIDTH, y + 3, sort == null ? TEXT : MUTED, false);
-        if (overflowLeft > 0)
-            graphics.text(font, "‹", x + ICON_WIDTH + nameWidth - 8, y + 3, AMBER, false);
-        for (Column column : layoutColumns) {
-            var property = column.property();
-            boolean sorted = property == sort;
-            boolean filtered = filter(property).active();
-            String label = property.label();
-            // Filtered columns are amber; the arrow marks the sort.
-            String suffix = sorted ? (descending ? " ▾" : " ▴") : "";
-            String text =
-                    PocketStyle.fit(
-                                    font,
-                                    label,
-                                    column.width() - MENU_WIDTH - 2 - font.width(suffix))
-                            + suffix;
-            boolean over =
-                    mouseX >= x + column.x()
-                            && mouseX < x + column.x() + column.width()
-                            && mouseY >= y
-                            && mouseY < y + HEADER_HEIGHT;
-            // Hovering a header shows the ▾ that opens its editor.
-            if (over)
-                PocketStyle.chevron(
-                        graphics,
-                        x + column.x() + 6,
-                        y + 7,
-                        true,
-                        mouseX < x + column.x() + MENU_WIDTH ? TEXT : MUTED);
-            graphics.text(
-                    font,
-                    text,
-                    x + column.x() + column.width() - 4 - font.width(text),
-                    y + 3,
-                    sorted ? TEXT : filtered ? AMBER : MUTED,
-                    false);
-            if (over)
-                graphics.setTooltipForNextFrame(
-                        font,
-                        font.split(
-                                UiText.component(
-                                        // The name again only when the header cuts it short.
-                                        (text.startsWith(label) ? "" : label + "\n")
-                                                + property.description()
-                                                + (unitSuffix(property).isEmpty()
-                                                        ? ""
-                                                        : "\n"
-                                                                + UiText.format(
-                                                                        "In %s.",
-                                                                        unitSuffix(property)
-                                                                                .strip()))),
-                                Math.min(300, width - 24)),
-                        mouseX,
-                        mouseY);
-        }
-        if (overflowRight > 0) {
-            String more = UiText.format("› %s", overflowRight);
-            graphics.text(
-                    font, more, left + tableWidth - 6 - font.width(more), y + 3, AMBER, false);
-        }
+        // Header buttons draw the labels, filter icons, sort arrows and overflow markers;
+        // draw matching vertical column hairlines so each filter icon reads inside its column.
+        for (Column column : layoutColumns)
+            graphics.fill(
+                    x + column.x(), y + 2, x + column.x() + 1, y + HEADER_HEIGHT - 2, LINE);
     }
 
     private void drawDetailHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {

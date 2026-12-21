@@ -5,19 +5,18 @@ import io.github.oqydhygf.pocket.text.UiText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.input.InputWithModifiers;
-import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
 /**
- * One property in play. A filled chip is a column and an outlined one is not; an amber edge means
- * it filters. Clicking it edits all of that, and its × takes the property out.
+ * One property chip in play, split into two keyboard-focusable buttons: clicking the label edits
+ * the filter and column settings, and the companion × button removes the property.
  */
 final class PropertyChip extends Button {
-    private static final int REMOVE_WIDTH = 14;
+    static final int REMOVE_WIDTH = 14;
     private final EncyclopediaScreen<?> screen;
     private final EncyclopediaProperty<?> property;
-    private boolean removing;
+    private final RemoveButton removeButton;
 
     PropertyChip(
             EncyclopediaScreen<?> screen,
@@ -25,34 +24,29 @@ final class PropertyChip extends Button {
             String label,
             int x,
             int y,
-            int width) {
+            int totalWidth) {
         super(
                 x,
                 y,
-                width,
+                Math.max(20, totalWidth - REMOVE_WIDTH),
                 PocketStyle.CONTROL_HEIGHT,
                 Component.literal(label),
-                ignored -> {},
+                ignored -> screen.editProperty(property),
                 narration -> UiText.component("%s. Press to edit.", label));
         this.screen = screen;
         this.property = property;
+        setTooltip(Tooltip.create(UiText.component("Edit filter or column")));
+        this.removeButton =
+                new RemoveButton(
+                        screen, property, label, getRight(), y, REMOVE_WIDTH, getHeight());
     }
 
     EncyclopediaProperty<?> property() {
         return property;
     }
 
-    @Override
-    public void onClick(MouseButtonEvent event, boolean doubleClick) {
-        removing = event.x() >= getRight() - REMOVE_WIDTH;
-        super.onClick(event, doubleClick);
-    }
-
-    @Override
-    public void onPress(InputWithModifiers input) {
-        if (removing) screen.removeProperty(property);
-        else screen.editProperty(property);
-        removing = false;
+    Button removeButton() {
+        return removeButton;
     }
 
     @Override
@@ -61,28 +55,88 @@ final class PropertyChip extends Button {
         var font = Minecraft.getInstance().font;
         boolean column = screen.isColumn(property);
         boolean filtering = screen.filter(property).active();
-        boolean overRemove = isHovered() && mouseX >= getRight() - REMOVE_WIDTH;
+        boolean focused = isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
         if (column) graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.RAISED);
-        else graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.LINE_STRONG);
-        if (isHovered() && !overRemove)
+        else {
+            // Draw top, left and bottom edges so the companion × finishes the frame seamlessly.
+            graphics.fill(getX(), getY(), getRight(), getY() + 1, PocketStyle.LINE_STRONG);
             graphics.fill(
-                    getX(), getY(), getRight() - REMOVE_WIDTH, getBottom(), PocketStyle.HOVER_WASH);
+                    getX(), getBottom() - 1, getRight(), getBottom(), PocketStyle.LINE_STRONG);
+            graphics.fill(getX(), getY(), getX() + 1, getBottom(), PocketStyle.LINE_STRONG);
+        }
+        if (isHovered() || focused)
+            graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.HOVER_WASH);
         if (filtering) graphics.fill(getX(), getY(), getX() + 2, getBottom(), PocketStyle.AMBER);
-        if (isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard())
-            graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
+        if (focused) graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
+        // Keep active filters bright even when hidden from the table columns.
+        int textColor = column || filtering ? PocketStyle.TEXT : PocketStyle.TEXT_OFF;
         graphics.text(
                 font,
-                PocketStyle.fit(font, getMessage().getString(), getWidth() - REMOVE_WIDTH - 8),
+                PocketStyle.fit(font, getMessage().getString(), getWidth() - 8),
                 getX() + 6,
                 getY() + 5,
-                column ? PocketStyle.TEXT : PocketStyle.TEXT_OFF,
+                textColor,
                 false);
-        graphics.text(
-                font,
-                "×",
-                getRight() - REMOVE_WIDTH + 4,
-                getY() + 5,
-                overRemove ? PocketStyle.RED : PocketStyle.MUTED,
-                false);
+    }
+
+    /** Companion focusable × button beside a {@link PropertyChip}. */
+    static final class RemoveButton extends Button {
+        private final EncyclopediaScreen<?> screen;
+        private final EncyclopediaProperty<?> property;
+
+        RemoveButton(
+                EncyclopediaScreen<?> screen,
+                EncyclopediaProperty<?> property,
+                String label,
+                int x,
+                int y,
+                int width,
+                int height) {
+            super(
+                    x,
+                    y,
+                    width,
+                    height,
+                    Component.literal("×"),
+                    ignored -> screen.removeProperty(property),
+                    narration -> UiText.component("Remove %s", label));
+            this.screen = screen;
+            this.property = property;
+            setTooltip(Tooltip.create(UiText.component("Remove")));
+        }
+
+        EncyclopediaProperty<?> property() {
+            return property;
+        }
+
+        @Override
+        protected void extractContents(
+                GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+            var font = Minecraft.getInstance().font;
+            boolean column = screen.isColumn(property);
+            boolean focused = isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
+            if (column) graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.RAISED);
+            else {
+                graphics.fill(getX(), getY(), getRight(), getY() + 1, PocketStyle.LINE_STRONG);
+                graphics.fill(
+                        getX(), getBottom() - 1, getRight(), getBottom(), PocketStyle.LINE_STRONG);
+                graphics.fill(
+                        getRight() - 1, getY(), getRight(), getBottom(), PocketStyle.LINE_STRONG);
+            }
+            if (isHovered() || focused) {
+                graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.HOVER_WASH);
+                graphics.fill(
+                        getX(), getY() + 2, getX() + 1, getBottom() - 2, PocketStyle.LINE);
+            }
+            if (focused)
+                graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
+            graphics.text(
+                    font,
+                    "×",
+                    getX() + (getWidth() - font.width("×")) / 2 + 1,
+                    getY() + 5,
+                    isHovered() || focused ? PocketStyle.RED_HOVER : PocketStyle.MUTED,
+                    false);
+        }
     }
 }
