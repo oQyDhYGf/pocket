@@ -83,11 +83,21 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
 
     /** Extra spacing below choice buttons before "Hide these instead". */
     private int hideGap() {
-        return property.kind() == EncyclopediaProperty.Kind.CHOICE ? 4 : 0;
+        return property.kind() == EncyclopediaProperty.Kind.CHOICE ? 3 : 0;
+    }
+
+    /** Row pitch inside a scrolling choice list (18 px buttons + 2 px gap). */
+    private static final int LIST_STEP = CONTROL_HEIGHT + 2;
+
+    /** Height of the scrolling choice box, fitting exact whole rows inside the panel frame. */
+    private int choiceListHeight() {
+        // ContainerObjectSelectionList starts row 0 at y + 4 and adds 2 px breathing room below.
+        return choiceRows * LIST_STEP + 6;
     }
 
     /** Height of the filter area, including search/hide/error rows. */
-    private int filterAreaHeight(int step) {
+    private int filterAreaHeight(int step, boolean tight) {
+        int listTopGap = tight ? 2 : 4;
         return switch (property.kind()) {
             case FLAG -> step;
             // Min/Max, reserved 1-line validation error row, then "Hide these instead".
@@ -95,22 +105,52 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
             case CHOICE ->
                     choicesScroll()
                             // Option search row, scrolling grid, gap, then "Hide these instead".
-                            ? step + choiceRows * step + hideGap() + step
-                            : (property.options().size() + 1) / 2 * step + hideGap() + step;
+                            ? step
+                                    + choiceListHeight()
+                                    + listTopGap
+                                    + (tight ? 1 : hideGap())
+                                    + CONTROL_HEIGHT
+                                    + 2
+                            : (property.options().size() + 1) / 2 * step
+                                    + hideGap()
+                                    + CONTROL_HEIGHT
+                                    + 2;
         };
     }
 
     @Override
     protected void init() {
         int panel = Math.min(width - 20, 300);
-        int step = CONTROL_HEIGHT + 4;
-        // Header (30) + column divider gap (8) + column row (step) + footer divider (8) + footer
-        // buttons (step) + bottom pad (4).
-        int fixed = 30 + 8 + step + 8 + step + 4;
-        // For scrolling choice lists, reserve room for the option search row and "Hide these instead".
+        boolean tight = this.height < 210;
+        int step = tight ? CONTROL_HEIGHT + 2 : CONTROL_HEIGHT + 4;
+        int topY = tight ? 25 : 30;
+        int dividerGap = tight ? 5 : 8;
+        int footerPad = tight ? 4 : 8;
+        int fixed =
+                topY
+                        + dividerGap
+                        + step
+                        + dividerGap
+                        + CONTROL_HEIGHT
+                        + footerPad
+                        + (tight ? 2 : 4);
+        int nonScrollingChoiceRows = (property.options().size() + 1) / 2;
+        int nonScrollingHeight =
+                fixed + nonScrollingChoiceRows * step + hideGap() + CONTROL_HEIGHT + 2;
+        boolean needsScroll =
+                property.kind() == EncyclopediaProperty.Kind.CHOICE
+                        && (nonScrollingChoiceRows > MAX_CHOICE_ROWS
+                                || nonScrollingHeight > this.height - 12);
+        int listOverhead =
+                step + 6 + (tight ? 2 : 4) + (tight ? 1 : hideGap()) + CONTROL_HEIGHT + 2;
         choiceRows =
-                Math.clamp((this.height - 12 - fixed - 2 * step - 4) / step, 2, MAX_CHOICE_ROWS);
-        int panelHeight = fixed + filterAreaHeight(step);
+                needsScroll
+                        ? Math.clamp(
+                                (this.height - 12 - fixed - listOverhead) / LIST_STEP,
+                                2,
+                                MAX_CHOICE_ROWS)
+                        : Math.max(2, nonScrollingChoiceRows);
+        int panelHeight = fixed + filterAreaHeight(step, tight);
         layoutPanel(panel, Math.min(this.height - 12, panelHeight));
 
         // Labels sit in a column on the left; every control starts at the same edge.
@@ -151,7 +191,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
             infoButton.setY(panelY + 6);
         }
 
-        int y = panelY + 30;
+        int y = panelY + topY;
         filterY = y;
         AbstractWidget defaultFocus = null;
 
@@ -243,14 +283,10 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                     defaultFocus = find;
                     y += step;
                     // The list's rows start 5 pixels in and leave 17 for the scrollbar.
+                    int listHeight = choiceListHeight();
                     PocketList list =
                             addRenderableWidget(
-                                    new PocketList(
-                                            minecraft,
-                                            x - 5,
-                                            y,
-                                            inner + 17,
-                                            choiceRows * step - 4));
+                                    new PocketList(minecraft, x - 5, y, inner + 17, listHeight));
                     Runnable fill =
                             () -> {
                                 List<Button> shown = new ArrayList<>();
@@ -266,7 +302,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                                             i, Math.min(i + 2, shown.size())));
                                     listRows.add(
                                             new PocketList.Row(
-                                                    step,
+                                                    LIST_STEP,
                                                     pair,
                                                     row -> {
                                                         for (int j = 0; j < pair.size(); j++)
@@ -294,18 +330,18 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                 fill.run();
                             });
                     fill.run();
-                    y += choiceRows * step;
+                    y += listHeight + (tight ? 2 : 4);
                 }
-                y += hideGap();
+                y += choicesScroll() && tight ? 1 : hideGap();
                 hideBox().setPosition(x - 4, y);
                 clearButton = addClearButton(x + inner, y);
-                y += step;
+                y += CONTROL_HEIGHT + 2;
             }
         }
         updateClear();
 
-        columnDividerY = y + 2;
-        y += 8;
+        columnDividerY = y + (tight ? 1 : 2);
+        y += dividerGap;
         columnY = y;
         boolean shownAsColumn = encyclopedia.isColumn(property);
         PocketCheckbox column =
@@ -350,11 +386,10 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                 .build());
         positionX = left.getX();
         left.active = shownAsColumn && visibleIndex > 0;
-        right.active =
-                shownAsColumn && visibleIndex >= 0 && visibleIndex < visibleOrder.size() - 1;
+        right.active = shownAsColumn && visibleIndex >= 0 && visibleIndex < visibleOrder.size() - 1;
 
-        int buttonsY = panelY + this.panelHeight - CONTROL_HEIGHT - 8;
-        footerDividerY = buttonsY - 8;
+        int buttonsY = panelY + this.panelHeight - CONTROL_HEIGHT - footerPad;
+        footerDividerY = buttonsY - (tight ? 4 : 8);
         Component removeLabel = UiText.component("Remove");
         int removeWidth = Math.max(54, font.width(removeLabel) + 14);
         Button remove =
@@ -555,7 +590,8 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     private void updateCount() {
         if (countFeedback == null) return;
         boolean show = current().active() && countWidth >= 32;
-        countFeedback.setMessage(show ? Component.literal(encyclopedia.countText()) : Component.empty());
+        countFeedback.setMessage(
+                show ? Component.literal(encyclopedia.countText()) : Component.empty());
         countFeedback.visible = show;
     }
 
@@ -574,8 +610,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
 
     @Override
     protected void drawPanelHeader(GuiGraphicsExtractor graphics) {
-        int maxTitleWidth =
-                panelWidth - 28 - (descriptionTooltip().isEmpty() ? 0 : 18);
+        int maxTitleWidth = panelWidth - 28 - (descriptionTooltip().isEmpty() ? 0 : 18);
         String shown = PocketStyle.fit(font, title.getString(), Math.max(8, maxTitleWidth));
         graphics.text(font, shown, panelX + 12, panelY + 9, TEXT, false);
         graphics.fill(
