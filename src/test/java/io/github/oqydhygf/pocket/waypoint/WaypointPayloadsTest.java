@@ -101,6 +101,15 @@ final class WaypointPayloadsTest {
                         0);
         assertEquals(WaypointPayloads.MAX_NAME_WIRE_LENGTH, longCreate.name().length());
 
+        buf.clear();
+        net.minecraft.core.UUIDUtil.STREAM_CODEC.encode(buf, UUID.randomUUID());
+        buf.writeUtf("Base");
+        buf.writeUtf("mod:" + "x".repeat(SharedWaypoint.MAX_SYNC_DIMENSION_LENGTH - 3));
+        buf.writeVarInt(0).writeVarInt(64).writeVarInt(0).writeInt(0);
+        assertThrows(DecoderException.class, () -> WaypointPayloads.Create.CODEC.decode(buf));
+        buf.readerIndex(0);
+        assertThrows(DecoderException.class, () -> WaypointPayloads.Update.CODEC.decode(buf));
+
         // Hostile snapshot count over the max is rejected.
         buf.clear();
         buf.writeVarLong(1L);

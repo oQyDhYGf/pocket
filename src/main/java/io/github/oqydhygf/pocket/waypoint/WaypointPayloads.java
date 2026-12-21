@@ -107,7 +107,9 @@ public final class WaypointPayloads {
                         (buf, p) -> {
                             UUIDUtil.STREAM_CODEC.encode(buf, p.id);
                             buf.writeUtf(p.name, MAX_NAME_WIRE_LENGTH);
-                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeUtf(
+                                    p.dimension.toString(),
+                                    SharedWaypoint.MAX_SYNC_DIMENSION_LENGTH);
                             buf.writeVarInt(p.x);
                             buf.writeVarInt(p.y);
                             buf.writeVarInt(p.z);
@@ -117,7 +119,9 @@ public final class WaypointPayloads {
                                 new Create(
                                         UUIDUtil.STREAM_CODEC.decode(buf),
                                         buf.readUtf(MAX_NAME_WIRE_LENGTH),
-                                        Identifier.STREAM_CODEC.decode(buf),
+                                        Identifier.parse(
+                                                buf.readUtf(
+                                                        SharedWaypoint.MAX_SYNC_DIMENSION_LENGTH)),
                                         buf.readVarInt(),
                                         buf.readVarInt(),
                                         buf.readVarInt(),
@@ -142,7 +146,9 @@ public final class WaypointPayloads {
                         (buf, p) -> {
                             UUIDUtil.STREAM_CODEC.encode(buf, p.id);
                             buf.writeUtf(p.name, MAX_NAME_WIRE_LENGTH);
-                            Identifier.STREAM_CODEC.encode(buf, p.dimension);
+                            buf.writeUtf(
+                                    p.dimension.toString(),
+                                    SharedWaypoint.MAX_SYNC_DIMENSION_LENGTH);
                             buf.writeVarInt(p.x);
                             buf.writeVarInt(p.y);
                             buf.writeVarInt(p.z);
@@ -152,7 +158,9 @@ public final class WaypointPayloads {
                                 new Update(
                                         UUIDUtil.STREAM_CODEC.decode(buf),
                                         buf.readUtf(MAX_NAME_WIRE_LENGTH),
-                                        Identifier.STREAM_CODEC.decode(buf),
+                                        Identifier.parse(
+                                                buf.readUtf(
+                                                        SharedWaypoint.MAX_SYNC_DIMENSION_LENGTH)),
                                         buf.readVarInt(),
                                         buf.readVarInt(),
                                         buf.readVarInt(),
