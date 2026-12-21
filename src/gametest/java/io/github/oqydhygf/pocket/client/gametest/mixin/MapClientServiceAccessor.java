@@ -11,4 +11,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface MapClientServiceAccessor {
     @Accessor("checkedAtMillis")
     Map<String, Long2LongLinkedOpenHashMap> pocketTest$checkedAt();
+
+    @Accessor("minimapOwnsViewport")
+    boolean pocketTest$minimapOwnsViewport();
 }

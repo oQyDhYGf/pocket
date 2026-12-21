@@ -37,6 +37,14 @@ public final class PocketSettings {
     public static final String MAP_TIME_NIGHT = UiText.mark("Night");
     public static final String MAP_HEAT_GLOW = UiText.mark("Heat");
     public static final String MAP_HEAT_SPECTRUM = UiText.mark("Blue to red");
+    public static final String MINIMAP_TOP_LEFT = UiText.mark("Top left");
+    public static final String MINIMAP_TOP_RIGHT = UiText.mark("Top right");
+    public static final String MINIMAP_BOTTOM_LEFT = UiText.mark("Bottom left");
+    public static final String MINIMAP_BOTTOM_RIGHT = UiText.mark("Bottom right");
+    public static final String MINIMAP_NORTH_UP = UiText.mark("North up");
+    public static final String MINIMAP_PLAYER_UP = UiText.mark("Player up");
+    public static final String MINIMAP_SQUARE = UiText.mark("Square");
+    public static final String MINIMAP_CIRCLE = UiText.mark("Circle");
 
     public final ConfigStore store;
     public final Setting<Boolean> overlays;
@@ -162,6 +170,13 @@ public final class PocketSettings {
     public final Setting<Boolean> waypointBeams;
     public final Setting<Boolean> waypointLabels;
     public final Setting<Boolean> waypointChatLinks;
+    public final Setting<Boolean> minimap;
+    public final Setting<Double> minimapSize;
+    public final Setting<Double> minimapZoom;
+    public final Setting<String> minimapCorner;
+    public final Setting<String> minimapRotation;
+    public final Setting<String> minimapShape;
+    public final Setting<Boolean> minimapWaypoints;
 
     public PocketSettings(ConfigStore store) {
         this.store = store;
@@ -1304,6 +1319,87 @@ public final class PocketSettings {
                                 "Turn waypoints shared in chat into links that add them to your list.",
                                 true)
                         .inSection("Waypoints", -3);
+        minimap =
+                toggle(
+                                "minimap.enabled",
+                                "Map",
+                                "Minimap",
+                                "Show a north-up minimap on the HUD using your saved and live-recorded map tiles. Never requests chunks from the server.",
+                                false)
+                        .inSection("Minimap", -2);
+        minimapSize =
+                number(
+                                "minimap.size",
+                                "Map",
+                                "Minimap size",
+                                "Width and height of the minimap in GUI pixels.",
+                                96,
+                                48,
+                                240,
+                                true)
+                        .withUnit("px")
+                        .inSection("Minimap", -2)
+                        .requires(minimap);
+        minimapZoom =
+                number(
+                                "minimap.zoom",
+                                "Map",
+                                "Minimap zoom",
+                                "Blocks shown per GUI pixel. Smaller values zoom in; larger values zoom out.",
+                                1,
+                                0.25,
+                                16,
+                                false)
+                        .withFractions()
+                        .withUnit("blocks/px")
+                        .inSection("Minimap", -2)
+                        .requires(minimap);
+        minimapCorner =
+                store.register(
+                                Setting.choice(
+                                        "minimap.corner",
+                                        "Map",
+                                        "Minimap position",
+                                        "Which corner of the screen the minimap sits in. Top right moves down below status effects, scan progress and map sync.",
+                                        MINIMAP_TOP_LEFT,
+                                        List.of(
+                                                MINIMAP_TOP_LEFT,
+                                                MINIMAP_TOP_RIGHT,
+                                                MINIMAP_BOTTOM_LEFT,
+                                                MINIMAP_BOTTOM_RIGHT)))
+                        .inSection("Minimap", -2)
+                        .requires(minimap);
+        minimapRotation =
+                store.register(
+                                Setting.choice(
+                                        "minimap.rotation",
+                                        "Map",
+                                        "Minimap rotation",
+                                        "North up keeps north at the top. Player up rotates the map so the direction you face is at the top.",
+                                        MINIMAP_NORTH_UP,
+                                        List.of(MINIMAP_NORTH_UP, MINIMAP_PLAYER_UP)))
+                        .inSection("Minimap", -2)
+                        .requires(minimap);
+        minimapShape =
+                store.register(
+                                Setting.choice(
+                                        "minimap.shape",
+                                        "Map",
+                                        "Minimap shape",
+                                        "Draw the minimap as a square or a circle.",
+                                        MINIMAP_SQUARE,
+                                        List.of(MINIMAP_SQUARE, MINIMAP_CIRCLE)))
+                        .inSection("Minimap", -2)
+                        .requires(minimap);
+        minimapWaypoints =
+                toggle(
+                                "minimap.waypoints",
+                                "Map",
+                                "Show waypoints on minimap",
+                                "Draw your current dimension's waypoints on the minimap. Waypoints outside the frame sit on its edge.",
+                                true)
+                        .inSection("Minimap", -2)
+                        .requires(minimap);
         mapSurfaceCacheMb =
                 number(
                                 "map.surfaceCacheMb",
