@@ -1497,7 +1497,7 @@
   "pocket.text.short_uuid.d0a2a0ff": "Short UUID",
   "pocket.text.shovel.939004c3": "Shovel",
   "pocket.text.show.274f1d": "Show",
-  "pocket.text.show_a_north_up_minimap_on_the_hud_using_your_saved_and_live.4957bbec": "Show a north-up minimap on the HUD using your saved and live-recorded map tiles. Never requests chunks from the server.",
+  "pocket.text.show_a_minimap_on_the_hud_using_your_saved_and_live_recorded.698710e5": "Show a minimap on the HUD using your saved and live-recorded map tiles. Never requests chunks from the server.",
   "pocket.text.show_a_small_marker_for_each_waypoint_with_its_name_and_dist.4fedf84a": "Show a small marker for each waypoint, with its name and distance when you look toward it or stand close.",
   "pocket.text.show_area.27f5bb0": "Show area",
   "pocket.text.show_each_explosion_sphere_s_radius_in_blocks_above_its_cent.a2b7ac31": "Show each explosion sphere's radius in blocks above its center.",

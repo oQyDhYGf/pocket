@@ -1324,7 +1324,7 @@ public final class PocketSettings {
                                 "minimap.enabled",
                                 "Map",
                                 "Minimap",
-                                "Show a north-up minimap on the HUD using your saved and live-recorded map tiles. Never requests chunks from the server.",
+                                "Show a minimap on the HUD using your saved and live-recorded map tiles. Never requests chunks from the server.",
                                 false)
                         .inSection("Minimap", -2);
         minimapSize =
