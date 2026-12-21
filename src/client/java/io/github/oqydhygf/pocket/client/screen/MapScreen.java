@@ -51,13 +51,11 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -68,7 +66,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.levelgen.Heightmap;
-import org.joml.Matrix3x2f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -112,7 +109,7 @@ public final class MapScreen extends Screen {
     private static final double RISE_START = 0.12;
     private static final double FLAT_FADE_END = 0.5;
 
-    private static final int CANVAS_BG = 0xFF101215;
+    private static final int CANVAS_BG = Map2DTiles.CANVAS_BG;
 
     private static final int CLICK_SLOP = 4;
 
@@ -917,14 +914,10 @@ public final class MapScreen extends Screen {
      * time of day where the player is, when the map shows that dimension.
      */
     private double targetDarkness() {
-        String time = PocketClient.settings().mapTime.get();
-        if (PocketSettings.MAP_TIME_NIGHT.equals(time)) return 1.0;
-        if (PocketSettings.MAP_TIME_DAY.equals(time)) return 0.0;
-        ClientLevel level = minecraft == null ? null : minecraft.level;
-        if (level == null || !level.dimension().identifier().toString().equals(dimension)) {
-            return 0.0;
-        }
-        return MapLighting.worldDarkness(level);
+        return Map2DTiles.targetDarkness(
+                minecraft == null ? null : minecraft.level,
+                dimension,
+                PocketClient.settings().mapTime.get());
     }
 
     /** Eases the shown darkness toward its target, {@code dt} seconds after the last frame. */
@@ -2310,24 +2303,21 @@ public final class MapScreen extends Screen {
             float v0,
             float v1) {
         int top = mapTop();
-        Matrix3x2f pose = new Matrix3x2f(graphics.pose()).translate(x0, y0).scale(x1 - x0, y1 - y0);
-        ((GuiGraphicsExtractorAccessor) graphics)
-                .pocket$guiRenderState()
-                .addGuiElement(
-                        new BlitRenderState(
-                                pipeline,
-                                TextureSetup.singleTexture(view, sampler),
-                                pose,
-                                0,
-                                0,
-                                1,
-                                1,
-                                u0,
-                                u1,
-                                v0,
-                                v1,
-                                color,
-                                new ScreenRectangle(0, top, width, Math.max(1, height - top))));
+        Map2DTiles.blitImage(
+                graphics,
+                pipeline,
+                color,
+                view,
+                sampler,
+                x0,
+                y0,
+                x1,
+                y1,
+                u0,
+                u1,
+                v0,
+                v1,
+                new ScreenRectangle(0, top, width, Math.max(1, height - top)));
     }
 
     /** Draws a map image over the world square at ({@code wx0}, {@code wz0}) of {@code blocks}. */
@@ -2370,33 +2360,8 @@ public final class MapScreen extends Screen {
             int tz,
             boolean closeUp,
             boolean read) {
-        MapTileStore.TileKey key = new MapTileStore.TileKey(surfaceKey(), lod, tx, tz);
-        // Already drawn from what the tile holds: drawn as it is, the tile neither read nor drawn
-        // again. Up close, the block textures drawn over it need the tile itself.
-        GpuTextureView clean = textures.cleanView(store, key);
-        if (clean != null) {
-            if (closeUp && read && store.getLoadedTile(surfaceKey(), tx, tz) == null) {
-                store.requestViewTileAsync(surfaceKey(), 0, tx, tz);
-            }
-            return clean;
-        }
-        if (lod == 0) {
-            MapTile tile = store.getLoadedTile(surfaceKey(), tx, tz);
-            if (tile == null) {
-                // Tile is reloading from disk: its last uploaded image is still correct.
-                if (read) store.requestViewTileAsync(surfaceKey(), 0, tx, tz);
-                return textures.peekTextureView(key);
-            }
-            GpuTextureView view = textures.textureForLevel0(store, key, tile);
-            return view != null ? view : textures.peekTextureView(key);
-        }
-        MapTileStore.LodTile lodTile = store.getLoadedLod(surfaceKey(), lod, tx, tz);
-        if (lodTile == null) {
-            if (read) store.requestViewTileAsync(surfaceKey(), lod, tx, tz);
-            return textures.peekTextureView(key);
-        }
-        GpuTextureView view = textures.textureForLod(store, key, lodTile);
-        return view != null ? view : textures.peekTextureView(key);
+        return Map2DTiles.resolveTileTexture(
+                store, textures, surfaceKey(), lod, tx, tz, closeUp, read);
     }
 
     /** Finds the tiles of this dimension that are already in RAM, without loading any. */
@@ -2422,32 +2387,24 @@ public final class MapScreen extends Screen {
             float sx1,
             float sy1,
             boolean read) {
-        for (int coarse = targetLod + 1; coarse <= MapTileStore.MAX_LOD; coarse++) {
-            int shift = coarse - targetLod;
-            int ctx = tx >> shift;
-            int ctz = tz >> shift;
-            MapTileStore.TileKey cKey = new MapTileStore.TileKey(surfaceKey(), coarse, ctx, ctz);
-            GpuTextureView view = textures.peekTextureView(cKey);
-            if (view == null) {
-                MapTileStore.LodTile lodTile = store.getLoadedLod(surfaceKey(), coarse, ctx, ctz);
-                if (lodTile != null) {
-                    view = textures.textureForLod(store, cKey, lodTile);
-                } else if (read && targetLod > 0 && coarse == targetLod + 1) {
-                    store.requestViewTileAsync(surfaceKey(), coarse, ctx, ctz);
-                }
-            }
-            if (view != null) {
-                int span = 1 << shift;
-                int subX = tx - (ctx << shift);
-                int subZ = tz - (ctz << shift);
-                float u0 = subX / (float) span;
-                float u1 = (subX + 1) / (float) span;
-                float v0 = subZ / (float) span;
-                float v1 = (subZ + 1) / (float) span;
-                blitMap(graphics, view, sampler, sx0, sy0, sx1, sy1, u0, u1, v0, v1);
-                return;
-            }
-        }
+        int top = mapTop();
+        Map2DTiles.drawCoarseFallback(
+                graphics,
+                store,
+                textures,
+                surfaceKey(),
+                sampler,
+                targetLod,
+                tx,
+                tz,
+                sx0,
+                sy0,
+                sx1,
+                sy1,
+                mapAlpha,
+                darkness(),
+                new ScreenRectangle(0, top, width, Math.max(1, height - top)),
+                read);
     }
 
     /**
@@ -3453,8 +3410,7 @@ public final class MapScreen extends Screen {
 
     /** A GUI coordinate on the nearest whole screen pixel, where markers are drawn sharpest. */
     private double onScreenPixel(double coordinate) {
-        double g = guiScale();
-        return Math.round(coordinate * g) / g;
+        return Map2DTiles.onScreenPixel(coordinate, guiScale());
     }
 
     /**
