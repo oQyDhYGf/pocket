@@ -387,6 +387,56 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
         return group;
     }
 
+    @Override
+    public String pickerGroup() {
+        return switch (this) {
+            case HARDNESS, BLAST_RESISTANCE, TOOL, TIER, WITHER_IMMUNE, DRAGON_IMMUNE ->
+                    UiText.mark("Mining");
+            case COLLISION,
+                    FULL_CUBE,
+                    FULL_TOP,
+                    FULL_SIDE,
+                    WIDTH,
+                    HEIGHT,
+                    DEPTH,
+                    TOP_GAP,
+                    BOTTOM_GAP,
+                    SIDE_GAP ->
+                    UiText.mark("Shape");
+            case TOP_SUPPORT, BOTTOM_SUPPORT, SIDE_SUPPORT, SUPPORTS_DUST -> UiText.mark("Support");
+            case PISTON_REACTION,
+                    MOVABLE,
+                    STICKY,
+                    BLOCK_UPDATER,
+                    SHAPE_UPDATER,
+                    BLOCK_ENTITY,
+                    RANDOM_TICKABLE ->
+                    UiText.mark("Pistons & updates");
+            case FRICTION,
+                    SPEED_FACTOR,
+                    JUMP_FACTOR,
+                    BOUNCE,
+                    MOVEMENT,
+                    PATHFINDABLE,
+                    WATERLOGGABLE,
+                    FLUSHED,
+                    REPLACEABLE,
+                    FALLING ->
+                    UiText.mark("Movement & fluids");
+            case FLAMMABLE, IGNITE_ODDS, BURN_ODDS, IGNITED_BY_LAVA -> UiText.mark("Fire");
+            case CONDUCTIVE, EMITS_POWER, REDIRECTS_REDSTONE, COMPARATOR -> UiText.mark("Redstone");
+            case LIGHT, OPAQUE, OPACITY -> UiText.mark("Light");
+            case SPAWNABLE,
+                    SUFFOCATES,
+                    OBSTRUCTS_CACTUS,
+                    BLOCKS_MOTION,
+                    HAS_ITEM,
+                    INSTRUMENT,
+                    MAP_COLOR ->
+                    UiText.mark("Mobs & misc");
+        };
+    }
+
     public boolean binary() {
         return binary;
     }

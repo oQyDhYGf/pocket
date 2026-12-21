@@ -380,6 +380,35 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     }
 
     @Override
+    public String pickerGroup() {
+        return switch (this) {
+            case MAX_HEALTH, ARMOR, ATTACK_DAMAGE, MOVEMENT_SPEED, FOLLOW_RANGE,
+                    KNOCKBACK_RESISTANCE ->
+                    UiText.mark("Attributes");
+            case WIDTH, LENGTH, HEIGHT, EYE_HEIGHT, VOLUME, BABY_WIDTH, BABY_HEIGHT, SCALABLE ->
+                    UiText.mark("Size");
+            case SPAWN_WIDTH, SPAWN_HEIGHT, RIDER_HEIGHT, RIDING_OFFSET, NAME_TAG_HEIGHT ->
+                    UiText.mark("Seats & space");
+            case UNDEAD,
+                    ARTHROPOD,
+                    AQUATIC,
+                    FIRE_IMMUNE,
+                    BREATHES_UNDERWATER,
+                    FREEZE_IMMUNE,
+                    FALL_IMMUNE,
+                    HURT_BY_WATER,
+                    LEASHABLE,
+                    BUCKETABLE,
+                    SHEARABLE,
+                    SADDLEABLE ->
+                    UiText.mark("Traits");
+            case KIND, CATEGORY, MOB_CAP, DESPAWN_DISTANCE, FRIENDLY, PEACEFUL, SPAWNS_FAR ->
+                    UiText.mark("Spawning");
+            case TRACKING_RANGE, UPDATE_INTERVAL, SUMMONABLE, SAVED -> UiText.mark("Technical");
+        };
+    }
+
+    @Override
     public String label() {
         return UiText.text(label);
     }

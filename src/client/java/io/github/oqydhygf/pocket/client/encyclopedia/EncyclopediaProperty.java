@@ -36,6 +36,11 @@ public interface EncyclopediaProperty<E> {
     /** The English group name, which screens translate when shown. */
     String group();
 
+    /** The English category shown in the property picker; defaults to {@link #group()}. */
+    default String pickerGroup() {
+        return group();
+    }
+
     /** The translated explanation, or an empty string. */
     String description();
 
