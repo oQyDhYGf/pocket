@@ -3,9 +3,11 @@ package io.github.oqydhygf.pocket.client.screen;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.waypoint.MarkerIcons;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import io.github.oqydhygf.pocket.client.waypoint.WaypointClientService;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointShare;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointStore;
 import io.github.oqydhygf.pocket.text.UiText;
+import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -43,9 +45,15 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
     private EditBox y;
     private EditBox z;
     private EditBox hex;
+    private SwitchButton showSwitch;
     private int color;
     private boolean hexValid = true;
     private boolean visible;
+    private boolean shareWithServer;
+    private boolean isShared;
+    private boolean canEdit = true;
+    private boolean showServerRow;
+    private String serverStatus = "";
     private String error = "";
 
     public WaypointEditScreen(Screen parent, Waypoint waypoint, boolean creating) {
@@ -60,7 +68,16 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
 
     @Override
     protected void init() {
-        layoutPanel(Math.min(width - 20, 300), 196);
+        WaypointStore store = PocketClient.waypoints();
+        WaypointClientService sync = PocketClient.waypointSync();
+        SharedWaypoint shared =
+                creating || store == null ? null : store.sharedById(original.id()).orElse(null);
+        isShared = shared != null;
+        canEdit = !isShared || (sync != null && sync.canModify(original.id()));
+        boolean serverAllowed = store != null && store.serverSharedAllowed();
+        showServerRow = isShared || serverAllowed;
+
+        layoutPanel(Math.min(width - 20, 300), showServerRow ? 222 : 196);
         int left = panelX + 12;
         int inner = panelWidth - 24;
         int row = panelY + 30;
@@ -77,12 +94,16 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
                                 UiText.component("Name")));
         name.setMaxLength(48);
         name.setValue(nameDraft);
+        name.active = canEdit;
         row += PocketStyle.CONTROL_HEIGHT + 6;
 
         int coordWidth = (inner - 52 - 8) / 3;
         x = coordinate(left + 52, row, coordWidth, x, original.x(), "X");
         y = coordinate(left + 52 + coordWidth + 4, row, coordWidth, y, original.y(), "Y");
         z = coordinate(left + 52 + (coordWidth + 4) * 2, row, coordWidth, z, original.z(), "Z");
+        x.active = canEdit;
+        y.active = canEdit;
+        z.active = canEdit;
         row += PocketStyle.CONTROL_HEIGHT + 6;
 
         String hexDraft = hex == null ? String.format("%06X", color & 0xFFFFFF) : hex.getValue();
@@ -103,6 +124,7 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
             button.setPosition(left + 52 + i * (SWATCH + SWATCH_GAP), row);
             button.setSelected(() -> (swatch | 0xFF000000) == (color | 0xFF000000));
             button.setTooltip(Tooltip.create(Component.literal(colorName)));
+            button.active = canEdit;
         }
         int swatchesWidth = Waypoint.PALETTE.length * (SWATCH + SWATCH_GAP) - SWATCH_GAP;
         hex =
@@ -118,21 +140,91 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
         hex.setValue(hexDraft);
         hex.setResponder(this::hexChanged);
         hexChanged(hexDraft);
+        hex.active = canEdit;
         row += PocketStyle.CONTROL_HEIGHT + 6;
 
-        SwitchButton show =
+        showSwitch =
                 addRenderableWidget(
                         new SwitchButton(
                                 UiText.component("Show in game"),
                                 UiText.component("Show in game"),
                                 () -> visible,
                                 button -> visible = !visible));
-        show.setPosition(left, row);
-        show.setWidth(inner);
-        show.setTooltip(
+        showSwitch.setPosition(left, row);
+        showSwitch.setWidth(inner);
+        showSwitch.setTooltip(
                 Tooltip.create(
-                        UiText.component(
-                                "Draw this waypoint's beam and label in the world. It always shows on the map.")));
+                        isShared
+                                ? UiText.component(
+                                        "Draw this shared waypoint's beam and label in the world for you only. It always shows on the map.")
+                                : UiText.component(
+                                        "Draw this waypoint's beam and label in the world. It always shows on the map.")));
+        row += PocketStyle.CONTROL_HEIGHT + 6;
+
+        serverStatus = "";
+        if (showServerRow) {
+            if (creating) {
+                boolean canShare = store != null && store.canShareToServer();
+                SwitchButton shareServer =
+                        addRenderableWidget(
+                                new SwitchButton(
+                                        UiText.component("Share with server"),
+                                        UiText.component("Share with server"),
+                                        () -> shareWithServer,
+                                        button -> shareWithServer = !shareWithServer));
+                shareServer.setPosition(left, row);
+                shareServer.setWidth(inner);
+                shareServer.active = canShare;
+                shareServer.setTooltip(
+                        Tooltip.create(
+                                canShare
+                                        ? UiText.component(
+                                                "Save this waypoint on the server so other Pocket players see it.")
+                                        : UiText.component(
+                                                "The server has reached its shared waypoint limit.")));
+            } else if (isShared) {
+                boolean own =
+                        minecraft.player != null
+                                && shared.ownerId().equals(minecraft.player.getUUID());
+                serverStatus =
+                        UiText.format(
+                                "Shared by %s", own ? UiText.text("you") : shared.ownerName());
+                if (canEdit) {
+                    Component label = UiText.component("Make local");
+                    int bw = PocketStyle.buttonWidth(font, label);
+                    addRenderableWidget(
+                            PocketStyle.button(label, button -> makeLocal())
+                                    .tooltip(
+                                            Tooltip.create(
+                                                    UiText.component(
+                                                            "Remove this waypoint from the server and keep a local copy.")))
+                                    .bounds(left + inner - bw, row, bw, PocketStyle.CONTROL_HEIGHT)
+                                    .build());
+                }
+            } else {
+                boolean canShare = store != null && store.canShareToServer();
+                serverStatus = UiText.text("Local waypoint");
+                Component label = UiText.component("Share to server");
+                int bw = PocketStyle.buttonWidth(font, label);
+                Button publishButton =
+                        addRenderableWidget(
+                                PocketStyle.button(label, button -> publishToServer())
+                                        .tooltip(
+                                                Tooltip.create(
+                                                        canShare
+                                                                ? UiText.component(
+                                                                        "Save your changes and move this waypoint to the server.")
+                                                                : UiText.component(
+                                                                        "The server has reached its shared waypoint limit.")))
+                                        .bounds(
+                                                left + inner - bw,
+                                                row,
+                                                bw,
+                                                PocketStyle.CONTROL_HEIGHT)
+                                        .build());
+                publishButton.active = canShare;
+            }
+        }
 
         int buttonsY = panelY + panelHeight - PocketStyle.CONTROL_HEIGHT - 10;
         int bx = panelX + panelWidth - 12;
@@ -164,8 +256,13 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
                                     .armed(this::deleteArmed)
                                     .bounds(left + 60, buttonsY, 56, PocketStyle.CONTROL_HEIGHT)
                                     .build());
+            deleteButton.active = canEdit;
             deleteButton.setTooltip(
-                    Tooltip.create(UiText.component("Click twice to delete this waypoint.")));
+                    Tooltip.create(
+                            canEdit
+                                    ? UiText.component("Click twice to delete this waypoint.")
+                                    : UiText.component(
+                                            "Only the owner or an operator can delete this shared waypoint.")));
         }
     }
 
@@ -197,7 +294,7 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
 
     @Override
     protected void setInitialFocus() {
-        setInitialFocus(name);
+        setInitialFocus(canEdit ? name : showSwitch);
     }
 
     private Waypoint edited() {
@@ -223,31 +320,85 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
     }
 
     private void save() {
+        WaypointStore store = PocketClient.waypoints();
+        WaypointClientService sync = PocketClient.waypointSync();
+        if (isShared) {
+            if (canEdit) {
+                Waypoint next = edited();
+                if (next == null || sync == null) return;
+                sync.update(next);
+            } else if (store != null) {
+                store.setSharedVisible(original.id(), visible);
+            }
+            onClose();
+            return;
+        }
+        Waypoint next = edited();
+        if (next == null || store == null) return;
+        if (creating && shareWithServer) {
+            if (sync == null || !sync.create(next)) {
+                error = UiText.text("Could not share this waypoint with the server.");
+                return;
+            }
+        } else if (creating) {
+            store.add(next);
+        } else {
+            store.update(next);
+        }
+        onClose();
+    }
+
+    private void publishToServer() {
         Waypoint next = edited();
         WaypointStore store = PocketClient.waypoints();
+        WaypointClientService sync = PocketClient.waypointSync();
         if (next == null || store == null) return;
-        if (creating) store.add(next);
-        else store.update(next);
+        store.update(next);
+        if (sync == null || !sync.publishLocal(next)) {
+            error = UiText.text("Could not share this waypoint with the server.");
+            return;
+        }
+        onClose();
+    }
+
+    private void makeLocal() {
+        WaypointClientService sync = PocketClient.waypointSync();
+        if (sync == null || !sync.unshare(original.withVisible(visible))) return;
         onClose();
     }
 
     /** Shares the waypoint as saved: changes are saved first, as the button's tooltip says. */
     private void share() {
+        WaypointStore store = PocketClient.waypoints();
+        WaypointClientService sync = PocketClient.waypointSync();
+        if (isShared) {
+            if (canEdit) {
+                Waypoint next = edited();
+                if (next == null) return;
+                if (sync != null) sync.update(next);
+                WaypointShare.openChat(minecraft, next);
+            } else {
+                if (store != null) store.setSharedVisible(original.id(), visible);
+                WaypointShare.openChat(minecraft, original.withVisible(visible));
+            }
+            return;
+        }
         Waypoint next = edited();
         if (next == null) return;
-        WaypointStore store = PocketClient.waypoints();
         if (store != null) store.update(next);
         WaypointShare.openChat(minecraft, next);
     }
 
     /** Whether the form differs from the waypoint it opened with. */
     private boolean changed() {
+        if (!canEdit) return visible != original.visible();
         return !name.getValue().equals(original.name())
                 || !x.getValue().strip().equals(Integer.toString(original.x()))
                 || !y.getValue().strip().equals(Integer.toString(original.y()))
                 || !z.getValue().strip().equals(Integer.toString(original.z()))
                 || (color | 0xFF000000) != original.color()
-                || visible != original.visible();
+                || visible != original.visible()
+                || (creating && shareWithServer);
     }
 
     private boolean deleteArmed() {
@@ -255,12 +406,18 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
     }
 
     private void delete() {
+        if (!canEdit) return;
         if (!deleteArmed()) {
             deleteArmedAt = System.currentTimeMillis();
             return;
         }
-        WaypointStore store = PocketClient.waypoints();
-        if (store != null) store.remove(original.id());
+        if (isShared) {
+            WaypointClientService sync = PocketClient.waypointSync();
+            if (sync != null) sync.delete(original.id());
+        } else {
+            WaypointStore store = PocketClient.waypoints();
+            if (store != null) store.remove(original.id());
+        }
         onClose();
     }
 
@@ -324,7 +481,18 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
                 labelY + (PocketStyle.CONTROL_HEIGHT + 6) * 2,
                 PocketStyle.MUTED,
                 false);
-        int infoY = panelY + 30 + (PocketStyle.CONTROL_HEIGHT + 6) * 4 + 2;
+        if (showServerRow && !creating && !serverStatus.isEmpty()) {
+            int statusY = labelY + (PocketStyle.CONTROL_HEIGHT + 6) * 4;
+            int statusMax = canEdit ? panelWidth - 24 - 110 : panelWidth - 24;
+            graphics.text(
+                    font,
+                    PocketStyle.fit(font, serverStatus, statusMax),
+                    left,
+                    statusY,
+                    PocketStyle.MUTED,
+                    false);
+        }
+        int infoY = panelY + 30 + (PocketStyle.CONTROL_HEIGHT + 6) * (showServerRow ? 5 : 4) + 2;
         graphics.text(
                 font,
                 PocketStyle.fit(

@@ -22,6 +22,7 @@ import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.scan.PendingRuns;
 import io.github.oqydhygf.pocket.client.waypoint.MarkerIcons;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import io.github.oqydhygf.pocket.client.waypoint.WaypointClientService;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointRenderer;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointShare;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointStore;
@@ -3651,12 +3652,23 @@ public final class MapScreen extends Screen {
                                             waypoint.x(), waypoint.y(), waypoint.z()));
                             showNotice(UiText.component("Copied to clipboard"));
                         }));
+        boolean isShared = store.isShared(waypoint.id());
+        WaypointClientService sync = PocketClient.waypointSync();
+        boolean canModify = !isShared || (sync != null && sync.canModify(waypoint.id()));
         items.add(
-                MapContextMenu.Item.danger(
-                        MapContextMenu.DELETE,
-                        UiText.component("Delete waypoint"),
-                        UiText.component("Click again to delete"),
-                        () -> store.remove(waypoint.id())));
+                canModify
+                        ? MapContextMenu.Item.danger(
+                                MapContextMenu.DELETE,
+                                UiText.component("Delete waypoint"),
+                                UiText.component("Click again to delete"),
+                                isShared
+                                        ? () -> sync.delete(waypoint.id())
+                                        : () -> store.remove(waypoint.id()))
+                        : MapContextMenu.Item.disabled(
+                                MapContextMenu.DELETE,
+                                UiText.component("Delete waypoint"),
+                                UiText.component(
+                                        "Only the owner or an operator can delete this shared waypoint.")));
         contextMenu =
                 new MapContextMenu(
                         font,

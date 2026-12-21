@@ -2,12 +2,15 @@ package io.github.oqydhygf.pocket.client.waypoint;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
+import io.github.oqydhygf.pocket.waypoint.WaypointPayloads;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -165,6 +168,197 @@ final class WaypointStoreTest {
         store.close();
 
         assertEquals(List.of(saved, linked), open().all());
+    }
+
+    @Test
+    void sharedWaypointsStaySeparateAndLocalVisibilityPersists() throws Exception {
+        UUID owner = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        UUID sharedId = UUID.randomUUID();
+        SharedWaypoint shared =
+                new SharedWaypoint(
+                        sharedId,
+                        "Shared Hub",
+                        "minecraft:overworld",
+                        50,
+                        70,
+                        -50,
+                        0xFF7DD08F,
+                        1000L,
+                        owner,
+                        "Alex",
+                        1L);
+
+        WaypointStore store = open();
+        Waypoint local = Waypoint.create("Local", "minecraft:overworld", 1, 64, 1, 0xFF5AB0F0);
+        store.add(local);
+        store.applySharedAccess(new WaypointPayloads.Access(true, 16, false));
+        store.applySharedSnapshot(1L, List.of(shared));
+
+        // Exposed via existing lookup/query methods, never added to personal list or file.
+        assertEquals(2, store.all().size());
+        assertEquals(1, store.personal().size());
+        assertTrue(store.byId(sharedId.toString()).isPresent());
+        assertEquals(2, store.inDimension("minecraft:overworld").size());
+        assertEquals(2, store.sorted("minecraft:overworld", 0, 64, 0).size());
+        assertTrue(store.canEditShared(sharedId.toString(), owner));
+        assertFalse(store.canEditShared(sharedId.toString(), other));
+
+        // Updating a shared waypoint only changes local visibility.
+        Waypoint hidden = store.byId(sharedId.toString()).orElseThrow().withVisible(false);
+        store.update(hidden);
+        assertFalse(store.byId(sharedId.toString()).orElseThrow().visible());
+        assertTrue(store.isSharedHidden(sharedId.toString()));
+        // Personal remove never drops a shared waypoint.
+        store.remove(sharedId.toString());
+        assertTrue(store.isShared(sharedId.toString()));
+
+        // Stale revisions are ignored; newer revisions apply while keeping local visibility hidden.
+        SharedWaypoint stale =
+                new SharedWaypoint(
+                        sharedId,
+                        "Stale",
+                        "minecraft:overworld",
+                        50,
+                        70,
+                        -50,
+                        0xFF7DD08F,
+                        1000L,
+                        owner,
+                        "Alex",
+                        1L);
+        assertFalse(store.applySharedUpsert(stale));
+        SharedWaypoint updated =
+                new SharedWaypoint(
+                        sharedId,
+                        "Updated Hub",
+                        "minecraft:the_nether",
+                        5,
+                        70,
+                        -5,
+                        0xFF7DD08F,
+                        1000L,
+                        owner,
+                        "Alex",
+                        2L);
+        assertTrue(store.applySharedUpsert(updated));
+        assertEquals("Updated Hub", store.byId(sharedId.toString()).orElseThrow().name());
+        assertFalse(store.byId(sharedId.toString()).orElseThrow().visible());
+
+        // Revoking access clears shared entries while keeping local hide preference.
+        store.applySharedAccess(WaypointPayloads.Access.NONE);
+        assertTrue(store.sharedAll().isEmpty());
+        assertEquals(List.of(local), store.all());
+        assertTrue(store.isSharedHidden(sharedId.toString()));
+        store.close();
+
+        String savedJson = Files.readString(store.file(WORLD));
+        assertFalse(
+                savedJson.contains("Updated Hub"), "Shared waypoint must never be saved locally");
+        assertTrue(savedJson.contains(sharedId.toString()), "Local hide override must persist");
+
+        // Reconnecting and loading the file keeps the local hide override.
+        WaypointStore reopened = open();
+        assertEquals(List.of(local), reopened.all());
+        assertTrue(reopened.isSharedHidden(sharedId.toString()));
+        reopened.applySharedAccess(new WaypointPayloads.Access(true, 16, true));
+        reopened.applySharedSnapshot(2L, List.of(updated));
+        assertFalse(reopened.byId(sharedId.toString()).orElseThrow().visible());
+        assertTrue(reopened.canEditShared(sharedId.toString(), other), "Operator can edit others");
+        assertFalse(reopened.applySharedRemove(2L, sharedId), "Stale remove revision ignored");
+        assertTrue(reopened.applySharedRemove(3L, sharedId));
+        assertTrue(reopened.sharedAll().isEmpty());
+        reopened.close();
+    }
+
+    @Test
+    void loginSharedSnapshotSurvivesInitialWorldOpenAndClearsOnSwitch() {
+        UUID owner = UUID.randomUUID();
+        UUID id = UUID.randomUUID();
+        SharedWaypoint shared =
+                new SharedWaypoint(
+                        id,
+                        "Spawn",
+                        "minecraft:overworld",
+                        0,
+                        64,
+                        0,
+                        0xFFE5686B,
+                        1L,
+                        owner,
+                        "Alex",
+                        1L);
+        WaypointStore store = new WaypointStore(root);
+        // Packets arrive before synchronize() calls open(worldKey).
+        store.applySharedAccess(new WaypointPayloads.Access(true, 16, false));
+        store.applySharedSnapshot(1L, List.of(shared));
+        store.open(WORLD);
+        store.awaitLoaded();
+        assertTrue(store.isShared(id.toString()));
+
+        // Direct switch to another world clears shared waypoints.
+        store.open("server:other.example.org:25565");
+        assertTrue(store.sharedAll().isEmpty());
+        assertFalse(store.serverSharedAllowed());
+        store.close();
+    }
+
+    @Test
+    void promoteLocalToSharedRemovesDuplicateWithoutLosingHiddenState() {
+        UUID id = UUID.randomUUID();
+        UUID owner = UUID.randomUUID();
+        WaypointStore store = open();
+        Waypoint local =
+                new Waypoint(
+                        id.toString(),
+                        "Base",
+                        "minecraft:overworld",
+                        1,
+                        2,
+                        3,
+                        0xFF5AB0F0,
+                        false,
+                        10L);
+        store.add(local);
+        store.setSharedVisible(id.toString(), false);
+        store.applySharedAccess(new WaypointPayloads.Access(true, 16, false));
+        store.applySharedSnapshot(0L, List.of());
+        SharedWaypoint shared =
+                new SharedWaypoint(
+                        id,
+                        "Base",
+                        "minecraft:overworld",
+                        1,
+                        2,
+                        3,
+                        0xFF5AB0F0,
+                        10L,
+                        owner,
+                        "Me",
+                        1L);
+        assertTrue(store.applySharedUpsert(shared));
+        store.promoteLocalToShared(id.toString());
+        assertEquals(1, store.all().size());
+        assertTrue(store.personal().isEmpty());
+        assertFalse(store.byId(id.toString()).orElseThrow().visible());
+        store.close();
+    }
+
+    @Test
+    void sharedVisibilityToggledWhileLoadingIsKept() {
+        UUID id = UUID.randomUUID();
+        WaypointStore first = open();
+        first.add(Waypoint.create("Saved", "minecraft:overworld", 1, 2, 3, 0));
+        first.close();
+
+        WaypointStore store = new WaypointStore(root);
+        store.open(WORLD);
+        store.setSharedVisible(id.toString(), false);
+        store.awaitLoaded();
+        assertTrue(store.isSharedHidden(id.toString()));
+        store.close();
+
+        assertTrue(open().isSharedHidden(id.toString()));
     }
 
     private WaypointStore open() {

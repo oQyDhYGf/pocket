@@ -3,9 +3,11 @@ package io.github.oqydhygf.pocket.client.screen;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.waypoint.MarkerIcons;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import io.github.oqydhygf.pocket.client.waypoint.WaypointClientService;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointShare;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointStore;
 import io.github.oqydhygf.pocket.text.UiText;
+import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -140,6 +142,10 @@ public final class WaypointsScreen extends ModalOverlayScreen {
 
     private PocketList.Row row(Waypoint w) {
         String name = w.name();
+        WaypointStore store = PocketClient.waypoints();
+        WaypointClientService sync = PocketClient.waypointSync();
+        SharedWaypoint shared = store == null ? null : store.sharedById(w.id()).orElse(null);
+        boolean canModify = shared == null || (sync != null && sync.canModify(w.id()));
         SwitchButton show =
                 new SwitchButton(
                                 w.visible()
@@ -151,9 +157,15 @@ public final class WaypointsScreen extends ModalOverlayScreen {
                         .named(Component.literal(name));
         show.setTooltip(
                 Tooltip.create(
-                        w.visible()
-                                ? UiText.component("Shown in game. Click to hide.")
-                                : UiText.component("Hidden in game. Click to show.")));
+                        shared != null
+                                ? w.visible()
+                                        ? UiText.component(
+                                                "Shown in game for you. Click to hide locally.")
+                                        : UiText.component(
+                                                "Hidden in game for you. Click to show locally.")
+                                : w.visible()
+                                        ? UiText.component("Shown in game. Click to hide.")
+                                        : UiText.component("Hidden in game. Click to show.")));
         Button onMap =
                 action(
                         UiText.component("Map"),
@@ -165,7 +177,9 @@ public final class WaypointsScreen extends ModalOverlayScreen {
         Button edit =
                 action(
                         UiText.component("Edit"),
-                        UiText.component("Edit %s.", name),
+                        canModify
+                                ? UiText.component("Edit %s.", name)
+                                : UiText.component("View %s.", name),
                         button -> minecraft.gui.setScreen(new WaypointEditScreen(this, w, false)));
         Button share =
                 action(
@@ -179,11 +193,14 @@ public final class WaypointsScreen extends ModalOverlayScreen {
                         button -> teleport(w));
         updateTeleport(w, teleport);
         teleportButtons.put(w, teleport);
-        boolean armed = deleteArmed(w.id());
+        boolean armed = canModify && deleteArmed(w.id());
         Component deleteHint =
-                armed
-                        ? UiText.component("Click again to delete %s.", name)
-                        : UiText.component("Delete %s. Asks for a second click.", name);
+                !canModify
+                        ? UiText.component(
+                                "Only the owner or an operator can delete this shared waypoint.")
+                        : armed
+                                ? UiText.component("Click again to delete %s.", name)
+                                : UiText.component("Delete %s. Asks for a second click.", name);
         Button delete =
                 PocketStyle.button(
                                 armed ? UiText.component("Confirm") : UiText.component("Delete"),
@@ -193,6 +210,7 @@ public final class WaypointsScreen extends ModalOverlayScreen {
                         .tooltip(Tooltip.create(deleteHint))
                         .createNarration(ignored -> deleteHint.copy())
                         .build();
+        delete.active = canModify;
         List<Button> actions = List.of(onMap, edit, share, teleport, delete);
         List<AbstractWidget> widgets = new ArrayList<>();
         widgets.add(show);
@@ -253,9 +271,13 @@ public final class WaypointsScreen extends ModalOverlayScreen {
     private void delete(Waypoint w) {
         WaypointStore store = PocketClient.waypoints();
         if (store == null) return;
+        boolean isShared = store.isShared(w.id());
+        WaypointClientService sync = PocketClient.waypointSync();
+        if (isShared && (sync == null || !sync.canModify(w.id()))) return;
         if (deleteArmed(w.id())) {
             armedDelete = null;
-            store.remove(w.id());
+            if (isShared) sync.delete(w.id());
+            else store.remove(w.id());
         } else {
             armedDelete = w.id();
             armedAtMillis = System.currentTimeMillis();
@@ -281,13 +303,44 @@ public final class WaypointsScreen extends ModalOverlayScreen {
                 false,
                 false,
                 1.0F);
-        graphics.text(
-                font,
-                PocketStyle.fit(font, w.name(), textRight - x - TEXT_INDENT),
-                x + TEXT_INDENT,
-                y + 3,
-                PocketStyle.TEXT,
-                false);
+        int availWidth = Math.max(0, textRight - x - TEXT_INDENT);
+        WaypointStore store = PocketClient.waypoints();
+        SharedWaypoint shared = store == null ? null : store.sharedById(w.id()).orElse(null);
+        String name = w.name();
+        if (shared != null) {
+            boolean own =
+                    minecraft.player != null && shared.ownerId().equals(minecraft.player.getUUID());
+            String badge =
+                    UiText.format("Shared · %s", own ? UiText.text("you") : shared.ownerName());
+            int badgeWidth = font.width(badge);
+            if (availWidth > badgeWidth + 32) {
+                String fittedName = PocketStyle.fit(font, name, availWidth - badgeWidth - 6);
+                graphics.text(font, fittedName, x + TEXT_INDENT, y + 3, PocketStyle.TEXT, false);
+                graphics.text(
+                        font,
+                        badge,
+                        x + TEXT_INDENT + font.width(fittedName) + 6,
+                        y + 3,
+                        PocketStyle.MUTED,
+                        false);
+            } else {
+                graphics.text(
+                        font,
+                        PocketStyle.fit(font, name, availWidth),
+                        x + TEXT_INDENT,
+                        y + 3,
+                        PocketStyle.TEXT,
+                        false);
+            }
+        } else {
+            graphics.text(
+                    font,
+                    PocketStyle.fit(font, name, availWidth),
+                    x + TEXT_INDENT,
+                    y + 3,
+                    PocketStyle.TEXT,
+                    false);
+        }
         String here =
                 minecraft.level == null ? "" : minecraft.level.dimension().identifier().toString();
         String where = UiText.format("%s, %s, %s", w.x(), w.y(), w.z());
@@ -305,7 +358,7 @@ public final class WaypointsScreen extends ModalOverlayScreen {
         }
         graphics.text(
                 font,
-                PocketStyle.fit(font, detail, textRight - x - TEXT_INDENT),
+                PocketStyle.fit(font, detail, availWidth),
                 x + TEXT_INDENT,
                 y + 13,
                 PocketStyle.MUTED,
@@ -316,6 +369,25 @@ public final class WaypointsScreen extends ModalOverlayScreen {
         return blocks >= 1000
                 ? UiText.format("%s km away", String.format(Locale.ROOT, "%.1f", blocks / 1000.0))
                 : UiText.format("%s m away", (int) Math.round(blocks));
+    }
+
+    @Override
+    protected void drawPanelHeader(GuiGraphicsExtractor graphics) {
+        super.drawPanelHeader(graphics);
+        WaypointStore store = PocketClient.waypoints();
+        if (store != null && store.serverSharedAllowed()) {
+            String count =
+                    UiText.format(
+                            "Shared: %s/%s",
+                            store.sharedAll().size(), store.sharedAccess().maxCount());
+            graphics.text(
+                    font,
+                    count,
+                    panelX + panelWidth - 10 - font.width(count),
+                    panelY + 7,
+                    PocketStyle.MUTED,
+                    false);
+        }
     }
 
     @Override

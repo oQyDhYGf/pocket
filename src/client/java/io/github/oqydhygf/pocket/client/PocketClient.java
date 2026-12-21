@@ -31,6 +31,7 @@ import io.github.oqydhygf.pocket.client.screen.OverlayScreen;
 import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
 import io.github.oqydhygf.pocket.client.sync.ServerData;
 import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import io.github.oqydhygf.pocket.client.waypoint.WaypointClientService;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointCommands;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointRenderer;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointStore;
@@ -80,6 +81,7 @@ public class PocketClient implements ClientModInitializer {
     private static ServerData serverData;
     private static MapClientService map;
     private static WaypointStore waypoints;
+    private static WaypointClientService waypointSync;
     private static KeyMapping openMapKey;
     private static PocketSettingsScreen settingsScreen;
     private static final AtomicBoolean pendingWorldClose = new AtomicBoolean();
@@ -116,6 +118,10 @@ public class PocketClient implements ClientModInitializer {
         return waypoints;
     }
 
+    public static WaypointClientService waypointSync() {
+        return waypointSync;
+    }
+
     /** The "open map" key binding; the map screen also closes on it. */
     public static KeyMapping openMapKey() {
         return openMapKey;
@@ -150,6 +156,8 @@ public class PocketClient implements ClientModInitializer {
         map.register();
         map.onSyncFinished(MapSyncHud::announce);
         waypoints = new WaypointStore(Pocket.configDir().resolve("waypoints"));
+        waypointSync = new WaypointClientService(waypoints);
+        waypointSync.register();
         WaypointRenderer waypointRenderer = new WaypointRenderer(settings, waypoints);
         KeyMapping.Category keyCategory = KeyMapping.Category.register(Pocket.id("main"));
         KeyMapping openSettings = registerKey("key.pocket.settings", GLFW.GLFW_KEY_U, keyCategory);
@@ -450,5 +458,6 @@ public class PocketClient implements ClientModInitializer {
         overlays.nether().clear();
         MapScreen.worldClosed();
         map.worldClosed();
+        waypointSync.worldClosed();
     }
 }
