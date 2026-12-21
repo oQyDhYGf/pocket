@@ -211,6 +211,15 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                                 screen.shownRows().stream()
                                         .noneMatch(row -> row.id().equals("minecraft:cow")),
                                 "The completed tag filters");
+                        var field = search(screen);
+                        field.setValue("#");
+                        String second = screen.suggestionNames().get(1);
+                        screen.mouseMoved(field.getX() + 10, field.getBottom() + 24);
+                        screen.keyPressed(
+                                new net.minecraft.client.input.KeyEvent(GLFW.GLFW_KEY_ENTER, 0, 0));
+                        check(
+                                field.getValue().equals(second + " "),
+                                "Enter accepts the suggestion highlighted by the pointer");
                     });
             context.runOnClient(client -> client.gui.setScreen(null));
             checkLootCanBeWithheld(context, game);

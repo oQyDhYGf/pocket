@@ -1383,13 +1383,29 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     // Input and drawing.
 
+    private int suggestionAt(double x, double y) {
+        var box = suggestionBox();
+        if (!box.containsPoint((int) x, (int) y)) return -1;
+        int index = Math.floorDiv((int) y - box.top() - 2, SUGGESTION_HEIGHT);
+        return index >= 0 && index < suggestions.size() ? index : -1;
+    }
+
+    @Override
+    public void mouseMoved(double x, double y) {
+        if (suggestionsShown()) {
+            int index = suggestionAt(x, y);
+            if (index >= 0) suggestion = index;
+        }
+        super.mouseMoved(x, y);
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (suggestionsShown()) {
             var box = suggestionBox();
             if (box.containsPoint((int) event.x(), (int) event.y())) {
-                int index = ((int) event.y() - box.top() - 2) / SUGGESTION_HEIGHT;
-                if (index >= 0 && index < suggestions.size()) applySuggestion(index);
+                int index = suggestionAt(event.x(), event.y());
+                if (index >= 0) applySuggestion(index);
                 return true;
             }
         }
@@ -1698,6 +1714,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (suggestionsShown() && suggestionBox().containsPoint((int) x, (int) y)) return true;
         boolean overTable =
                 table != null
                         && table.visible
@@ -1803,17 +1820,15 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         if (!suggestionsShown()) return;
         graphics.nextStratum();
         var box = suggestionBox();
-        PocketStyle.panel(graphics, box.left(), box.top(), box.width(), box.height());
+        graphics.fill(
+                box.left(), box.top(), box.right(), box.bottom(), PocketStyle.SURFACE | 0xFF000000);
+        graphics.outline(box.left(), box.top(), box.width(), box.height(), PocketStyle.LINE_STRONG);
+        int hovered = suggestionAt(mouseX, mouseY);
         String word = typedTag();
         for (int i = 0; i < suggestions.size(); i++) {
             var tag = suggestions.get(i);
             int y = box.top() + 2 + i * SUGGESTION_HEIGHT;
-            boolean hover =
-                    mouseX >= box.left()
-                            && mouseX < box.right()
-                            && mouseY >= y
-                            && mouseY < y + SUGGESTION_HEIGHT;
-            if (hover || i == suggestion)
+            if (i == suggestion)
                 graphics.fill(
                         box.left() + 1,
                         y,
@@ -1823,13 +1838,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             // The tag in use, once the word names it exactly, is amber.
             boolean exact = tag.name().equals(word);
             String count = grouped(tag.size());
-            graphics.text(
-                    font,
-                    PocketStyle.fit(font, tag.name(), box.width() - 16 - font.width(count)),
-                    box.left() + 5,
-                    y + 3,
-                    exact ? AMBER : TEXT,
-                    false);
+            String shown = PocketStyle.fit(font, tag.name(), box.width() - 16 - font.width(count));
+            if (i == hovered && !shown.equals(tag.name()))
+                EncyclopediaStyle.tooltip(graphics, font, mouseX, mouseY, tag.name());
+            graphics.text(font, shown, box.left() + 5, y + 3, exact ? AMBER : TEXT, false);
             graphics.text(font, count, box.right() - 5 - font.width(count), y + 3, MUTED, false);
         }
         int hintY = box.top() + 2 + suggestions.size() * SUGGESTION_HEIGHT;
@@ -1885,10 +1897,13 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             graphics.text(font, countLine(), left + 2, countY, MUTED, false);
             drawHeader(graphics, mouseX, mouseY);
         }
-        if (detailsOpen && selected != null) drawDetailHeader(graphics, mouseX, mouseY);
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
+        // The popup owns the pointer. Covered rows and headers must not show their tooltips.
+        boolean covered = suggestionsShown() && suggestionBox().containsPoint(mouseX, mouseY);
+        int x = covered ? -1 : mouseX, y = covered ? -1 : mouseY;
+        if (detailsOpen && selected != null) drawDetailHeader(graphics, x, y);
+        super.extractRenderState(graphics, x, y, delta);
         if (detailsOpen && selected != null && details != null && details.visible)
-            drawDetailsOverlay(graphics, mouseX, mouseY);
+            drawDetailsOverlay(graphics, x, y);
         drawSuggestions(graphics, mouseX, mouseY);
     }
 
