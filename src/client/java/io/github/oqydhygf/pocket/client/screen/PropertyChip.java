@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
  * the filter and column settings, and the companion × button removes the property.
  */
 final class PropertyChip extends Button {
-    static final int REMOVE_WIDTH = 14;
+    static final int REMOVE_WIDTH = 16;
     private final EncyclopediaScreen<?> screen;
     private final EncyclopediaProperty<?> property;
     private final RemoveButton removeButton;
@@ -35,7 +35,12 @@ final class PropertyChip extends Button {
                 narration -> UiText.component("%s. Press to edit.", label));
         this.screen = screen;
         this.property = property;
-        setTooltip(Tooltip.create(UiText.component("Edit filter or column")));
+        var edit = UiText.component("Edit filter or column");
+        setTooltip(
+                Tooltip.create(
+                        Minecraft.getInstance().font.width(label) <= getWidth() - 8
+                                ? edit
+                                : Component.literal(label + "\n").append(edit)));
         this.removeButton =
                 new RemoveButton(screen, property, label, getRight(), y, REMOVE_WIDTH, getHeight());
     }
@@ -132,7 +137,7 @@ final class PropertyChip extends Button {
             graphics.text(
                     font,
                     "×",
-                    getX() + (getWidth() - font.width("×")) / 2 + 1,
+                    getX() + (getWidth() - font.width("×")) / 2,
                     getY() + 5,
                     isHovered() || focused ? PocketStyle.RED_HOVER : PocketStyle.MUTED,
                     false);

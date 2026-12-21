@@ -46,7 +46,7 @@ import org.lwjgl.glfw.GLFW;
  */
 public abstract class EncyclopediaScreen<R> extends Screen {
     static final int ROW_HEIGHT = 20;
-    private static final int HEADER_HEIGHT = 14;
+    private static final int HEADER_HEIGHT = 16;
     private static final int ICON_WIDTH = 22;
 
     protected final Screen parent;
@@ -106,7 +106,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private static final int MAX_NAME_WIDTH = 170;
 
     /** Strip at a column header's left holding the always-visible filter icon button. */
-    private static final int MENU_WIDTH = 12;
+    private static final int MENU_WIDTH = 14;
 
     private int nameWidth, overflowLeft, overflowRight;
     private boolean needsSearch = true;
@@ -786,7 +786,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
      * some scroll off, and the first column narrows rather than leave the table without one.
      */
     private List<Column> fit(List<EncyclopediaProperty<?>> columns, int from) {
-        int available = tableWidth - 17 - ICON_WIDTH - minimumNameWidth();
+        int available = tableWidth - PocketList.ROW_INSETS - ICON_WIDTH - minimumNameWidth();
         int total = 0;
         for (int i = from; i < columns.size(); i++) total += columnWidth(columns.get(i));
         if (total > available) available -= OVERFLOW_ROOM;
@@ -816,7 +816,12 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         int used = fitted.isEmpty() ? 0 : fitted.getLast().x() + fitted.getLast().width();
         boolean overflows = columnScroll + fitted.size() < columns.size();
         // Wider names must not take the room kept for the "› n" marker.
-        int room = tableWidth - 17 - ICON_WIDTH - used - (overflows ? OVERFLOW_ROOM : 0);
+        int room =
+                tableWidth
+                        - PocketList.ROW_INSETS
+                        - ICON_WIDTH
+                        - used
+                        - (overflows ? OVERFLOW_ROOM : 0);
         int longest = minimumNameWidth();
         for (R row : results()) longest = Math.max(longest, font.width(name(row)) + 26);
         // Capped, so values stay near short names; a cut name shows whole on hover.
@@ -1443,7 +1448,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                     font,
                                     shown,
                                     button.getX(),
-                                    button.getY() + 3,
+                                    button.getY() + (HEADER_HEIGHT - 8) / 2,
                                     sorted ? TEXT : MUTED,
                                     false);
                         },
@@ -1470,7 +1475,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                             font,
                                             "‹",
                                             button.getX() + 4,
-                                            button.getY() + 3,
+                                            button.getY() + (HEADER_HEIGHT - 8) / 2,
                                             AMBER,
                                             false),
                             null);
@@ -1557,7 +1562,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         font,
                                         text,
                                         button.getRight() - 4 - font.width(text),
-                                        button.getY() + 3,
+                                        button.getY() + (HEADER_HEIGHT - 8) / 2,
                                         sorted ? TEXT : filtered ? AMBER : MUTED,
                                         false);
                                 if (button.isHovered()) {
@@ -1602,7 +1607,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                             font,
                                             more,
                                             button.getRight() - 4 - font.width(more),
-                                            button.getY() + 3,
+                                            button.getY() + (HEADER_HEIGHT - 8) / 2,
                                             AMBER,
                                             false),
                             null);
@@ -1931,7 +1936,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     private void drawDetailHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-        int x = compact ? detailLeft + 52 : detailLeft, y = detailY() - 2;
+        int x = compact ? closeDetails.getRight() + 8 : detailLeft, y = detailY() - 2;
         slot(graphics, x, y, 22);
         icon(graphics, selected, x + 3, y + 3);
         int textRight = give.getX() - 4;
