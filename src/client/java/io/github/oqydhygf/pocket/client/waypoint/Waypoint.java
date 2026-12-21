@@ -1,10 +1,7 @@
 package io.github.oqydhygf.pocket.client.waypoint;
 
-import io.github.oqydhygf.pocket.text.UiText;
-import java.util.Locale;
+import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
 import java.util.UUID;
-import net.minecraft.resources.Identifier;
-import net.minecraft.util.StringUtil;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,22 +19,13 @@ public record Waypoint(
         boolean visible,
         long createdAt) {
     /** Eight distinct, readable marker colors handed out in turn to new waypoints. */
-    public static final int[] PALETTE = {
-        0xFFE5686B,
-        0xFF5AB0F0,
-        0xFF7DD08F,
-        0xFFEBB352,
-        0xFFC77DE8,
-        0xFF4FD1C5,
-        0xFFF08A4B,
-        0xFFF2F2F3
-    };
+    public static final int[] PALETTE = SharedWaypoint.PALETTE;
 
     /** Largest X or Z accepted anywhere (the game's own coordinate limit). */
-    public static final int MAX_HORIZONTAL = 30_000_000;
+    public static final int MAX_HORIZONTAL = SharedWaypoint.MAX_HORIZONTAL;
 
     /** Largest Y accepted anywhere, far beyond any build height. */
-    public static final int MAX_VERTICAL = 20_000;
+    public static final int MAX_VERTICAL = SharedWaypoint.MAX_VERTICAL;
 
     /**
      * Names come from chat, links and files and are typed back into chat by Share, so characters
@@ -45,22 +33,13 @@ public record Waypoint(
      * dropped, along with the formatting codes they start.
      */
     public Waypoint {
-        if (name != null) name = StringUtil.filterText(StringUtil.stripColor(name));
-        name = name == null || name.isBlank() ? UiText.text("Waypoint") : name.strip();
-        if (name.length() > 48) {
-            name = name.substring(0, Character.isHighSurrogate(name.charAt(47)) ? 47 : 48);
-        }
-        color |= 0xFF000000;
+        name = SharedWaypoint.sanitizeName(name);
+        color = SharedWaypoint.opaqueColor(color);
     }
 
     /** Whether a position is inside the coordinates the game allows. */
     public static boolean inWorld(int x, int y, int z) {
-        return x >= -MAX_HORIZONTAL
-                && x <= MAX_HORIZONTAL
-                && z >= -MAX_HORIZONTAL
-                && z <= MAX_HORIZONTAL
-                && y >= -MAX_VERTICAL
-                && y <= MAX_VERTICAL;
+        return SharedWaypoint.inWorld(x, y, z);
     }
 
     /**
@@ -69,12 +48,7 @@ public record Waypoint(
      * uses them, and dimension ids end up in commands and file names.
      */
     public static @Nullable String dimensionId(@Nullable String text) {
-        Identifier id = text == null ? null : Identifier.tryParse(text);
-        if (id == null) return null;
-        for (String part : (id.getNamespace() + "/" + id.getPath()).split("/", -1)) {
-            if (part.isEmpty() || part.equals(".") || part.equals("..")) return null;
-        }
-        return id.toString();
+        return SharedWaypoint.dimensionId(text);
     }
 
     public static Waypoint create(String name, String dimension, int x, int y, int z, int color) {
@@ -116,14 +90,7 @@ public record Waypoint(
      * ("Pond" is P, "2nd base" is 2), or ? when it has none.
      */
     public static String symbolOf(String name) {
-        for (int i = 0; i < name.length(); ) {
-            int c = name.codePointAt(i);
-            if (Character.isLetterOrDigit(c)) {
-                return new String(Character.toChars(c)).toUpperCase(Locale.ROOT);
-            }
-            i += Character.charCount(c);
-        }
-        return "?";
+        return SharedWaypoint.symbolOf(name);
     }
 
     /** Whether another waypoint marks the same spot with the same name. */
