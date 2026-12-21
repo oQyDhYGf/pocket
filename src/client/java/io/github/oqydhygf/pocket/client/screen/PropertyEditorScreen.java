@@ -335,11 +335,11 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                                                             rowButtons
                                                                     .get(j)
                                                                     .setPosition(
-                                                                            row.getContentX()
+                                                                            row.getX()
                                                                                     + j
                                                                                             * (columnWidth
                                                                                                     + 4),
-                                                                            row.getContentY());
+                                                                            row.getY());
                                                     },
                                                     (row,
                                                             graphics,

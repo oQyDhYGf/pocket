@@ -165,9 +165,10 @@ final class EncyclopediaRows {
                 EncyclopediaScreen.ROW_HEIGHT,
                 List.of(button),
                 row -> {
-                    button.setX(row.getContentX());
-                    button.setY(row.getContentY());
-                    button.setWidth(row.getContentWidth());
+                    // The button owns the row padding. Align its cells with the column headers.
+                    button.setX(row.getX());
+                    button.setY(row.getY());
+                    button.setWidth(row.getWidth());
                 },
                 (row, graphics, mouseX, mouseY, hovered, delta) -> {});
     }

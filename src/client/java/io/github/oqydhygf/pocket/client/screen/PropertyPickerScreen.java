@@ -241,7 +241,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                 var widget = widgets.get(i);
                                 int[] slot = slots.get(i);
                                 int x = row.getContentX() + slot[0] * (cellWidth + CELL_GAP);
-                                int y = row.getContentY();
+                                int y = row.getY();
                                 if (slot[1] == 0) {
                                     widget.setRectangle(CHECK_WIDTH, ROW - 1, x, y);
                                 } else if (slot[1] == 1) {
