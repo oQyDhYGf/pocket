@@ -171,6 +171,7 @@ public final class BlockScanSearchGameTest implements FabricClientGameTest {
                                 "Deleting in the UI must persist its change");
                         client.gui.setScreen(null);
                     });
+            GameTestSupport.waitUntilUnpaused(context);
         } finally {
             context.runOnClient(
                     client -> {

@@ -9,6 +9,7 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.field;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.fullscreenShots;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.search;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.topField;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.waitUntilUnpaused;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.config.ConfigStore;
@@ -77,6 +78,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                                     "The vanilla settings menu must not contain a Pocket button"));
             context.setScreen(() -> null);
             SettingsMemoryGameTest.verify(context);
+            waitUntilUnpaused(context);
         }
     }
 
