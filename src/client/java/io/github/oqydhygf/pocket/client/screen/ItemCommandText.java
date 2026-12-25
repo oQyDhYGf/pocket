@@ -88,7 +88,12 @@ final class ItemCommandText {
 
     /** {@code name=value}, with IDs shortened unless the value can hold typed text. */
     static String component(String name, String value) {
-        return name + "=" + (TEXT_COMPONENTS.contains(name) ? value : shortenIds(value));
+        return name + "=" + (holdsText(name) ? value : shortenIds(value));
+    }
+
+    /** Whether a component can hold text a player wrote. */
+    static boolean holdsText(String component) {
+        return TEXT_COMPONENTS.contains(shortId(component));
     }
 
     @SuppressWarnings("unchecked")

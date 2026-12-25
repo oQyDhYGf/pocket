@@ -13,7 +13,10 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.StringTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.spider.Spider;
@@ -293,6 +296,27 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
                                                 creeper -> creeper.isPowered() && creeper.isNoAi())
                                         .isEmpty(),
                         100);
+        context.runOnClient(
+                client -> {
+                    var registries = client.level.registryAccess();
+                    var info = GiveSummonCatalog.info(client, EntityTypes.TEXT_DISPLAY);
+                    var state = new EntityForm.State();
+                    state.data.put("text", StringTag.valueOf("minecraft:hello"));
+                    var tag = EntityForm.nbt(info, state, registries);
+                    check(
+                            tag.getStringOr("text", "").equals("minecraft:hello"),
+                            "Typed text must stay as it is even where it looks like an ID: " + tag);
+                    var named = new ItemStack(Items.STONE);
+                    named.set(DataComponents.CUSTOM_NAME, Component.literal("minecraft:hello"));
+                    state = new EntityForm.State();
+                    state.equipment.put(EquipmentSlot.HEAD, named);
+                    info = GiveSummonCatalog.info(client, EntityTypes.ZOMBIE);
+                    String command = EntityForm.nbt(info, state, registries).toString();
+                    check(
+                            command.contains("\"minecraft:hello\"")
+                                    && command.contains("id:\"stone\""),
+                            "Names of worn items must stay as typed too: " + command);
+                });
         searchAndPick(context, "pig", "minecraft:pig");
         clickButton(context, "Baby");
         context.runOnClient(

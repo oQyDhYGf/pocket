@@ -199,9 +199,11 @@ final class EntityForm {
             }
             tag.put("Passengers", riders);
         }
+        // Data fields can hold typed text, such as a text display's, which stays as it was typed.
         for (String key : tag.keySet())
-            if (!key.equals("CustomName") && !key.equals("Passengers"))
-                tag.put(key, shortenIds(tag.get(key)));
+            if (!key.equals("CustomName")
+                    && !key.equals("Passengers")
+                    && !state.data.containsKey(key)) tag.put(key, shortenIds(tag.get(key)));
         return tag;
     }
 
@@ -212,7 +214,10 @@ final class EntityForm {
                     StringTag.valueOf(string.value().substring("minecraft:".length()));
             case CompoundTag compound -> {
                 CompoundTag copy = new CompoundTag();
-                for (String key : compound.keySet()) copy.put(key, shortenIds(compound.get(key)));
+                for (String key : compound.keySet()) {
+                    Tag value = compound.get(key);
+                    copy.put(key, ItemCommandText.holdsText(key) ? value : shortenIds(value));
+                }
                 yield copy;
             }
             case ListTag list -> {
