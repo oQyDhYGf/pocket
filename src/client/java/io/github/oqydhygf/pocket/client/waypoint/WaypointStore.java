@@ -85,6 +85,10 @@ public final class WaypointStore {
     /** Switches to the waypoints of the world with this key (none for null). */
     void open(@Nullable String key) {
         if (Objects.equals(key, worldKey)) return;
+        // Edits made while the last world's file was still being read are not saved anywhere yet.
+        if (loading != null && !(waypoints.isEmpty() && pendingSharedVisibility.isEmpty())) {
+            finishLoading();
+        }
         boolean leavingOrSwitching = worldKey != null;
         worldKey = key;
         waypoints.clear();

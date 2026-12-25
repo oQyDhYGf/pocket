@@ -171,6 +171,29 @@ final class WaypointStoreTest {
     }
 
     @Test
+    void editsMadeWhileLoadingSurviveSwitchingWorlds() {
+        WaypointStore first = open();
+        Waypoint saved = Waypoint.create("Saved", "minecraft:overworld", 1, 2, 3, 0);
+        first.add(saved);
+        first.close();
+
+        WaypointStore store = new WaypointStore(root);
+        store.open(WORLD);
+        Waypoint linked = Waypoint.create("Linked", "minecraft:overworld", 4, 5, 6, 0);
+        store.add(linked);
+        String shared = UUID.randomUUID().toString();
+        store.setSharedVisible(shared, false);
+        store.open("server:other.example.org:25565");
+        store.awaitLoaded();
+        assertTrue(store.all().isEmpty(), "The other world does not get them");
+        store.close();
+
+        WaypointStore again = open();
+        assertEquals(List.of(saved, linked), again.all());
+        assertTrue(again.isSharedHidden(shared));
+    }
+
+    @Test
     void sharedWaypointsStaySeparateAndLocalVisibilityPersists() throws Exception {
         UUID owner = UUID.randomUUID();
         UUID other = UUID.randomUUID();
