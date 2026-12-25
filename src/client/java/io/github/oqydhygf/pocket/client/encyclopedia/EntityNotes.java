@@ -64,6 +64,8 @@ public final class EntityNotes {
                         || attribute.equals(Attributes.ATTACK_DAMAGE)
                         || type == EntityTypes.MAGMA_CUBE && attribute.equals(Attributes.ARMOR)))
             note = UiText.mark("Set from its size when it spawns.");
+        else if (type == EntityTypes.SULFUR_CUBE && attribute.equals(Attributes.MOVEMENT_SPEED))
+            note = UiText.mark("Set from its size when it spawns.");
         else if (type == EntityTypes.SULFUR_CUBE && attribute.equals(Attributes.MAX_HEALTH))
             note = UiText.mark("Set to 4 per size when it spawns.");
         else if (type == EntityTypes.PHANTOM && attribute.equals(Attributes.ATTACK_DAMAGE))
@@ -74,7 +76,9 @@ public final class EntityNotes {
                 || RANDOM_SPEED.contains(type) && attribute.equals(Attributes.MOVEMENT_SPEED)
                 || RANDOM_JUMP.contains(type) && attribute.equals(Attributes.JUMP_STRENGTH))
             note = UiText.mark("Random for each animal when it spawns.");
-        else if (attribute.equals(Attributes.SPAWN_REINFORCEMENTS_CHANCE))
+        else if (attribute.equals(Attributes.SPAWN_REINFORCEMENTS_CHANCE)
+                // Always 0 for these.
+                && type != EntityTypes.ZOMBIFIED_PIGLIN)
             note = UiText.mark("Random for each zombie when it spawns.");
         return note.isEmpty() ? "" : UiText.text(note);
     }
