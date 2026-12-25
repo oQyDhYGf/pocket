@@ -298,7 +298,7 @@ final class CommandValuePickerScreen extends Screen {
                     FormRows.useful(choice.name(), Component.literal(choice.value()))
                             ? choice.value()
                             : "";
-            if (!twoLines && id.isEmpty()) id = detail();
+            if (!described(choice) && id.isEmpty()) id = detail();
             int idWidth = id.isEmpty() ? 0 : Math.min(font.width(id), (getRight() - textX) / 2);
             String name =
                     PocketStyle.fit(
