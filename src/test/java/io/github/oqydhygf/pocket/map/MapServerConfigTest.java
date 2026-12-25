@@ -243,6 +243,19 @@ final class MapServerConfigTest {
     }
 
     @Test
+    void settingsChangedInGameKeepEditsTheFileTimeDoesNotShow() throws Exception {
+        Path file = tempDir.resolve("pocket-server.json");
+        MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, msg -> fail(msg));
+        watcher.loadInitial();
+        FileTime time = Files.getLastModifiedTime(file);
+        handEdit(file, cfg -> cfg.allowMapSync = false);
+        Files.setLastModifiedTime(file, time);
+        MapServerConfig.Edited edited = watcher.edit(next -> next.max3DAreaChunks = 64);
+        assertFalse(edited.config().allowMapSync, "the edit by hand applies too");
+        assertFalse(MapServerConfig.load(file, msg -> fail(msg)).allowMapSync);
+    }
+
+    @Test
     void aReloadReadBeforeAChangeInGameIsNotAppliedOverIt() throws Exception {
         Path file = tempDir.resolve("pocket-server.json");
         MapServerConfig.Watcher watcher = new MapServerConfig.Watcher(file, msg -> fail(msg));
