@@ -12,9 +12,7 @@ class WrappedLinesTest {
             (value, start, end, width) -> Math.min(end - start, width / 6);
 
     private static List<String> lines(String value, int width) {
-        return WrappedLines.split(MONO, value, width).stream()
-                .map(line -> value.substring(line[0], line[1]))
-                .toList();
+        return text(value, WrappedLines.split(MONO, value, width));
     }
 
     @Test

@@ -25,7 +25,6 @@ class TestAppearance implements VoxelMeshBuilder.Appearance {
             cube(VoxelMeshBuilder.LAYER_TRANSLUCENT);
     private static final VoxelMeshBuilder.Quad[] SLIME_CUBE = slime();
     private static final VoxelMeshBuilder.Fluid SOURCE = water(8);
-    private static final VoxelMeshBuilder.Fluid FALLING_WATER = water(8);
 
     private final boolean ambientOcclusion;
 
@@ -42,7 +41,7 @@ class TestAppearance implements VoxelMeshBuilder.Appearance {
                 1, amount / 9.0f, STILL, FLOW, null, VoxelMeshBuilder.LAYER_TRANSLUCENT);
     }
 
-    private static VoxelMeshBuilder.Quad[] cube(int layer) {
+    static VoxelMeshBuilder.Quad[] cube(int layer) {
         return new VoxelMeshBuilder.Quad[] {
             quad(new float[] {0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1}, VoxelMeshBuilder.DOWN, layer),
             quad(new float[] {0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0}, VoxelMeshBuilder.UP, layer),
@@ -95,8 +94,7 @@ class TestAppearance implements VoxelMeshBuilder.Appearance {
 
     @Override
     public VoxelMeshBuilder.@Nullable Fluid fluid(int stateId) {
-        if (stateId == WATER || stateId == WATERLOGGED) return SOURCE;
-        if (stateId == FALLING) return FALLING_WATER;
+        if (stateId == WATER || stateId == WATERLOGGED || stateId == FALLING) return SOURCE;
         if (stateId >= FLOWING && stateId < FLOWING + 7) return water(8 - (stateId - FLOWING + 1));
         return null;
     }

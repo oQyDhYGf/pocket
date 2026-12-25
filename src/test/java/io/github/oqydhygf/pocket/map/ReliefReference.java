@@ -120,11 +120,10 @@ final class ReliefReference {
     }
 
     /**
-     * A whole tile as ARGB pixels, its edge columns shaded by the tiles {@code around} it. Colored
-     * with {@code with}, or with {@link #classicColors} when that is {@code null}.
+     * A whole tile as ARGB pixels, its edge columns shaded by the tiles {@code around} it, in
+     * {@link #classicColors}.
      */
-    static int[] draw(
-            MapTile tile, MapTile.@Nullable Tiles around, SurfaceData.@Nullable Colorizer with) {
+    static int[] draw(MapTile tile, MapTile.@Nullable Tiles around) {
         int[] out = new int[MapTile.TILE_PIXELS * MapTile.TILE_PIXELS];
         int[] blocks = tile.blockWordsCopy();
         int[] columns = tile.columnWordsCopy();
@@ -145,21 +144,7 @@ final class ReliefReference {
             relief(floor, floorShade);
             System.arraycopy(tile.colorsArray(), off, packed, 0, SurfaceData.COLUMNS);
             int[] layers = tile.layersOf(local);
-            if (with == null) {
-                classicColors(packed, blocks, columns, layers, off, shade, floorShade, pixels);
-            } else {
-                with.colorChunk(
-                        packed,
-                        blocks,
-                        columns,
-                        layers,
-                        off,
-                        shade,
-                        floorShade,
-                        ((tile.tileX << MapTile.TILE_SHIFT) + lcx) << 4,
-                        ((tile.tileZ << MapTile.TILE_SHIFT) + lcz) << 4,
-                        pixels);
-            }
+            classicColors(packed, blocks, columns, layers, off, shade, floorShade, pixels);
             for (int i = 0; i < SurfaceData.COLUMNS; i++) {
                 int p = pixels[i];
                 if ((p & 0xFF000000) != 0) {

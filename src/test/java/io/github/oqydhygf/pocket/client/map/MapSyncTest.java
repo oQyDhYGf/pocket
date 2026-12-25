@@ -30,16 +30,12 @@ final class MapSyncTest {
         return MapStorageAccess.diskStamp((n + 2) << 8 | 1, 1_700_000_000 + n);
     }
 
-    private static int index(int chunkX, int chunkZ) {
-        return MapTile.localIndex(chunkX, chunkZ);
-    }
-
     private static void put(MapTile tile, int chunkX, int chunkZ, long stamp, int seed) {
         byte[] colors = new byte[SurfaceData.COLUMNS];
         short[] heights = new short[SurfaceData.COLUMNS];
         colors[0] = (byte) seed;
         heights[0] = (short) seed;
-        tile.putChunk(index(chunkX, chunkZ), colors, 0, heights, 0, stamp, true);
+        tile.putChunk(MapTile.localIndex(chunkX, chunkZ), colors, 0, heights, 0, stamp, true);
     }
 
     @Test
@@ -49,12 +45,12 @@ final class MapSyncTest {
         put(tile, 33, -32, stamp(2), 2);
         put(tile, 34, -32, stamp(3), 3);
         long[] server = new long[MapRegions.CHUNKS];
-        server[index(32, -32)] = stamp(1); // same save: nothing to do
-        server[index(33, -32)] = stamp(9); // saved again since
-        server[index(34, -32)] = MapStorageAccess.STAMP_PENDING; // about to be saved
-        server[index(35, -32)] = stamp(4); // never seen
-        server[index(36, -32)] = stamp(5); // loaded by the client
-        server[index(40, -1)] = stamp(6); // never seen, last row
+        server[MapTile.localIndex(32, -32)] = stamp(1); // same save: nothing to do
+        server[MapTile.localIndex(33, -32)] = stamp(9); // saved again since
+        server[MapTile.localIndex(34, -32)] = MapStorageAccess.STAMP_PENDING; // about to be saved
+        server[MapTile.localIndex(35, -32)] = stamp(4); // never seen
+        server[MapTile.localIndex(36, -32)] = stamp(5); // loaded by the client
+        server[MapTile.localIndex(40, -1)] = stamp(6); // never seen, last row
 
         MapSync.Plan plan = MapSync.plan(1, -1, server, tile, (cx, cz) -> cx == 36);
 
@@ -64,7 +60,10 @@ final class MapSyncTest {
         assertArrayEquals(
                 new long[] {ChunkPos.pack(33, -32), ChunkPos.pack(34, -32)}, plan.checks());
         assertArrayEquals(
-                new long[] {tile.hash(index(33, -32)), tile.hash(index(34, -32))}, plan.hashes());
+                new long[] {
+                    tile.hash(MapTile.localIndex(33, -32)), tile.hash(MapTile.localIndex(34, -32))
+                },
+                plan.hashes());
         assertArrayEquals(new long[] {stamp(2), stamp(3)}, plan.stamps());
 
         MapSync.Plan fresh = MapSync.plan(1, -1, server, null, (cx, cz) -> false);
@@ -96,8 +95,8 @@ final class MapSyncTest {
             assertArrayEquals(
                     new long[] {ChunkPos.pack(0, 0), ChunkPos.pack(5, 5)}, headers.regions());
             long[] region = new long[MapRegions.CHUNKS];
-            region[index(0, 0)] = stamp(1);
-            region[index(1, 0)] = stamp(2);
+            region[MapTile.localIndex(0, 0)] = stamp(1);
+            region[MapTile.localIndex(1, 0)] = stamp(2);
             sync.onHeaders(
                     new MapPayloads.SyncHeaders(
                             OVERWORLD_ID,
@@ -143,27 +142,14 @@ final class MapSyncTest {
                 MapSync sync = new MapSync(host);
                 long now = 0;
                 assertTrue(sync.start(OVERWORLD, OVERWORLD_ID, false, now));
-                var listing = host.last(MapPayloads.SyncRegionsRequest.class);
-                sync.onRegions(
-                        new MapPayloads.SyncRegions(
-                                OVERWORLD_ID,
-                                listing.requestId(),
-                                MapPayloads.DENY_NONE,
-                                new long[] {ChunkPos.pack(0, 0)},
-                                new int[1]));
+                listRegion(host, sync, 0, 0);
                 sync.tick(now);
                 var headers = host.last(MapPayloads.SyncHeadersRequest.class);
                 assertEquals(fast, headers.fast());
                 // A whole region saved and unseen: far more batches than are ever in flight.
                 long[] region = new long[MapRegions.CHUNKS];
                 java.util.Arrays.fill(region, stamp(1));
-                sync.onHeaders(
-                        new MapPayloads.SyncHeaders(
-                                OVERWORLD_ID,
-                                headers.requestId(),
-                                new long[] {ChunkPos.pack(0, 0)},
-                                new long[][] {region}),
-                        now);
+                sendHeaders(host, sync, 0, 0, region, now);
                 pump(store, sync, now, () -> host.count(MapPayloads.SyncSurfaceRequest.class) > 0);
                 assertEquals(
                         fast ? MapSync.FAST_IN_FLIGHT : MapSync.MAX_IN_FLIGHT,
@@ -207,24 +193,12 @@ final class MapSyncTest {
             FakeHost host = new FakeHost(store);
             MapSync sync = new MapSync(host);
             sync.start(OVERWORLD, OVERWORLD_ID, false, 0);
-            sync.onRegions(
-                    new MapPayloads.SyncRegions(
-                            OVERWORLD_ID,
-                            host.last(MapPayloads.SyncRegionsRequest.class).requestId(),
-                            MapPayloads.DENY_NONE,
-                            new long[] {ChunkPos.pack(0, 0)},
-                            new int[1]));
+            listRegion(host, sync, 0, 0);
             sync.tick(0);
             long[] region = new long[MapRegions.CHUNKS];
-            region[index(3, 4)] = stamp(7);
-            region[index(4, 4)] = stamp(9);
-            sync.onHeaders(
-                    new MapPayloads.SyncHeaders(
-                            OVERWORLD_ID,
-                            host.last(MapPayloads.SyncHeadersRequest.class).requestId(),
-                            new long[] {ChunkPos.pack(0, 0)},
-                            new long[][] {region}),
-                    0);
+            region[MapTile.localIndex(3, 4)] = stamp(7);
+            region[MapTile.localIndex(4, 4)] = stamp(9);
+            sendHeaders(host, sync, 0, 0, region, 0);
 
             pump(store, sync, 0, () -> host.count(MapPayloads.SyncSurfaceRequest.class) > 0);
             var asked = host.last(MapPayloads.SyncSurfaceRequest.class).request();
@@ -435,27 +409,38 @@ final class MapSyncTest {
         }
     }
 
-    /** A sync whose only work is one unseen chunk, asked for already. */
-    private MapSync startWithOneChunk(MapTileStore store, FakeHost host) throws Exception {
-        MapSync sync = new MapSync(host);
-        sync.start(OVERWORLD, OVERWORLD_ID, false, 0);
+    /** Answers the sync's listing request with one region. */
+    private static void listRegion(FakeHost host, MapSync sync, int regionX, int regionZ) {
         sync.onRegions(
                 new MapPayloads.SyncRegions(
                         OVERWORLD_ID,
                         host.last(MapPayloads.SyncRegionsRequest.class).requestId(),
                         MapPayloads.DENY_NONE,
-                        new long[] {ChunkPos.pack(2, 2)},
+                        new long[] {ChunkPos.pack(regionX, regionZ)},
                         new int[1]));
-        sync.tick(0);
-        long[] region = new long[MapRegions.CHUNKS];
-        region[0] = stamp(1);
+    }
+
+    /** Answers the sync's header request with one region's save times. */
+    private static void sendHeaders(
+            FakeHost host, MapSync sync, int regionX, int regionZ, long[] stamps, long now) {
         sync.onHeaders(
                 new MapPayloads.SyncHeaders(
                         OVERWORLD_ID,
                         host.last(MapPayloads.SyncHeadersRequest.class).requestId(),
-                        new long[] {ChunkPos.pack(2, 2)},
-                        new long[][] {region}),
-                0);
+                        new long[] {ChunkPos.pack(regionX, regionZ)},
+                        new long[][] {stamps}),
+                now);
+    }
+
+    /** A sync whose only work is one unseen chunk, asked for already. */
+    private MapSync startWithOneChunk(MapTileStore store, FakeHost host) throws Exception {
+        MapSync sync = new MapSync(host);
+        sync.start(OVERWORLD, OVERWORLD_ID, false, 0);
+        listRegion(host, sync, 2, 2);
+        sync.tick(0);
+        long[] region = new long[MapRegions.CHUNKS];
+        region[0] = stamp(1);
+        sendHeaders(host, sync, 2, 2, region, 0);
         pump(store, sync, 0, () -> host.count(MapPayloads.SyncSurfaceRequest.class) > 0);
         assertArrayEquals(
                 new long[] {ChunkPos.pack(64, 64)},

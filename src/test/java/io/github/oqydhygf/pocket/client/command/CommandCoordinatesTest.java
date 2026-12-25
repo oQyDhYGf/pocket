@@ -2,10 +2,10 @@ package io.github.oqydhygf.pocket.client.command;
 
 import static com.mojang.brigadier.builder.LiteralArgumentBuilder.literal;
 import static com.mojang.brigadier.builder.RequiredArgumentBuilder.argument;
+import static io.github.oqydhygf.pocket.client.command.CommandStructureTest.word;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.ArgumentType;
 import io.github.oqydhygf.pocket.client.command.CommandCoordinates.Kind;
 import io.github.oqydhygf.pocket.client.command.CommandCoordinates.Style;
 import java.math.BigDecimal;
@@ -18,14 +18,6 @@ class CommandCoordinatesTest {
     private static final Object SOURCE = new Object();
     // The command block sits at 100 64 -20, so it runs from 100.5 64.5 -19.5.
     private static final int X = 100, Y = 64, Z = -20;
-
-    private static ArgumentType<String> word() {
-        return reader -> {
-            int start = reader.getCursor();
-            while (reader.canRead() && reader.peek() != ' ') reader.skip();
-            return reader.getString().substring(start, reader.getCursor());
-        };
-    }
 
     private static CommandDispatcher<Object> dispatcher() {
         CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();

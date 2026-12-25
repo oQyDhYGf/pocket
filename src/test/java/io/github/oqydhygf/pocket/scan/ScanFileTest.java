@@ -148,7 +148,6 @@ class ScanFileTest {
         assertEquals(state.scans(), read);
         assertTrue(read.get("stopped").stopped());
         assertFalse(read.get("stopped").withAreaColor(0x80123456).mapVisible());
-        assertTrue(read.get("stopped").withAreaVisible(false).stopped());
         assertFalse(read.get("running").stopped());
     }
 

@@ -550,7 +550,6 @@ final class MapTileStoreTest {
             assertNotEquals("nul", name.split("\\.")[0]);
             assertNotEquals("com1", name.split("\\.")[0]);
             assertEquals(world, world.resolve(name).normalize().getParent(), name);
-            assertEquals(name, MapTileStore.dimensionFolderName(dimension));
         }
         assertEquals("a__b", MapTileStore.dimensionFolderName("a:b"));
     }

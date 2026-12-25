@@ -135,11 +135,7 @@ final class TileReliefTest {
                     SurfaceData.MAP_COLORS);
         }
         assertArrayEquals(chunkByChunk, viaArgb);
-        for (int i = 0; i < viaArgb.length; i++) {
-            int p = viaArgb[i];
-            int expectedAbgr = (p & 0xFF00FF00) | ((p >>> 16) & 0xFF) | ((p & 0xFF) << 16);
-            assertEquals(expectedAbgr, viaAbgr[i], "abgr mismatch at pixel " + i);
-        }
+        assertArrayEquals(viaArgb, argbOf(viaAbgr));
     }
 
     /** Tiles of terrain and of noise, each among eight neighbors like it (one of them missing). */
@@ -238,7 +234,7 @@ final class TileReliefTest {
             MapTile.Snapshot snap = center.snapshot();
             TileRelief.Border border = TileRelief.Border.of(0, 0, around);
 
-            int[] expected = ReliefReference.draw(center, around, null);
+            int[] expected = ReliefReference.draw(center, around);
             MapTile.rasterizeSnapshotArgb(snap, border, drawn, SurfaceData.MAP_COLORS);
             assertSamePixels(expected, drawn, what + ", classic");
             MapTile.rasterizeSnapshotAbgr(snap, border, drawn, SurfaceData.MAP_COLORS);
@@ -249,7 +245,7 @@ final class TileReliefTest {
             assertSamePixels(expected, argbOf(drawn), what + ", general as ABGR");
 
             // On its own, a tile's edge columns have nothing known beyond them.
-            int[] alone = ReliefReference.draw(center, null, null);
+            int[] alone = ReliefReference.draw(center, null);
             MapTile.rasterizeSnapshotArgb(snap, null, drawn, SurfaceData.MAP_COLORS);
             assertSamePixels(alone, drawn, what + ", alone");
             MapTile.rasterizeSnapshotArgb(snap, null, drawn, general);

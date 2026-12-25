@@ -396,18 +396,8 @@ final class Map3DStreamTest {
     /** Every non-air state is a full cube whose faces hide against any non-air neighbor. */
     private static class CubeAppearance implements VoxelMeshBuilder.Appearance {
         private static final float[] UV = {0, 0, 0, 1, 1, 1, 1, 0};
-        private static final VoxelMeshBuilder.Quad[] CUBE = {
-            quad(new float[] {0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1}, VoxelMeshBuilder.DOWN),
-            quad(new float[] {0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0}, VoxelMeshBuilder.UP),
-            quad(new float[] {1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0}, VoxelMeshBuilder.NORTH),
-            quad(new float[] {0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1}, VoxelMeshBuilder.SOUTH),
-            quad(new float[] {0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1}, VoxelMeshBuilder.WEST),
-            quad(new float[] {1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0}, VoxelMeshBuilder.EAST)
-        };
-
-        private static VoxelMeshBuilder.Quad quad(float[] pos, int face) {
-            return new VoxelMeshBuilder.Quad(pos, UV, -1, true, face, face);
-        }
+        private static final VoxelMeshBuilder.Quad[] CUBE =
+                TestAppearance.cube(VoxelMeshBuilder.LAYER_SOLID);
 
         @Override
         public VoxelMeshBuilder.Quad[] quads(int stateId) {

@@ -16,7 +16,7 @@ class CommandStructureTest {
     private static final Object SOURCE = new Object();
 
     /** Reads up to the next space, like selectors and resource IDs do in real commands. */
-    private static ArgumentType<String> word() {
+    static ArgumentType<String> word() {
         return reader -> {
             int start = reader.getCursor();
             while (reader.canRead() && reader.peek() != ' ') reader.skip();

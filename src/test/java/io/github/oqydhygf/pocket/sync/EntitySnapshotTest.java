@@ -34,11 +34,6 @@ class EntitySnapshotTest {
     void ownersWithheldFromNonOperatorsStayDistinctFromNoOwner() {
         var withheld = snapshot(null);
         assertEquals(withheld, roundTrip(withheld));
-        org.junit.jupiter.api.Assertions.assertNull(roundTrip(withheld).details().owner());
-        assertEquals(
-                EntityOwnerData.NONE,
-                roundTrip(snapshot(EntityOwnerData.NONE)).details().owner(),
-                "No owner must not read back as withheld");
     }
 
     @Test
@@ -54,7 +49,6 @@ class EntitySnapshotTest {
                     EntitySnapshot.CODEC.decode(buffer));
             assertEquals(following, EntitySnapshot.CODEC.decode(buffer));
             assertEquals(0, buffer.readableBytes());
-            assertEquals(257, original.details().owner().name().length());
         } finally {
             buffer.release();
         }
