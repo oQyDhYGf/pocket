@@ -14,6 +14,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.material.MapColor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -143,8 +144,8 @@ class MapDetailTest {
         // Chunks -2..2 across and 0..1 down, the view centered on chunk (1, 0).
         long[] order = MapDetailLayer.chunksNearestFirst(-2, 2, 0, 1, 24, 8);
         assertEquals(10, order.length);
-        assertEquals(MapDetailLayer.chunkKey(1, 0), order[0]);
-        assertEquals(MapDetailLayer.chunkKey(-2, 1), order[order.length - 1]);
+        assertEquals(ChunkPos.pack(1, 0), order[0]);
+        assertEquals(ChunkPos.pack(-2, 1), order[order.length - 1]);
     }
 
     @Test
@@ -216,18 +217,17 @@ class MapDetailTest {
         for (int i = 0; i < 10; i++) {
             MapDetailMesh mesh = new MapDetailMesh();
             mesh.lastUsedFrame = 1;
-            cache.put(MapDetailLayer.chunkKey(i, 0), mesh);
+            cache.put(ChunkPos.pack(i, 0), mesh);
         }
         for (int i = 0; i < 3; i++) {
             MapDetailMesh mesh = new MapDetailMesh();
             mesh.lastUsedFrame = 2;
-            cache.put(MapDetailLayer.chunkKey(i, 1), mesh);
+            cache.put(ChunkPos.pack(i, 1), mesh);
         }
         MapDetailLayer.evictMeshes(cache, 8, 2);
         assertEquals(8, cache.size(), "trimmed cleanly to cap even when older frames tie");
         for (int i = 0; i < 3; i++) {
-            assertNotNull(
-                    cache.get(MapDetailLayer.chunkKey(i, 1)), "current frame meshes never evicted");
+            assertNotNull(cache.get(ChunkPos.pack(i, 1)), "current frame meshes never evicted");
         }
     }
 

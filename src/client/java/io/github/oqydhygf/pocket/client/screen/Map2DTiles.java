@@ -123,6 +123,21 @@ final class Map2DTiles {
                                 scissor));
     }
 
+    /** While zoomed out, pending changes reach the downsampled levels at most this often. */
+    private static final long LOD_NUDGE_NANOS = 1_000_000_000L;
+
+    /**
+     * Brings up to {@code tiles} changed tiles into the downsampled levels while one of them is
+     * shown. Returns when that last happened, {@code lastNanos} if not now.
+     */
+    static long nudgeLods(MapTileStore store, int level, long lastNanos, int tiles) {
+        long now = System.nanoTime();
+        if (level <= 0 || now - lastNanos < LOD_NUDGE_NANOS || !store.hasPendingLodWork())
+            return lastNanos;
+        store.rebuildLodsSoon(tiles);
+        return now;
+    }
+
     /**
      * Returns the GPU texture for a tile at ({@code lod}, {@code tx}, {@code tz}), scheduling a
      * local disk load when {@code read} is true and the tile is not yet resident.

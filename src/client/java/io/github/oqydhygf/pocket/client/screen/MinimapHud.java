@@ -38,7 +38,6 @@ public final class MinimapHud {
     static final float WAYPOINT_SCALE = 0.75F;
     static final float NORTH_SCALE = 0.7F;
     private static final double SQRT2 = Math.sqrt(2.0);
-    private static final long LOD_NUDGE_NANOS = 1_000_000_000L;
     private static final int LOD_NUDGE_TILES = 8;
 
     private static int topRightBottom;
@@ -138,34 +137,6 @@ public final class MinimapHud {
         return size * 0.5 * (playerUp && !circular ? SQRT2 : 1.0);
     }
 
-    /** Projects a world column onto GUI coordinates inside the north-up minimap frame. */
-    static Point project(
-            double worldX,
-            double worldZ,
-            double centerX,
-            double centerZ,
-            double blocksPerGuiPixel,
-            Rect frame) {
-        double ppb = 1.0 / blocksPerGuiPixel;
-        return new Point(
-                frame.centerX() + (worldX - centerX) * ppb,
-                frame.centerY() + (worldZ - centerZ) * ppb,
-                false);
-    }
-
-    /** Projects a world column onto the north-up square minimap with radial edge clamping. */
-    static Point projectClamped(
-            double worldX,
-            double worldZ,
-            double centerX,
-            double centerZ,
-            double blocksPerGuiPixel,
-            Rect frame,
-            double inset) {
-        return projectClamped(
-                worldX, worldZ, centerX, centerZ, blocksPerGuiPixel, frame, inset, 0.0, false);
-    }
-
     /**
      * Projects a world column onto the minimap with rotation, radially clamping out-of-frame points
      * onto either the square or circular boundary inset by {@code inset} GUI pixels so bearings
@@ -187,7 +158,7 @@ public final class MinimapHud {
         double dy = rotated[1];
         double limit = Math.max(0.0, frame.size * 0.5 - inset);
         double distance = circular ? Math.hypot(dx, dy) : Math.max(Math.abs(dx), Math.abs(dy));
-        if (distance <= limit || distance == 0.0) {
+        if (distance <= limit) {
             return new Point(frame.centerX() + dx, frame.centerY() + dy, false);
         }
         double scale = limit / distance;
@@ -207,12 +178,6 @@ public final class MinimapHud {
         return new Point(frame.centerX() + nx * scale, frame.centerY() + ny * scale, true);
     }
 
-    /** Returns {@code {minTx, maxTx, minTz, maxTz}} covering a north-up square minimap. */
-    static int[] tileRange(
-            double centerX, double centerZ, double blocksPerGuiPixel, int size, int lod) {
-        return tileRange(centerX, centerZ, blocksPerGuiPixel, size, lod, false, false);
-    }
-
     /** Returns {@code {minTx, maxTx, minTz, maxTz}} covering the minimap at {@code lod}. */
     static int[] tileRange(
             double centerX,
@@ -230,17 +195,6 @@ public final class MinimapHud {
             Math.floorDiv((int) Math.floor(centerZ - half), tileBlocks),
             Math.floorDiv((int) Math.floor(centerZ + half), tileBlocks)
         };
-    }
-
-    /** Builds a local disk-priority viewport centered on the player at {@code lod}. */
-    static MapTileStore.Viewport viewport(
-            String surfaceKey,
-            double centerX,
-            double centerZ,
-            double blocksPerGuiPixel,
-            int size,
-            int lod) {
-        return viewport(surfaceKey, centerX, centerZ, blocksPerGuiPixel, size, lod, false, false);
     }
 
     /** Builds a local disk-priority viewport sized for the minimap shape and rotation. */
@@ -326,13 +280,8 @@ public final class MinimapHud {
                         circular),
                 false);
 
-        long nowNanos = System.nanoTime();
-        if (desiredLod > 0
-                && nowNanos - lastLodNudgeNanos >= LOD_NUDGE_NANOS
-                && store.hasPendingLodWork()) {
-            lastLodNudgeNanos = nowNanos;
-            store.rebuildLodsSoon(LOD_NUDGE_TILES);
-        }
+        lastLodNudgeNanos =
+                Map2DTiles.nudgeLods(store, desiredLod, lastLodNudgeNanos, LOD_NUDGE_TILES);
 
         float darkness =
                 MapLighting.stage(
@@ -432,7 +381,7 @@ public final class MinimapHud {
         pose.pushMatrix();
         pose.translate(arrowX, arrowY);
         pose.scale(PLAYER_ARROW_SCALE, PLAYER_ARROW_SCALE);
-        MarkerIcons.drawPlayerArrow(graphics, 0.0F, 0.0F, playerUp ? 180.0F : yaw, 1.0F);
+        MarkerIcons.drawPlayerArrow(graphics, 0.0F, 0.0F, playerUp ? 180.0F : yaw);
         pose.popMatrix();
         graphics.disableScissor();
 

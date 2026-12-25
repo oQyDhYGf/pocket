@@ -69,7 +69,6 @@ final class MapDetailMesh {
 
     /** Gives back the room the arrays have beyond what the mesh holds, once it is built. */
     void trim() {
-        if (columnsEnd < 0) columnsEnd = vertices;
         if (colors.length > vertices) {
             xy = Arrays.copyOf(xy, vertices * 2);
             uv = Arrays.copyOf(uv, vertices * 2);
@@ -103,10 +102,5 @@ final class MapDetailMesh {
 
     int color(int vertex) {
         return colors[vertex];
-    }
-
-    /** Roughly how many bytes it takes. */
-    int bytes() {
-        return 64 + colors.length * 20;
     }
 }

@@ -31,7 +31,7 @@ final class MapLevels {
         int down = clampLevel(Math.floor(log + SWITCH + HYSTERESIS));
         if (up > current) return up;
         if (down < current) return down;
-        return Math.clamp(current, 0, MapTileStore.MAX_LOD);
+        return current;
     }
 
     /** The level shown at {@code blocksPerScreenPixel} when the view settles there. */

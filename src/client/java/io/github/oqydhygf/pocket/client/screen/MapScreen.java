@@ -146,10 +146,7 @@ public final class MapScreen extends Screen {
      */
     private static final double NAME_RANGE = 10.0;
 
-    /** While zoomed out, pending changes reach the downsampled levels at most this often... */
-    private static final long LOD_NUDGE_NANOS = 1_000_000_000L;
-
-    /** ...saving up to this many changed tiles each time. */
+    /** How many changed tiles each {@link Map2DTiles#nudgeLods} brings into the levels. */
     private static final int LOD_NUDGE_TILES = 32;
 
     /**
@@ -160,11 +157,7 @@ public final class MapScreen extends Screen {
 
     private long lastLodNudgeNanos;
 
-    private static final class ViewState {
-        double centerX;
-        double centerZ;
-        double logZoom = 0.0; // 1 px per block
-    }
+    private record ViewState(double centerX, double centerZ, double logZoom) {}
 
     private static final Map<String, ViewState> savedViews = new LinkedHashMap<>();
     // Heatmap choice lasts for the session, like the view.
@@ -200,7 +193,6 @@ public final class MapScreen extends Screen {
     // The darkness shown, easing toward targetDarkness(); NaN until the first frame sets it.
     private double shownDarkness = Double.NaN;
     private long lastViewMoveNanos;
-    private boolean dragging;
 
     private Button modeButton;
     // Whether the caverns were shown when the setting was last applied.
@@ -338,7 +330,7 @@ public final class MapScreen extends Screen {
     /** Switches to a waypoint's dimension and centers the map on it. */
     public void focusOn(Waypoint waypoint) {
         if (!Objects.equals(waypoint.dimension(), dimension)) {
-            selectDimension(waypoint.dimension(), false);
+            selectDimension(waypoint.dimension());
             if (minecraft != null) rebuildWidgets();
         }
         targetCenterX = clampCoord(waypoint.x() + 0.5);
@@ -383,12 +375,7 @@ public final class MapScreen extends Screen {
     }
 
     void setMode3DForTest(boolean enable) {
-        if (enable && canEnable3D()) {
-            enter3D();
-        } else if (!enable && mode3D) {
-            leave3D();
-        }
-        updateModeButton();
+        if (enable != mode3D) toggle3D();
     }
 
     void orbitForTest(float dYaw, float dPitch) {
@@ -509,12 +496,8 @@ public final class MapScreen extends Screen {
         live = this;
         if (minecraft != null && minecraft.level != null) {
             String curDim = minecraft.level.dimension().identifier().toString();
-            if (dimension == null) {
-                selectDimension(curDim, true);
-            } else if (left) {
-                // Shown again later (the menu reopens its last tab): open where the player is.
-                selectDimension(curDim, false);
-            }
+            // Shown again later (the menu reopens its last tab): open where the player is.
+            if (dimension == null || left) selectDimension(curDim);
         }
         left = false;
         MapTileStore store = PocketClient.map() == null ? null : PocketClient.map().store();
@@ -530,7 +513,7 @@ public final class MapScreen extends Screen {
         contextMenu = null;
         AppTabs.add(this::addRenderableWidget, AppTabs.Tab.MAP, parent);
         if (dimension == null && minecraft != null && minecraft.level != null) {
-            selectDimension(minecraft.level.dimension().identifier().toString(), true);
+            selectDimension(minecraft.level.dimension().identifier().toString());
         }
         rebuildDimensionChoices();
 
@@ -719,21 +702,13 @@ public final class MapScreen extends Screen {
     private void driveServerRequests() {
         MapClientService map = PocketClient.map();
         if (map == null || minecraft == null || dimension == null) return;
-        double ppb = Math.pow(2.0, viewLogZoom);
-        int top = mapTop();
-        double halfW = width * 0.5 / ppb;
-        double halfH = (height - top) * 0.5 / ppb;
-        int minCx = Math.floorDiv((int) Math.floor(viewCenterX - halfW), 16);
-        int maxCx = Math.floorDiv((int) Math.floor(viewCenterX + halfW), 16);
-        int minCz = Math.floorDiv((int) Math.floor(viewCenterZ - halfH), 16);
-        int maxCz = Math.floorDiv((int) Math.floor(viewCenterZ + halfH), 16);
         map.updateViewport(
                 minecraft,
                 surfaceKey(),
-                minCx,
-                maxCx,
-                minCz,
-                maxCz,
+                chunkXAt(0),
+                chunkXAt(width),
+                chunkZAt(mapTop()),
+                chunkZAt(height),
                 viewCenterX / 16.0,
                 viewCenterZ / 16.0,
                 lastViewMoveNanos);
@@ -742,7 +717,7 @@ public final class MapScreen extends Screen {
     @Override
     public void onClose() {
         // Back to the game (or wherever the menu was opened from), not to the previous tab.
-        if (parent instanceof PocketSettingsScreen hub) hub.exit();
+        if (parent instanceof PocketSettingsScreen hub) hub.onClose();
         else minecraft.gui.setScreen(parent);
     }
 
@@ -817,16 +792,16 @@ public final class MapScreen extends Screen {
     private void chooseDimensionLabel(String label) {
         for (int i = 0; i < dimLabels.size(); i++) {
             if (dimLabels.get(i).equals(label)) {
-                selectDimension(dimIds.get(i), false);
+                selectDimension(dimIds.get(i));
                 rebuildWidgets();
                 return;
             }
         }
     }
 
-    public void selectDimension(String nextDimension, boolean initial) {
+    public void selectDimension(String nextDimension) {
         if (nextDimension == null) return;
-        if (!initial && Objects.equals(nextDimension, dimension)) return;
+        if (Objects.equals(nextDimension, dimension)) return;
         if (mode3D) sync2DZoomFrom3D();
         saveCurrentView();
         dimension = nextDimension;
@@ -858,17 +833,14 @@ public final class MapScreen extends Screen {
 
     private void saveCurrentView() {
         if (dimension == null) return;
-        ViewState state = savedViews.computeIfAbsent(dimension, ignored -> new ViewState());
-        state.centerX = targetCenterX;
-        state.centerZ = targetCenterZ;
-        state.logZoom = targetLogZoom;
+        savedViews.put(dimension, new ViewState(targetCenterX, targetCenterZ, targetLogZoom));
     }
 
     private void centerOnPlayer() {
         if (minecraft == null || minecraft.player == null || minecraft.level == null) return;
         String playerDim = minecraft.level.dimension().identifier().toString();
         if (!playerDim.equals(dimension)) {
-            selectDimension(playerDim, false);
+            selectDimension(playerDim);
             rebuildWidgets();
         }
         targetCenterX = clampCoord(minecraft.player.getX());
@@ -978,15 +950,9 @@ public final class MapScreen extends Screen {
     }
 
     private void toggle3D() {
-        if (mode3D) {
-            leave3D();
-            updateModeButton();
-            return;
-        }
-        if (canEnable3D()) {
-            enter3D();
-            updateModeButton();
-        }
+        if (mode3D) leave3D();
+        else if (canEnable3D()) enter3D();
+        updateModeButton();
     }
 
     private void enter3D() {
@@ -1073,37 +1039,23 @@ public final class MapScreen extends Screen {
         return Math.max(MIN_ORBIT_DISTANCE, (maxRadius * 16.0) / 0.65 - 0.5);
     }
 
-    private long visibleChunkCount(double dist3D, int maxAreaChunks) {
+    private long visibleChunkCount(int maxAreaChunks) {
         if (mode3D) {
-            long r = orbitChunkRadius(dist3D, maxAreaChunks);
+            long r = orbitChunkRadius(targetOrbitDistance, maxAreaChunks);
             long side = 2L * r + 1L;
             return side * side;
         }
-        double ppb = Math.pow(2.0, viewLogZoom);
-        int top = mapTop();
-        double halfW = width * 0.5 / ppb;
-        double halfH = (height - top) * 0.5 / ppb;
-        long chunksX =
-                (long) Math.floorDiv((int) Math.floor(viewCenterX + halfW), 16)
-                        - Math.floorDiv((int) Math.floor(viewCenterX - halfW), 16)
-                        + 1;
-        long chunksZ =
-                (long) Math.floorDiv((int) Math.floor(viewCenterZ + halfH), 16)
-                        - Math.floorDiv((int) Math.floor(viewCenterZ - halfH), 16)
-                        + 1;
+        long chunksX = (long) chunkXAt(width) - chunkXAt(0) + 1;
+        long chunksZ = (long) chunkZAt(height) - chunkZAt(mapTop()) + 1;
         return Math.max(1L, chunksX) * Math.max(1L, chunksZ);
     }
 
     private boolean canEnable3D() {
-        return canEnable3D(targetOrbitDistance);
-    }
-
-    private boolean canEnable3D(double dist3D) {
         MapClientService map = PocketClient.map();
         if (map == null || !map.serverModActive()) return false;
         MapPayloads.Capabilities caps = map.serverCapabilities();
         if (caps == null || !caps.can3D()) return false;
-        return visibleChunkCount(dist3D, caps.max3DAreaChunks()) <= caps.max3DAreaChunks();
+        return visibleChunkCount(caps.max3DAreaChunks()) <= caps.max3DAreaChunks();
     }
 
     private void updateModeButton() {
@@ -1124,7 +1076,7 @@ public final class MapScreen extends Screen {
             state = 1;
         } else if (!caps.can3D()) {
             state = caps.deny3DReason() == MapPayloads.DENY_OPS_ONLY ? 2 : 3;
-        } else if (visibleChunkCount(targetOrbitDistance, area) > area) {
+        } else if (visibleChunkCount(area) > area) {
             state = 4;
         } else {
             state = 5;
@@ -1285,7 +1237,6 @@ public final class MapScreen extends Screen {
                     case GLFW.GLFW_MOUSE_BUTTON_MIDDLE -> Drag.PAN;
                     default -> Drag.NONE;
                 };
-        dragging = drag == Drag.PAN;
         hasZoomAnchor = false;
         return true;
     }
@@ -1323,7 +1274,6 @@ public final class MapScreen extends Screen {
                 glideZ = dragVelZ;
             }
             drag = Drag.NONE;
-            dragging = false;
             pressButton = -1;
             dragVelX = 0;
             dragVelZ = 0;
@@ -1453,7 +1403,6 @@ public final class MapScreen extends Screen {
         double moved = Math.abs(x - pressX) + Math.abs(y - pressY);
         if (moved <= CLICK_SLOP) return false;
         if (pressButton != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return true;
-        if (drag == Drag.NONE) return false;
         return System.nanoTime() - pressNanos >= RIGHT_DRAG_NANOS
                 || moved > CLICK_SLOP + RIGHT_DRAG_SLOP;
     }
@@ -1560,7 +1509,7 @@ public final class MapScreen extends Screen {
         targetOrbitDistance =
                 Math.clamp(targetOrbitDistance * factor, MIN_ORBIT_DISTANCE, MAX_ORBIT_DISTANCE);
         lastViewMoveNanos = System.nanoTime();
-        if (!canEnable3D(targetOrbitDistance)) {
+        if (!canEnable3D()) {
             orbitDistance = targetOrbitDistance;
             leave3D();
             updateModeButton();
@@ -1899,7 +1848,7 @@ public final class MapScreen extends Screen {
             }
         }
 
-        if (!dragging) {
+        if (drag != Drag.PAN) {
             panVelX *= Math.exp(-8.0 * dt);
             panVelZ *= Math.exp(-8.0 * dt);
         }
@@ -1964,7 +1913,7 @@ public final class MapScreen extends Screen {
                 Waypoint named = renderWaypoints2D(graphics, top, here, hovered, mouseX, mouseY);
                 renderPlayerMarker(graphics, top);
                 if (named != null) {
-                    drawWaypoint2D(graphics, top, named, namedAlpha, named == hovered);
+                    drawWaypoint(graphics, top, named, 1.0F, false, named == hovered);
                 }
             }
             graphics.disableScissor();
@@ -2133,13 +2082,8 @@ public final class MapScreen extends Screen {
 
         // Zoomed out, the downsampled levels are on screen: bring recent changes (areas just
         // explored or filled in) into them now rather than after the usual delay.
-        long nowNanos = System.nanoTime();
-        if (desiredLod > 0
-                && nowNanos - lastLodNudgeNanos >= LOD_NUDGE_NANOS
-                && store.hasPendingLodWork()) {
-            lastLodNudgeNanos = nowNanos;
-            store.rebuildLodsSoon(LOD_NUDGE_TILES);
-        }
+        lastLodNudgeNanos =
+                Map2DTiles.nudgeLods(store, desiredLod, lastLodNudgeNanos, LOD_NUDGE_TILES);
 
         double cxScreen = mapCenterScreenX();
         double cyScreen = mapCenterScreenY();
@@ -2160,16 +2104,17 @@ public final class MapScreen extends Screen {
                 if (sx1 <= 0 || sx0 >= width || sy1 <= top || sy0 >= height) continue;
 
                 GpuTextureView view =
-                        resolveTileTexture(
+                        Map2DTiles.resolveTileTexture(
                                 store,
                                 textures,
+                                surfaceKey(),
                                 desiredLod,
                                 tx,
                                 tz,
                                 logZoom >= MapDetailLayer.DETAIL_FADE_START,
                                 !sweeping);
                 if (view != null) {
-                    blitMap(graphics, view, sampler, sx0, sy0, sx1, sy1, 0.0F, 1.0F, 0.0F, 1.0F);
+                    blitMap(graphics, view, sampler, sx0, sy0, sx1, sy1);
                     // A level built before recent changes: the changed tiles, drawn over it.
                     if (desiredLod > 0 && desiredLod <= MAX_STALE_OVERLAY_LEVEL) {
                         drawStaleOverlay(
@@ -2179,10 +2124,11 @@ public final class MapScreen extends Screen {
                     // Still loading: a coarser level (if any is at hand) as a backdrop, then the
                     // finer tiles already at hand over it. Zooming out, those are the tiles just
                     // shown, exact and up to date, so nothing flashes empty or out of date.
-                    drawCoarseFallback(
+                    Map2DTiles.drawCoarseFallback(
                             graphics,
                             store,
                             textures,
+                            surfaceKey(),
                             linearSampler,
                             desiredLod,
                             tx,
@@ -2191,6 +2137,9 @@ public final class MapScreen extends Screen {
                             sy0,
                             sx1,
                             sy1,
+                            mapAlpha,
+                            darkness(),
+                            new ScreenRectangle(0, top, width, Math.max(1, height - top)),
                             !sweeping);
                     if (desiredLod > 0) {
                         drawFinerFallback(
@@ -2265,11 +2214,7 @@ public final class MapScreen extends Screen {
             float x0,
             float y0,
             float x1,
-            float y1,
-            float u0,
-            float u1,
-            float v0,
-            float v1) {
+            float y1) {
         blitImage(
                 graphics,
                 MapLighting.PIPELINE,
@@ -2280,10 +2225,10 @@ public final class MapScreen extends Screen {
                 y0,
                 x1,
                 y1,
-                u0,
-                u1,
-                v0,
-                v1);
+                0.0F,
+                1.0F,
+                0.0F,
+                1.0F);
     }
 
     /**
@@ -2342,73 +2287,13 @@ public final class MapScreen extends Screen {
                 (float) (cx + wx0 * ppb),
                 (float) (cy + wz0 * ppb),
                 (float) (cx + (wx0 + blocks) * ppb),
-                (float) (cy + (wz0 + blocks) * ppb),
-                0.0F,
-                1.0F,
-                0.0F,
-                1.0F);
-    }
-
-    /** A color with its alpha scaled by {@link #mapAlpha}. */
-    private int fade(int argb) {
-        if (mapAlpha >= 0.999F) return argb;
-        int a = Math.round((argb >>> 24) * mapAlpha);
-        return (a << 24) | (argb & 0xFFFFFF);
-    }
-
-    private GpuTextureView resolveTileTexture(
-            MapTileStore store,
-            MapTileTextures textures,
-            int lod,
-            int tx,
-            int tz,
-            boolean closeUp,
-            boolean read) {
-        return Map2DTiles.resolveTileTexture(
-                store, textures, surfaceKey(), lod, tx, tz, closeUp, read);
+                (float) (cy + (wz0 + blocks) * ppb));
     }
 
     /** Finds the tiles of this dimension that are already in RAM, without loading any. */
     private MapTile.Tiles loadedTiles(MapTileStore store) {
         String dim = surfaceKey();
         return (tx, tz) -> store.peekLoadedTile(dim, tx, tz);
-    }
-
-    /**
-     * Draws an already-resident or GPU-cached coarser LOD tile as a placeholder while the target
-     * tile loads from disk. Never triggers extra disk loads for coarser levels when viewing LOD 0.
-     */
-    private void drawCoarseFallback(
-            GuiGraphicsExtractor graphics,
-            MapTileStore store,
-            MapTileTextures textures,
-            GpuSampler sampler,
-            int targetLod,
-            int tx,
-            int tz,
-            float sx0,
-            float sy0,
-            float sx1,
-            float sy1,
-            boolean read) {
-        int top = mapTop();
-        Map2DTiles.drawCoarseFallback(
-                graphics,
-                store,
-                textures,
-                surfaceKey(),
-                sampler,
-                targetLod,
-                tx,
-                tz,
-                sx0,
-                sy0,
-                sx1,
-                sy1,
-                mapAlpha,
-                darkness(),
-                new ScreenRectangle(0, top, width, Math.max(1, height - top)),
-                read);
     }
 
     /**
@@ -2513,16 +2398,9 @@ public final class MapScreen extends Screen {
             graphics.pose().popMatrix();
             return;
         }
-        int minCx =
-                Math.floorDiv((int) Math.floor(screenToWorldX(0, viewLogZoom, viewCenterX)), 16);
-        int maxCx =
-                Math.floorDiv(
-                        (int) Math.floor(screenToWorldX(width, viewLogZoom, viewCenterX)), 16);
-        int minCz =
-                Math.floorDiv((int) Math.floor(screenToWorldZ(top, viewLogZoom, viewCenterZ)), 16);
-        int maxCz =
-                Math.floorDiv(
-                        (int) Math.floor(screenToWorldZ(height, viewLogZoom, viewCenterZ)), 16);
+        int minCx = chunkXAt(0), maxCx = chunkXAt(width);
+        int minCz = chunkZAt(top);
+        int maxCz = chunkZAt(height);
         selectionPixels.clear();
         long visible = (long) (maxCx - minCx + 1) * (maxCz - minCz + 1);
         if (visible <= count) {
@@ -2595,23 +2473,9 @@ public final class MapScreen extends Screen {
             int maxX,
             int maxZ) {
         PendingRuns runs = area.pending();
-        int minCx =
-                Math.floorDiv((int) Math.floor(screenToWorldX(0, viewLogZoom, viewCenterX)), 16);
-        int maxCx =
-                Math.floorDiv(
-                        (int) Math.floor(screenToWorldX(width, viewLogZoom, viewCenterX)), 16);
-        int minCz =
-                Math.max(
-                        runs.minCz(),
-                        Math.floorDiv(
-                                (int) Math.floor(screenToWorldZ(top, viewLogZoom, viewCenterZ)),
-                                16));
-        int maxCz =
-                Math.min(
-                        runs.maxCz(),
-                        Math.floorDiv(
-                                (int) Math.floor(screenToWorldZ(height, viewLogZoom, viewCenterZ)),
-                                16));
+        int minCx = chunkXAt(0), maxCx = chunkXAt(width);
+        int minCz = Math.max(runs.minCz(), chunkZAt(top));
+        int maxCz = Math.min(runs.maxCz(), chunkZAt(height));
         if (minCx > maxCx || minCz > maxCz) return;
         double chunkPixels = Math.pow(2.0, viewLogZoom) * 16.0 * guiScale();
         int step = chunkPixels >= 1.0 ? 1 : (int) Math.ceil(1.0 / chunkPixels);
@@ -2857,8 +2721,7 @@ public final class MapScreen extends Screen {
                 graphics,
                 (float) onScreenPixel(exactX),
                 (float) onScreenPixel(exactY),
-                minecraft.player.getYRot(),
-                1.0F);
+                minecraft.player.getYRot());
     }
 
     /** Tools showing in the top-right group (sync joins only where the server offers it). */
@@ -3355,10 +3218,6 @@ public final class MapScreen extends Screen {
         return Component.translatable(Util.makeDescriptionId("biome", id)).getString();
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Waypoints
-    // ---------------------------------------------------------------------------------------
-
     private List<Waypoint> waypointsHere() {
         WaypointStore store = PocketClient.waypoints();
         if (store == null || dimension == null) return List.of();
@@ -3376,10 +3235,7 @@ public final class MapScreen extends Screen {
     }
 
     private double[] waypointScreenPos(Waypoint waypoint) {
-        if (mode3D || tilt3D > 0.02) {
-            return project3D(waypoint.x() + 0.5, waypoint.y(), waypoint.z() + 0.5);
-        }
-        return screenPos(waypoint.x() + 0.5, 0, waypoint.z() + 0.5);
+        return screenPos(waypoint.x() + 0.5, waypoint.y(), waypoint.z() + 0.5);
     }
 
     /** The waypoint whose marker is under the cursor, nearest first. */
@@ -3441,13 +3297,9 @@ public final class MapScreen extends Screen {
         return Math.hypot(dx, dy);
     }
 
-    /** Whether the waypoint named on the 2D map this frame shows its tag (1) or not (0). */
-    private float namedAlpha;
-
     /**
      * Waypoints on the flat map: a pin on each spot. Returns the one to name, nearest the cursor,
-     * whose tag shows while the cursor is near it ({@link #namedAlpha}); it is drawn last, over the
-     * player's arrow too.
+     * whose tag shows while the cursor is near it; it is drawn last, over the player's arrow too.
      */
     private Waypoint renderWaypoints2D(
             GuiGraphicsExtractor graphics,
@@ -3459,9 +3311,8 @@ public final class MapScreen extends Screen {
         if (here.isEmpty()) return null;
         boolean cursorOnMap = contextMenu == null && mouseY >= top;
         Waypoint named = hovered;
-        double namedDistance = 0.0;
         if (named == null && cursorOnMap) {
-            namedDistance = NAME_RANGE;
+            double namedDistance = NAME_RANGE;
             for (Waypoint waypoint : here) {
                 double d = cursorDistance(waypoint, waypointScreenPos(waypoint), mouseX, mouseY);
                 if (d < namedDistance) {
@@ -3470,18 +3321,19 @@ public final class MapScreen extends Screen {
                 }
             }
         }
-        namedAlpha = named != null ? 1.0F : 0.0F;
         for (Waypoint waypoint : here) {
-            if (waypoint != named) drawWaypoint2D(graphics, top, waypoint, 0.0F, false);
+            if (waypoint != named) drawWaypoint(graphics, top, waypoint, 0.0F, false, false);
         }
         return named;
     }
 
-    private void drawWaypoint2D(
+    /** Draws one marker with its tag, {@code lifted} above its spot in the 3D view. */
+    private void drawWaypoint(
             GuiGraphicsExtractor graphics,
             int top,
             Waypoint waypoint,
             float nameAlpha,
+            boolean lifted,
             boolean hover) {
         // Early in a 2D↔3D transition the camera already tilts, so points behind it have no
         // screen position.
@@ -3490,9 +3342,13 @@ public final class MapScreen extends Screen {
         if (pos[0] < -64 || pos[0] > width + 64 || pos[1] < top - 16 || pos[1] > height + 48) {
             return;
         }
-        // A little see-through at rest, solid with its tag near the cursor. Hidden in game:
-        // fainter on the map.
-        float alpha = (nameAlpha > 0.0F ? 1.0F : 0.85F) * (waypoint.visible() ? 1.0F : 0.55F);
+        float tagAlpha = nameAlpha * (waypoint.visible() ? 1.0F : 0.7F);
+        // On the flat map, a little see-through at rest, solid with its tag near the cursor.
+        // Hidden in game: fainter on the map.
+        float alpha =
+                lifted
+                        ? tagAlpha
+                        : (nameAlpha > 0.0F ? 1.0F : 0.85F) * (waypoint.visible() ? 1.0F : 0.55F);
         float x = (float) onScreenPixel(pos[0]);
         // Hovered, the tag tells how far it is and where.
         WaypointRenderer.drawWaypoint(
@@ -3503,12 +3359,12 @@ public final class MapScreen extends Screen {
                         PocketStyle.fit(font, waypoint.name(), 120),
                         hover ? distanceTo(waypoint) : null,
                         hover,
-                        nameAlpha * (waypoint.visible() ? 1.0F : 0.7F)),
+                        tagAlpha),
                 x,
                 (float) onScreenPixel(pos[1]),
                 1.0F,
                 alpha,
-                false,
+                lifted,
                 hover,
                 width - x);
         // Each marker over the ones before it, its symbol included.
@@ -3539,33 +3395,8 @@ public final class MapScreen extends Screen {
         if (here.isEmpty()) return;
         graphics.enableScissor(0, top, width, height);
         float appear = markersAppear3D();
-        for (Waypoint waypoint : here) {
-            double[] pos = waypointScreenPos(waypoint);
-            if (pos == null) continue;
-            if (pos[0] < -64 || pos[0] > width + 64 || pos[1] < top - 16 || pos[1] > height + 48) {
-                continue;
-            }
-            float alpha = appear * (waypoint.visible() ? 1.0F : 0.7F);
-            boolean hover = waypoint == hovered;
-            float x = (float) onScreenPixel(pos[0]);
-            WaypointRenderer.drawWaypoint(
-                    graphics,
-                    font,
-                    waypoint,
-                    new WaypointRenderer.Tag(
-                            PocketStyle.fit(font, waypoint.name(), 120),
-                            hover ? distanceTo(waypoint) : null,
-                            hover,
-                            alpha),
-                    x,
-                    (float) onScreenPixel(pos[1]),
-                    1.0F,
-                    alpha,
-                    true,
-                    hover,
-                    width - x);
-            graphics.nextStratum();
-        }
+        for (Waypoint waypoint : here)
+            drawWaypoint(graphics, top, waypoint, appear, true, waypoint == hovered);
         graphics.disableScissor();
     }
 
@@ -3622,8 +3453,7 @@ public final class MapScreen extends Screen {
                         MapContextMenu.COPY,
                         UiText.component("Copy coordinates"),
                         () -> {
-                            MapActions.copy(
-                                    minecraft,
+                            minecraft.keyboardHandler.setClipboard(
                                     MapActions.coordinates(
                                             waypoint.x(), waypoint.y(), waypoint.z()));
                             showNotice(UiText.component("Copied to clipboard"));
@@ -3732,8 +3562,7 @@ public final class MapScreen extends Screen {
                         UiText.component("Copy coordinates"),
                         // Like the title, no made-up height: "~" keeps the player's own.
                         () -> {
-                            MapActions.copy(
-                                    minecraft,
+                            minecraft.keyboardHandler.setClipboard(
                                     MapActions.coordinates(target.x, target.y, target.z));
                             showNotice(UiText.component("Copied to clipboard"));
                         }));
@@ -3777,7 +3606,8 @@ public final class MapScreen extends Screen {
                         UiText.component("Copy bounds"),
                         () -> {
                             int[] height = worldHeight(dim);
-                            MapActions.copy(minecraft, extent.box(height[0], height[1]));
+                            minecraft.keyboardHandler.setClipboard(
+                                    extent.box(height[0], height[1]));
                             showNotice(UiText.component("Copied to clipboard"));
                         }));
         MapClientService map = PocketClient.map();
@@ -4034,10 +3864,6 @@ public final class MapScreen extends Screen {
         return new Target(bx, y, bz);
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Scan heatmap
-    // ---------------------------------------------------------------------------------------
-
     private void renderHeatmap(GuiGraphicsExtractor graphics, int top, double ppb) {
         if (!heatmapOn) return;
         BlockScanner scans = PocketClient.scans();
@@ -4065,7 +3891,7 @@ public final class MapScreen extends Screen {
         }
         if (heatmap.total() == 0) return;
         // The map steps back so the scan results read clearly over any terrain.
-        graphics.fill(0, top, width, height, fade(HEAT_DIM));
+        graphics.fill(0, top, width, height, fadeColor(HEAT_DIM, mapAlpha));
         // No image where the part shown holds none of the blocks.
         GpuTextureView view = heatmap.view();
         if (view == null) return;

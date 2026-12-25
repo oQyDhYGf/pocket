@@ -11,18 +11,21 @@ final class MinimapHudTest {
     void projectsNorthUpRelativeToCenter() {
         MinimapHud.Rect frame = new MinimapHud.Rect(9, 9, 96);
         // Player at center maps to frame center.
-        MinimapHud.Point center = MinimapHud.project(100, 200, 100, 200, 1.0, frame);
+        MinimapHud.Point center =
+                MinimapHud.projectClamped(100, 200, 100, 200, 1.0, frame, 0.0, 0.0, false);
         assertEquals(57.0, center.x(), 1e-9);
         assertEquals(57.0, center.y(), 1e-9);
         assertFalse(center.clamped());
 
         // East (+X) moves right; north (-Z) moves up.
-        MinimapHud.Point eastNorth = MinimapHud.project(120, 180, 100, 200, 2.0, frame);
+        MinimapHud.Point eastNorth =
+                MinimapHud.projectClamped(120, 180, 100, 200, 2.0, frame, 0.0, 0.0, false);
         assertEquals(67.0, eastNorth.x(), 1e-9);
         assertEquals(47.0, eastNorth.y(), 1e-9);
 
         // Zoomed in (0.5 blocks/px = 2 px/block) doubles screen displacement.
-        MinimapHud.Point zoomedIn = MinimapHud.project(110, 205, 100, 200, 0.5, frame);
+        MinimapHud.Point zoomedIn =
+                MinimapHud.projectClamped(110, 205, 100, 200, 0.5, frame, 0.0, 0.0, false);
         assertEquals(77.0, zoomedIn.x(), 1e-9);
         assertEquals(67.0, zoomedIn.y(), 1e-9);
     }
@@ -37,34 +40,40 @@ final class MinimapHudTest {
         double maxY = frame.bottom() - inset;
 
         // Inside the inset remains unclamped.
-        MinimapHud.Point inside = MinimapHud.projectClamped(20, -15, 0, 0, 1.0, frame, inset);
+        MinimapHud.Point inside =
+                MinimapHud.projectClamped(20, -15, 0, 0, 1.0, frame, inset, 0.0, false);
         assertFalse(inside.clamped());
         assertEquals(frame.centerX() + 20, inside.x(), 1e-9);
         assertEquals(frame.centerY() - 15, inside.y(), 1e-9);
 
         // Cardinal directions hit the exact inset edge centers.
-        MinimapHud.Point north = MinimapHud.projectClamped(0, -500, 0, 0, 1.0, frame, inset);
+        MinimapHud.Point north =
+                MinimapHud.projectClamped(0, -500, 0, 0, 1.0, frame, inset, 0.0, false);
         assertTrue(north.clamped());
         assertEquals(frame.centerX(), north.x(), 1e-9);
         assertEquals(minY, north.y(), 1e-9);
 
-        MinimapHud.Point east = MinimapHud.projectClamped(500, 0, 0, 0, 1.0, frame, inset);
+        MinimapHud.Point east =
+                MinimapHud.projectClamped(500, 0, 0, 0, 1.0, frame, inset, 0.0, false);
         assertTrue(east.clamped());
         assertEquals(maxX, east.x(), 1e-9);
         assertEquals(frame.centerY(), east.y(), 1e-9);
 
-        MinimapHud.Point south = MinimapHud.projectClamped(0, 500, 0, 0, 1.0, frame, inset);
+        MinimapHud.Point south =
+                MinimapHud.projectClamped(0, 500, 0, 0, 1.0, frame, inset, 0.0, false);
         assertTrue(south.clamped());
         assertEquals(frame.centerX(), south.x(), 1e-9);
         assertEquals(maxY, south.y(), 1e-9);
 
-        MinimapHud.Point west = MinimapHud.projectClamped(-500, 0, 0, 0, 1.0, frame, inset);
+        MinimapHud.Point west =
+                MinimapHud.projectClamped(-500, 0, 0, 0, 1.0, frame, inset, 0.0, false);
         assertTrue(west.clamped());
         assertEquals(minX, west.x(), 1e-9);
         assertEquals(frame.centerY(), west.y(), 1e-9);
 
         // Non-cardinal bearing stays proportional instead of snapping into the corner.
-        MinimapHud.Point angled = MinimapHud.projectClamped(200, 100, 0, 0, 1.0, frame, inset);
+        MinimapHud.Point angled =
+                MinimapHud.projectClamped(200, 100, 0, 0, 1.0, frame, inset, 0.0, false);
         assertTrue(angled.clamped());
         assertEquals(maxX, angled.x(), 1e-9);
         assertEquals(frame.centerY() + (frame.size() * 0.5 - inset) * 0.5, angled.y(), 1e-9);
@@ -141,19 +150,20 @@ final class MinimapHudTest {
     @Test
     void computesTileRangesAndViewportAcrossNegativeBoundaries() {
         // Centered at 0 with 96 px at 1 block/px covers [-48, 48] -> tiles [-1, 0] on both axes.
-        int[] aroundOrigin = MinimapHud.tileRange(0.0, 0.0, 1.0, 96, 0);
+        int[] aroundOrigin = MinimapHud.tileRange(0.0, 0.0, 1.0, 96, 0, false, false);
         assertArrayEquals(new int[] {-1, 0, -1, 0}, aroundOrigin);
 
         // LOD 1 tiles span 1024 blocks; centered at 512 with half-span 48 covers [464, 560].
-        int[] lod1 = MinimapHud.tileRange(512.0, 512.0, 1.0, 96, 1);
+        int[] lod1 = MinimapHud.tileRange(512.0, 512.0, 1.0, 96, 1, false, false);
         assertArrayEquals(new int[] {0, 0, 0, 0}, lod1);
 
         // Centered at 1024 with half-span 48 spans tiles [0, 1] at LOD 1.
-        int[] lod1Cross = MinimapHud.tileRange(1024.0, -1024.0, 1.0, 96, 1);
+        int[] lod1Cross = MinimapHud.tileRange(1024.0, -1024.0, 1.0, 96, 1, false, false);
         assertArrayEquals(new int[] {0, 1, -2, -1}, lod1Cross);
 
         MapTileStore.Viewport vp =
-                MinimapHud.viewport("minecraft:the_nether#caves", 10.0, -20.0, 2.0, 96, 1);
+                MinimapHud.viewport(
+                        "minecraft:the_nether#caves", 10.0, -20.0, 2.0, 96, 1, false, false);
         assertEquals("minecraft:the_nether#caves", vp.dimension());
         assertEquals(10.0, vp.centerX());
         assertEquals(-20.0, vp.centerZ());

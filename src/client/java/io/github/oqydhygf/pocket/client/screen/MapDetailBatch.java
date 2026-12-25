@@ -60,7 +60,7 @@ final class MapDetailBatch implements GuiElementRenderState {
         this.textures = textures;
         this.area = area;
         this.scale = scale;
-        this.alpha = Math.clamp(alpha, 0, 255);
+        this.alpha = alpha;
     }
 
     /** Adds a chunk's mesh, its north-west corner at {@code (x, y)} on screen. */
@@ -83,10 +83,6 @@ final class MapDetailBatch implements GuiElementRenderState {
             if (mesh.vertices() > 0) return false;
         }
         return true;
-    }
-
-    int meshes() {
-        return meshes.size();
     }
 
     @Override

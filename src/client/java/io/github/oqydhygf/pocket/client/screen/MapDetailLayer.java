@@ -18,6 +18,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.data.AtlasIds;
+import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -52,10 +53,6 @@ final class MapDetailLayer {
     // Time a frame may spend building meshes: the chunks nearest the center are built first, and
     // the rest on the next frames, the map's image showing under them meanwhile.
     private static final long BUILD_BUDGET_NANOS = 4_000_000L;
-
-    // Darkness is drawn into the meshes in this many steps, so a dusk does not rebuild them all
-    // every frame (meanwhile they are drawn as they were).
-    private static final int DARKNESS_STEPS = 32;
 
     private final MapDetailBatch[] batches = {new MapDetailBatch(), new MapDetailBatch()};
     private int batchIndex;
@@ -150,7 +147,7 @@ final class MapDetailLayer {
         } catch (RuntimeException exception) {
             return;
         }
-        float steppedDarkness = Math.round(darkness * DARKNESS_STEPS) / (float) DARKNESS_STEPS;
+        float steppedDarkness = MapLighting.stage(darkness);
         Look current = new Look(surfaceKey, colorizer, look, atlas);
         if (!current.equals(builtWith)) {
             meshes.clear();
@@ -172,8 +169,8 @@ final class MapDetailLayer {
         for (long chunk :
                 chunksNearestFirst(
                         minBx >> 4, maxBx >> 4, minBz >> 4, maxBz >> 4, viewCenterX, viewCenterZ)) {
-            int cx = (int) (chunk >> 32);
-            int cz = (int) chunk;
+            int cx = ChunkPos.getX(chunk);
+            int cz = ChunkPos.getZ(chunk);
             MapTile tile =
                     store.peekLoadedTile(surfaceKey, MapTile.tileCoord(cx), MapTile.tileCoord(cz));
             if (tile == null) continue;
@@ -207,13 +204,15 @@ final class MapDetailLayer {
                     (float) (cxScreen + ((cx << 4) - viewCenterX) * ppb),
                     (float) (cyScreen + ((cz << 4) - viewCenterZ) * ppb));
         }
-        evictMeshes();
+        evictMeshes(meshes, MAX_MESHES, frame);
         if (!batch.isEmpty()) {
             ((GuiGraphicsExtractorAccessor) graphics).pocket$guiRenderState().addGuiElement(batch);
         }
     }
 
-    /** The chunks of a range, by {@link #chunkKey}, nearest {@code (x, z)} (in blocks) first. */
+    /**
+     * The chunks of a range, by {@link ChunkPos#pack}, nearest {@code (x, z)} (in blocks) first.
+     */
     static long[] chunksNearestFirst(
             int minCx, int maxCx, int minCz, int maxCz, double x, double z) {
         int count = (maxCx - minCx + 1) * (maxCz - minCz + 1);
@@ -226,18 +225,13 @@ final class MapDetailLayer {
                 double dz = (cz << 4) + 8 - z;
                 // Distance in the high bits, the place in the range in the low ones.
                 order[i] = (long) Math.min(Integer.MAX_VALUE, dx * dx + dz * dz) << 32 | i;
-                chunks[i] = chunkKey(cx, cz);
+                chunks[i] = ChunkPos.pack(cx, cz);
             }
         }
         Arrays.sort(order);
         long[] sorted = new long[count];
         for (int k = 0; k < count; k++) sorted[k] = chunks[(int) order[k]];
         return sorted;
-    }
-
-    /** A chunk as one number: its x in the high half, its z in the low one. */
-    static long chunkKey(int cx, int cz) {
-        return (long) cx << 32 | (cz & 0xFFFFFFFFL);
     }
 
     /**
@@ -319,11 +313,6 @@ final class MapDetailLayer {
         }
     }
 
-    /** Drops the meshes of chunks not drawn lately, beyond {@link #MAX_MESHES}. */
-    private void evictMeshes() {
-        evictMeshes(meshes, MAX_MESHES, frame);
-    }
-
     /**
      * Drops least-recently-used meshes beyond {@code cap}, never dropping those from {@code frame}.
      */
@@ -334,25 +323,10 @@ final class MapDetailLayer {
         for (MapDetailMesh mesh : meshes.values()) used[i++] = mesh.lastUsedFrame;
         Arrays.sort(used);
         long oldestKept = used[used.length - cap];
-        int excess = meshes.size() - cap;
+        meshes.values().removeIf(mesh -> mesh.lastUsedFrame < oldestKept);
+        if (oldestKept == frame) return;
         var it = meshes.values().iterator();
-        while (excess > 0 && it.hasNext()) {
-            MapDetailMesh mesh = it.next();
-            if (mesh.lastUsedFrame < oldestKept && mesh.lastUsedFrame < frame) {
-                it.remove();
-                excess--;
-            }
-        }
-        if (excess > 0) {
-            it = meshes.values().iterator();
-            while (excess > 0 && it.hasNext()) {
-                MapDetailMesh mesh = it.next();
-                if (mesh.lastUsedFrame == oldestKept && mesh.lastUsedFrame < frame) {
-                    it.remove();
-                    excess--;
-                }
-            }
-        }
+        while (meshes.size() > cap) if (it.next().lastUsedFrame == oldestKept) it.remove();
     }
 
     /**
@@ -535,15 +509,13 @@ final class MapDetailLayer {
     }
 
     /**
-     * Draws the layers of one column's square, each over the ones before: {@link #at} moves it to a
-     * column. Shades are opaque gray multipliers, and corners the column's corner brightnesses
-     * ({@link SurfaceData#reliefCorners}) from {@code cornerOff}. Everything drawn is lit by the
-     * column's block light.
+     * Draws the layers of one column's square, in blocks and at full strength (the view scales the
+     * mesh and the fade fades it), each over the ones before: {@link #at} moves it to a column.
+     * Shades are opaque gray multipliers, and corners the column's corner brightnesses ({@link
+     * SurfaceData#reliefCorners}) from {@code cornerOff}. Everything drawn is lit by the column's
+     * block light.
      */
     private static final class Cell {
-        // Meshes are built in blocks, at full strength: the view scales them, the fade fades them.
-        private final double ppb = 1.0;
-        private final int alpha = 255;
         private final MapDetailMesh batch;
         private final BlockAppearance look;
         private final float[] plain;
@@ -581,8 +553,8 @@ final class MapDetailLayer {
 
         /** Covers the column with an opaque {@code color}, {@code share} (0 to 1) of the way. */
         void fill(int color, float share) {
-            int a = Math.round(alpha * share);
-            rect(ox, oy, ox + ppb, oy + ppb, (a << 24) | (lit(color) & 0xFFFFFF));
+            int a = Math.round(255 * share);
+            rect(ox, oy, ox + 1, oy + 1, (a << 24) | (lit(color) & 0xFFFFFF));
         }
 
         /**
@@ -648,11 +620,11 @@ final class MapDetailLayer {
                     int shade = 0xFF000000 | level << 16 | level << 8 | level;
                     int color = lit(tinted ? TexturedColorizer.multiply(tint, shade) : shade);
                     batch.vertex(
-                            (float) (ox + c[v * 4] * ppb),
-                            (float) (oy + c[v * 4 + 1] * ppb),
+                            (float) (ox + c[v * 4]),
+                            (float) (oy + c[v * 4 + 1]),
                             c[v * 4 + 2],
                             c[v * 4 + 3],
-                            (alpha << 24) | (color & 0xFFFFFF));
+                            color);
                 }
             }
         }
@@ -664,13 +636,10 @@ final class MapDetailLayer {
             int hash = bx * 73_856_093 ^ bz * 19_349_663;
             double dx = (((hash >>> 4) & 7) - 3.5) / 16.0 * 0.8;
             double dz = (((hash >>> 8) & 7) - 3.5) / 16.0 * 0.8;
-            int color =
-                    (alpha << 24)
-                            | (lit(TexturedColorizer.multiply(look.accentColor(state), shade))
-                                    & 0xFFFFFF);
-            double px = ppb / 16.0;
-            double x0 = ox + (0.5 + dx) * ppb;
-            double y0 = oy + (0.5 + dz) * ppb;
+            int color = lit(TexturedColorizer.multiply(look.accentColor(state), shade));
+            double px = 1 / 16.0;
+            double x0 = ox + 0.5 + dx;
+            double y0 = oy + 0.5 + dz;
             // A plus of two rectangles reads as a round blossom at any size.
             rect(x0 - 3 * px, y0 - 2 * px, x0 + 3 * px, y0 + 2 * px, color);
             rect(x0 - 2 * px, y0 - 3 * px, x0 + 2 * px, y0 - 2 * px, color);

@@ -93,9 +93,4 @@ final class MapActions {
         }
         return parts.length == 3 ? values : new double[] {values[0], Double.NaN, values[1]};
     }
-
-    /** Copies text to the clipboard. */
-    static void copy(Minecraft client, String text) {
-        client.keyboardHandler.setClipboard(text);
-    }
 }

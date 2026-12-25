@@ -196,14 +196,8 @@ final class MapContextMenu {
                             : !item.enabled
                                     ? PocketStyle.FAINT
                                     : item.danger() ? DANGER_TEXT : PocketStyle.TEXT;
-            int iconColor =
-                    confirming
-                            ? PocketStyle.ON_FILL
-                            : !item.enabled
-                                    ? PocketStyle.FAINT
-                                    : item.danger()
-                                            ? DANGER_TEXT
-                                            : i == hovered ? PocketStyle.TEXT : PocketStyle.MUTED;
+            // A plain item's icon stays muted until hovered.
+            int iconColor = color == PocketStyle.TEXT && i != hovered ? PocketStyle.MUTED : color;
             Component label = confirming ? item.confirm : item.label;
             graphics.blitSprite(
                     RenderPipelines.GUI_TEXTURED,
