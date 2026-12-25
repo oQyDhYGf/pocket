@@ -26,13 +26,16 @@ public final class ScanStore implements AutoCloseable {
     /** Per-world library capacity shared by scan creation and the file format. */
     public static final int MAX_SAVED_SCANS = 1024;
 
+    public static final long ENTRY_HEADROOM = 10_000;
+    public static final long BYTE_HEADROOM = 2L * 1024 * 1024;
+
     /**
      * Estimated file usage at which scans stop growing. The headroom below the file format's hard
      * limits absorbs one tick of growth, so a world's library always remains saveable.
      */
-    public static final long STORAGE_ENTRY_LIMIT = ScanFile.MAX_ENTRIES - 10_000;
+    public static final long STORAGE_ENTRY_LIMIT = ScanFile.MAX_ENTRIES - ENTRY_HEADROOM;
 
-    public static final long STORAGE_BYTE_LIMIT = ScanFile.MAX_DECODED_BYTES - 2L * 1024 * 1024;
+    public static final long STORAGE_BYTE_LIMIT = ScanFile.MAX_DECODED_BYTES - BYTE_HEADROOM;
 
     public enum SaveStatus {
         QUEUED,

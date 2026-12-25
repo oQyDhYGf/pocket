@@ -261,6 +261,8 @@ public final class BlockScanner {
         synchronize(client);
         if (active == null || !active.key.equals(id.world) || !active.scans.containsKey(id.scan))
             return;
+        boolean added = !active.colors.getOrDefault(id.scan, Map.of()).containsKey(block);
+        if (added && !hasRoomForColor()) return;
         Integer previous =
                 active.colors
                         .computeIfAbsent(id.scan, ignored -> new HashMap<>())
@@ -271,6 +273,16 @@ public final class BlockScanner {
                 .forEach(key -> geometry.add(new Geometry(active, id.scan, key)));
         active.persistence.changed();
         active.persistence.requestSave();
+    }
+
+    /**
+     * Colors stay editable while scans are paused for storage, using at most half of the headroom
+     * left below the file format's limits, so the library can still be saved.
+     */
+    private boolean hasRoomForColor() {
+        long[] used = storageUsage();
+        return used[0] - entryLimit < ScanStore.ENTRY_HEADROOM / 2
+                && used[1] - byteLimit < ScanStore.BYTE_HEADROOM / 2;
     }
 
     /** The color of a scan's area: its own, or the scan area color setting. */

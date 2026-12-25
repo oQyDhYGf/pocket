@@ -1051,6 +1051,29 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                                     scanner.savedScans(client).getFirst().marks() == 17 * 21
                                             && !scanner.savedScans(client).getFirst().stopped(),
                                     "Freed storage must resume the paused area to completion"));
+            context.runOnClient(
+                    client -> {
+                        var id = scanner.savedScans(client).getFirst().id();
+                        String stone = "minecraft:stone";
+                        int unset = scanner.color(id, stone);
+                        long[] used = scanner.storageUsage();
+                        scanner.storageLimits(used[0] - ScanStore.ENTRY_HEADROOM, Long.MAX_VALUE);
+                        scanner.setColor(client, id, stone, 0xFF123456);
+                        check(
+                                scanner.color(id, stone) == unset,
+                                "A new color must not push the library past the file format's limit");
+                        scanner.storageLimits(used[0], Long.MAX_VALUE);
+                        scanner.setColor(client, id, stone, 0xFF123456);
+                        check(
+                                scanner.color(id, stone) == 0xFF123456,
+                                "Colors must stay editable while scans are paused for storage");
+                        scanner.storageLimits(used[0] - ScanStore.ENTRY_HEADROOM, Long.MAX_VALUE);
+                        scanner.setColor(client, id, stone, 0xFF654321);
+                        check(
+                                scanner.color(id, stone) == 0xFF654321,
+                                "A color that is already saved must always be editable");
+                        scanner.storageLimits(Long.MAX_VALUE, Long.MAX_VALUE);
+                    });
             // A scan of loaded chunks has no area to resume: cut short, it reads as stopped.
             BlockScanner.ScanId[] loaded = new BlockScanner.ScanId[1];
             context.runOnClient(
