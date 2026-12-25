@@ -2,8 +2,6 @@ package io.github.oqydhygf.pocket.client.render;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.vertex.PoseStack;
-import java.util.ArrayList;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.pip.PictureInPictureRenderer;
 import net.minecraft.client.renderer.BiomeColors;
@@ -89,54 +87,30 @@ public final class ModelPreviewRenderer extends PictureInPictureRenderer<ModelPr
         Matrix4f transform = new Matrix4f(poseStack.last().pose());
         float half = Math.max(1, Math.round(guiScale * 0.6F)) / 2.0F;
         float lift = 2.0F * Math.max(1, guiScale);
-        List<float[]> quads = new ArrayList<>();
-        List<Integer> colors = new ArrayList<>();
-        Vector3f a = new Vector3f(), b = new Vector3f();
-        for (var line : state.lines()) {
-            transform.transformPosition(
-                    (float) line.from().x, (float) line.from().y, (float) line.from().z, a);
-            transform.transformPosition(
-                    (float) line.to().x, (float) line.to().y, (float) line.to().z, b);
-            // Edges lie exactly on the model's faces; lift them a hair toward the viewer.
-            a.z += lift;
-            b.z += lift;
-            float dx = b.x - a.x, dy = b.y - a.y;
-            float length = (float) Math.hypot(dx, dy);
-            // Seen end-on, an edge is a dot.
-            float ux = length < 1.0E-4F ? 1 : dx / length, uy = length < 1.0E-4F ? 0 : dy / length;
-            float nx = -uy * half, ny = ux * half;
-            float ex = ux * half, ey = uy * half;
-            quads.add(
-                    new float[] {
-                        a.x - ex + nx,
-                        a.y - ey + ny,
-                        a.z,
-                        a.x - ex - nx,
-                        a.y - ey - ny,
-                        a.z,
-                        b.x + ex - nx,
-                        b.y + ey - ny,
-                        b.z,
-                        b.x + ex + nx,
-                        b.y + ey + ny,
-                        b.z
-                    });
-            colors.add(line.color());
-        }
         collector.submitCustomGeometry(
                 new PoseStack(),
                 RenderTypes.debugQuads(),
                 (pose, consumer) -> {
-                    for (int i = 0; i < quads.size(); i++) {
-                        float[] quad = quads.get(i);
-                        int color = colors.get(i);
-                        for (int corner = 0; corner < 4; corner++)
-                            consumer.addVertex(
-                                            pose,
-                                            quad[corner * 3],
-                                            quad[corner * 3 + 1],
-                                            quad[corner * 3 + 2])
-                                    .setColor(color);
+                    Vector3f a = new Vector3f(), b = new Vector3f();
+                    for (var line : state.lines()) {
+                        transform.transformPosition(line.from().toVector3f(), a);
+                        transform.transformPosition(line.to().toVector3f(), b);
+                        // Edges lie exactly on the model's faces; lift them a hair toward the
+                        // viewer.
+                        a.z += lift;
+                        b.z += lift;
+                        float dx = b.x - a.x, dy = b.y - a.y;
+                        float length = (float) Math.hypot(dx, dy);
+                        // Seen end-on, an edge is a dot.
+                        float ux = length < 1.0E-4F ? 1 : dx / length;
+                        float uy = length < 1.0E-4F ? 0 : dy / length;
+                        float nx = -uy * half, ny = ux * half;
+                        float ex = ux * half, ey = uy * half;
+                        int color = line.color();
+                        consumer.addVertex(pose, a.x - ex + nx, a.y - ey + ny, a.z).setColor(color);
+                        consumer.addVertex(pose, a.x - ex - nx, a.y - ey - ny, a.z).setColor(color);
+                        consumer.addVertex(pose, b.x + ex - nx, b.y + ey - ny, b.z).setColor(color);
+                        consumer.addVertex(pose, b.x + ex + nx, b.y + ey + ny, b.z).setColor(color);
                     }
                 });
     }
