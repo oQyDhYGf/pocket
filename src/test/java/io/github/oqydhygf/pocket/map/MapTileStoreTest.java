@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.map;
 
+import static io.github.oqydhygf.pocket.map.MapFixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
@@ -14,18 +15,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 final class MapTileStoreTest {
     @TempDir Path tempDir;
-
-    private static byte[] solidColors(MapColor color) {
-        byte[] arr = new byte[SurfaceData.COLUMNS];
-        Arrays.fill(arr, color.getPackedId(MapColor.Brightness.NORMAL));
-        return arr;
-    }
-
-    private static short[] flatHeights(short y) {
-        short[] arr = new short[SurfaceData.COLUMNS];
-        Arrays.fill(arr, y);
-        return arr;
-    }
 
     @Test
     void tileFileRoundTripPreservesChunksAndStampsButNotRemovedChunks() throws Exception {
@@ -156,25 +145,13 @@ final class MapTileStoreTest {
 
             // Dropped from RAM and read again, it holds what it did: same revision.
             store.saveDirtyAsync(Integer.MAX_VALUE);
-            for (int i = 1; i <= 200 && store.peekLoadedTile(dim, 0, 0) != null; i++) {
-                store.advanceEpoch();
-                store.advanceEpoch();
-                store.putChunk(dim, i * 32, 64, grass, 0, h64, 0, 1L);
-                awaitTile(store, dim, i, 2);
-            }
-            assertNull(store.peekLoadedTile(dim, 0, 0), "evicted");
+            evictOrigin(store, dim, 1);
             store.flush();
             MapTile reloaded = awaitTile(store, dim, 0, 0);
             assertEquals(third, store.revision(key));
 
             // Changed while it was away (a chunk stashed while it loads): a new revision.
-            for (int i = 201; i <= 400 && store.peekLoadedTile(dim, 0, 0) != null; i++) {
-                store.advanceEpoch();
-                store.advanceEpoch();
-                store.putChunk(dim, i * 32, 64, grass, 0, h64, 0, 1L);
-                awaitTile(store, dim, i, 2);
-            }
-            assertNull(store.peekLoadedTile(dim, 0, 0), "evicted again");
+            evictOrigin(store, dim, 201);
             store.flush();
             store.putChunk(dim, 6, 6, stone, 0, h64, 0, 4L);
             assertNotNull(reloaded);
@@ -213,13 +190,7 @@ final class MapTileStoreTest {
             long drawnEdge = store.edgeRevision(dim, 0, 0);
 
             store.saveDirtyAsync(Integer.MAX_VALUE);
-            for (int i = 1; i <= 200 && store.peekLoadedTile(dim, 0, 0) != null; i++) {
-                store.advanceEpoch();
-                store.advanceEpoch();
-                store.putChunk(dim, i * 32, 64, grass, 0, h64, 0, 1L);
-                awaitTile(store, dim, i, 2);
-            }
-            assertNull(store.peekLoadedTile(dim, 0, 0), "evicted");
+            evictOrigin(store, dim, 1);
             store.flush();
 
             // Read again with nothing waiting on it, then changed before anyone asks its revision.
@@ -230,8 +201,79 @@ final class MapTileStoreTest {
         }
     }
 
+    /** Fills the store with other tiles, from {@code first} on, until tile (0, 0) is dropped. */
+    private static void evictOrigin(MapTileStore store, String dim, int first)
+            throws InterruptedException {
+        for (int i = first; i < first + 200 && store.peekLoadedTile(dim, 0, 0) != null; i++) {
+            store.advanceEpoch();
+            store.advanceEpoch();
+            store.putChunk(
+                    dim,
+                    i * 32,
+                    64,
+                    solidColors(MapColor.GRASS),
+                    0,
+                    flatHeights((short) 64),
+                    0,
+                    1L);
+            awaitTile(store, dim, i, 2);
+        }
+        assertNull(store.peekLoadedTile(dim, 0, 0), "evicted");
+    }
+
     @Test
-    void viewReadsGoNearestFirstAndAreDroppedOnceOutOfView() throws Exception {
+    void viewReadsGoNearestFirst() throws Exception {
+        String dim = "minecraft:overworld";
+        byte[] grass = solidColors(MapColor.GRASS);
+        short[] h64 = flatHeights((short) 64);
+        long cap = 64L * 1024 * 1024;
+        // Each tile has a biome of its own, which tells the reads apart.
+        SurfaceNames.Biomes byTile =
+                new SurfaceNames.Biomes() {
+                    @Override
+                    public int id(String name) {
+                        return Integer.parseInt(name.substring("test:tile".length()));
+                    }
+
+                    @Override
+                    public String name(int id) {
+                        return "test:tile" + id;
+                    }
+                };
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "nearest", cap, msg -> fail(msg), BLOCKS, byTile)) {
+            for (int tx = 0; tx < 6; tx++) {
+                int[] blocks = solidBlocks(1, tx + 1);
+                store.putChunk(dim, tx * 32, 0, grass, 0, h64, 0, blocks, null, 0, null, 1L);
+            }
+            store.flush();
+        }
+        HeldReaders held = new HeldReaders();
+        try (MapTileStore store =
+                new MapTileStore(tempDir, "nearest", cap, msg -> fail(msg), BLOCKS, held)) {
+            try {
+                store.requestTileAsync(dim, 0, 0, 0);
+                store.requestTileAsync(dim, 0, 1, 0);
+                held.awaitReading(2);
+                // A view centered on tile 3, asked for from the far side in.
+                store.setViewport(new MapTileStore.Viewport(dim, 3 * 512 + 256, 256, 1200, 200));
+                for (int tx = 5; tx >= 3; tx--) store.requestViewTileAsync(dim, 0, tx, 0);
+                assertEquals(3, store.queuedReads());
+                for (int next = 0; next < 3; next++) {
+                    held.releaseOne();
+                    held.awaitReading(1);
+                }
+                assertEquals(
+                        List.of("test:tile4", "test:tile5", "test:tile6"),
+                        held.names.subList(2, 5));
+            } finally {
+                held.release();
+            }
+        }
+    }
+
+    @Test
+    void viewReadsAreDroppedOnceOutOfView() throws Exception {
         String dim = "minecraft:overworld";
         byte[] grass = solidColors(MapColor.GRASS);
         short[] h64 = flatHeights((short) 64);
@@ -249,12 +291,9 @@ final class MapTileStoreTest {
             store.setViewport(new MapTileStore.Viewport(dim, 256, 256, 600, 400));
             for (int tx = 40; tx < 44; tx++) store.requestViewTileAsync(dim, 0, tx, 0);
             store.requestViewTileAsync(dim, 0, 0, 0);
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while ((store.isLoading(dim, 0, 0, 0) || store.isLoading(dim, 0, 40, 0))
-                    && System.nanoTime() < deadline) {
-                store.drainCompleted();
-                Thread.sleep(2);
-            }
+            drainUntil(
+                    store,
+                    () -> !(store.isLoading(dim, 0, 0, 0) || store.isLoading(dim, 0, 40, 0)));
             assertNotNull(store.getLoadedTile(dim, 0, 0), "in view: read");
             for (int tx = 40; tx < 44; tx++) {
                 assertNull(store.peekLoadedTile(dim, tx, 0), "out of view: not read");
@@ -313,61 +352,24 @@ final class MapTileStoreTest {
         short[] h64 = flatHeights((short) 64);
         int[] blocks = new int[SurfaceData.COLUMNS];
         Arrays.fill(blocks, SurfaceData.packBlock(1, 1));
-        SurfaceNames.Blocks testBlocks =
-                new SurfaceNames.Blocks() {
-                    @Override
-                    public String name(int stateId) {
-                        return stateId == 1 ? "test:stone" : "";
-                    }
-
-                    @Override
-                    public int id(String name) {
-                        return "test:stone".equals(name) ? 1 : 0;
-                    }
-
-                    @Override
-                    public int mapColor(int stateId) {
-                        return 0;
-                    }
-                };
-        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
         String world = "singleplayer:/tmp/zoom-out-drops-fine";
         try (MapTileStore store =
                 new MapTileStore(
-                        tempDir, world, 64L * 1024 * 1024, msg -> fail(msg), testBlocks, named)) {
+                        tempDir, world, 64L * 1024 * 1024, msg -> fail(msg), BLOCKS, PLAINS)) {
             for (int tx = 0; tx < 4; tx++) {
                 store.putChunk(dim, tx * 32, 0, grass, 0, h64, 0, blocks, null, 0, null, 1L);
             }
             store.flush();
         }
-        var reading = new java.util.concurrent.CountDownLatch(2);
-        var release = new java.util.concurrent.CountDownLatch(1);
-        SurfaceNames.Biomes held =
-                new SurfaceNames.Biomes() {
-                    @Override
-                    public int id(String name) {
-                        reading.countDown();
-                        try {
-                            release.await();
-                        } catch (InterruptedException exception) {
-                            Thread.currentThread().interrupt();
-                        }
-                        return 1;
-                    }
-
-                    @Override
-                    public String name(int id) {
-                        return "minecraft:plains";
-                    }
-                };
+        HeldReaders held = new HeldReaders();
         try (MapTileStore store =
                 new MapTileStore(
-                        tempDir, world, 64L * 1024 * 1024, msg -> fail(msg), testBlocks, held)) {
+                        tempDir, world, 64L * 1024 * 1024, msg -> fail(msg), BLOCKS, held)) {
             try {
                 // Hold both reader threads so subsequent reads wait in readQueue.
                 store.requestTileAsync(dim, 0, 0, 0);
                 store.requestTileAsync(dim, 0, 1, 0);
-                assertTrue(reading.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                held.awaitReading(2);
 
                 // Queue level-0 view reads at the center, plus a background read and a LOD-3 read.
                 store.setViewport(new MapTileStore.Viewport(dim, 1280, 256, 2000, 2000));
@@ -386,22 +388,10 @@ final class MapTileStoreTest {
                 assertTrue(store.isLoading(dim, 0, 3, 0), "background read kept");
                 assertTrue(store.isLoading(dim, 3, 0, 0), "target-level read kept");
             } finally {
-                release.countDown();
+                held.release();
             }
             store.setViewport(null);
         }
-    }
-
-    private static MapTile awaitTile(MapTileStore store, String dim, int tx, int tz)
-            throws InterruptedException {
-        long deadline = System.nanoTime() + 5_000_000_000L;
-        MapTile tile;
-        while ((tile = store.getLoadedTile(dim, tx, tz)) == null && System.nanoTime() < deadline) {
-            store.requestTileAsync(dim, 0, tx, tz);
-            store.drainCompleted();
-            Thread.sleep(2);
-        }
-        return tile;
     }
 
     @Test
@@ -445,14 +435,13 @@ final class MapTileStoreTest {
             reopened.requestTileAsync("minecraft:the_nether", 0, 0, 0);
             reopened.requestTileAsync("minecraft:overworld", 1, 0, 0);
 
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while ((reopened.getLoadedTile("minecraft:overworld", 0, 0) == null
-                            || reopened.getLoadedTile("minecraft:the_nether", 0, 0) == null
-                            || reopened.getLoadedLod("minecraft:overworld", 1, 0, 0) == null)
-                    && System.nanoTime() < deadline) {
-                reopened.drainCompleted();
-                Thread.sleep(5);
-            }
+            drainUntil(
+                    reopened,
+                    () ->
+                            !(reopened.getLoadedTile("minecraft:overworld", 0, 0) == null
+                                    || reopened.getLoadedTile("minecraft:the_nether", 0, 0) == null
+                                    || reopened.getLoadedLod("minecraft:overworld", 1, 0, 0)
+                                            == null));
 
             MapTile ow = reopened.getLoadedTile("minecraft:overworld", 0, 0);
             MapTile nether = reopened.getLoadedTile("minecraft:the_nether", 0, 0);
@@ -827,11 +816,5 @@ final class MapTileStoreTest {
             store.putChunk(dim, 3, 5, grass, 0, h64, 0, 2L);
             assertEquals(SurfaceData.STATUS_PRESENT, tile.status(forgotten));
         }
-    }
-
-    /** A map color as drawn images keep it: at its normal shade, with no block light on it. */
-    private static int unlit(MapColor color) {
-        return SurfaceData.lightAlpha(0) << 24
-                | (color.calculateARGBColor(MapColor.Brightness.NORMAL) & 0xFFFFFF);
     }
 }

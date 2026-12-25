@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.oqydhygf.pocket.config.ConfigStore;
 import io.github.oqydhygf.pocket.config.PocketSettings;
+import io.github.oqydhygf.pocket.map.MapFixtures;
 import io.github.oqydhygf.pocket.map.MapPayloads;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
@@ -143,74 +144,33 @@ final class MapClientServiceTest {
         java.util.Arrays.fill(heights, (short) 64);
         int[] blocks = new int[SurfaceData.COLUMNS];
         java.util.Arrays.fill(blocks, SurfaceData.packBlock(1, 1));
-        io.github.oqydhygf.pocket.map.SurfaceNames.Blocks testBlocks =
-                new io.github.oqydhygf.pocket.map.SurfaceNames.Blocks() {
-                    @Override
-                    public String name(int stateId) {
-                        return stateId == 1 ? "test:stone" : "";
-                    }
-
-                    @Override
-                    public int id(String name) {
-                        return "test:stone".equals(name) ? 1 : 0;
-                    }
-
-                    @Override
-                    public int mapColor(int stateId) {
-                        return 0;
-                    }
-                };
-        io.github.oqydhygf.pocket.map.SurfaceNames.Biomes named =
-                new io.github.oqydhygf.pocket.map.SurfaceNames.Biomes() {
-                    @Override
-                    public int id(String name) {
-                        return "minecraft:plains".equals(name) ? 1 : -1;
-                    }
-
-                    @Override
-                    public String name(int id) {
-                        return id == 1 ? "minecraft:plains" : null;
-                    }
-                };
         try (MapTileStore writer =
-                new MapTileStore(root, world, 4L * 1024 * 1024, ignored -> {}, testBlocks, named)) {
+                new MapTileStore(
+                        root,
+                        world,
+                        4L * 1024 * 1024,
+                        ignored -> {},
+                        MapFixtures.BLOCKS,
+                        MapFixtures.PLAINS)) {
             writer.putChunk(OVERWORLD, 0, 0, colors, 0, heights, 0, blocks, null, 0, null, 1L);
             writer.putChunk(OVERWORLD, 32, 0, colors, 0, heights, 0, blocks, null, 0, null, 1L);
             writer.flush();
         }
-        var reading = new java.util.concurrent.CountDownLatch(2);
-        var release = new java.util.concurrent.CountDownLatch(1);
-        io.github.oqydhygf.pocket.map.SurfaceNames.Biomes held =
-                new io.github.oqydhygf.pocket.map.SurfaceNames.Biomes() {
-                    @Override
-                    public int id(String name) {
-                        reading.countDown();
-                        try {
-                            release.await();
-                        } catch (InterruptedException exception) {
-                            Thread.currentThread().interrupt();
-                        }
-                        return 1;
-                    }
-
-                    @Override
-                    public String name(int id) {
-                        return "minecraft:plains";
-                    }
-                };
+        MapFixtures.HeldReaders held = new MapFixtures.HeldReaders();
         MapClientService map =
                 new MapClientService(
                         root,
                         new PocketSettings(
                                 new ConfigStore(tempDir.resolve("settings.json"), ignored -> {})));
         try (MapTileStore store =
-                new MapTileStore(root, world, 4L * 1024 * 1024, ignored -> {}, testBlocks, held)) {
+                new MapTileStore(
+                        root, world, 4L * 1024 * 1024, ignored -> {}, MapFixtures.BLOCKS, held)) {
             try {
                 map.useStoreForTest(store);
                 // Hold both reader threads so queued view reads are inspected deterministically.
                 store.requestTileAsync(OVERWORLD, 0, 0, 0);
                 store.requestTileAsync(OVERWORLD, 0, 1, 0);
-                assertTrue(reading.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                held.awaitReading(2);
 
                 MapTileStore.Viewport minimapVp =
                         new MapTileStore.Viewport(OVERWORLD, 0, 0, 48, 48, 0, 0, 48, 48, 0);
@@ -253,7 +213,7 @@ final class MapClientServiceTest {
                         store.queuedReads(),
                         "tile (100,100) stays queued because MapScreen's viewport is near it");
             } finally {
-                release.countDown();
+                held.release();
             }
         } finally {
             map.close();

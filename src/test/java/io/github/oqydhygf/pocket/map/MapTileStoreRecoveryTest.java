@@ -1,11 +1,11 @@
 package io.github.oqydhygf.pocket.map;
 
+import static io.github.oqydhygf.pocket.map.MapFixtures.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -15,8 +15,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -34,9 +32,35 @@ import org.junit.jupiter.api.io.TempDir;
 final class MapTileStoreRecoveryTest {
     private static final String DIM = "minecraft:overworld";
     private static final long CAP = 4L * 1024 * 1024;
-    private static final byte[] GRASS = solid(MapColor.GRASS);
-    private static final byte[] STONE = solid(MapColor.STONE);
-    private static final short[] H64 = flat((short) 64);
+    private static final byte[] GRASS = solidColors(MapColor.GRASS);
+    private static final byte[] STONE = solidColors(MapColor.STONE);
+    private static final short[] H64 = flatHeights((short) 64);
+
+    private static final int RED = SurfaceData.lightAlpha(0) << 24 | 0xFF0000;
+
+    /** Another palette: every column drawn is red. */
+    private static final SurfaceData.Colorizer ALL_RED =
+            new SurfaceData.Colorizer() {
+                @Override
+                public void colorChunk(
+                        byte[] packed,
+                        int[] blocks,
+                        int[] columns,
+                        int[] layers,
+                        int blockOff,
+                        int[] shade,
+                        int[] floorShade,
+                        int originX,
+                        int originZ,
+                        int[] out) {
+                    for (int i = 0; i < out.length; i++) out[i] = packed[i] == 0 ? 0 : 0xFFFF0000;
+                }
+
+                @Override
+                public int signature() {
+                    return 0x1234;
+                }
+            };
 
     @TempDir Path tempDir;
     private final List<String> warnings = new CopyOnWriteArrayList<>();
@@ -47,32 +71,24 @@ final class MapTileStoreRecoveryTest {
         Bootstrap.bootStrap();
     }
 
-    private static byte[] solid(MapColor color) {
-        byte[] colors = new byte[SurfaceData.COLUMNS];
-        Arrays.fill(colors, color.getPackedId(MapColor.Brightness.NORMAL));
-        return colors;
-    }
-
-    private static short[] flat(short y) {
-        short[] heights = new short[SurfaceData.COLUMNS];
-        Arrays.fill(heights, y);
-        return heights;
-    }
-
     private MapTileStore open(String world) {
         return new MapTileStore(tempDir, world, CAP, warnings::add);
     }
 
-    private static MapTile awaitTile(MapTileStore store, int tx, int tz)
-            throws InterruptedException {
-        long deadline = System.nanoTime() + 5_000_000_000L;
-        MapTile tile;
-        while ((tile = store.getLoadedTile(DIM, tx, tz)) == null && System.nanoTime() < deadline) {
-            store.requestTileAsync(DIM, 0, tx, tz);
-            store.drainCompleted();
-            Thread.sleep(2);
+    /**
+     * Saves {@code tiles} tiles in a row, one chunk of stone each, and returns the first's file.
+     */
+    private Path saveStone(String world, int tiles) throws IOException {
+        int[] blocks = solidBlocks(Block.getId(Blocks.STONE.defaultBlockState()), 1);
+        try (MapTileStore store =
+                new MapTileStore(
+                        tempDir, world, CAP, warnings::add, SurfaceNames.CURRENT, PLAINS)) {
+            for (int tx = 0; tx < tiles; tx++) {
+                store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
+            }
+            store.flush();
+            return store.tilePath(DIM, 0, 0);
         }
-        return tile;
     }
 
     private static List<Path> backups(Path file) throws IOException {
@@ -169,16 +185,7 @@ final class MapTileStoreRecoveryTest {
 
     @Test
     void tileThatFailsToDecodeDoesNotWedgeLoading() throws Exception {
-        int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        int[] blocks = new int[SurfaceData.COLUMNS];
-        Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
-        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
-        try (MapTileStore store =
-                new MapTileStore(
-                        tempDir, "decode", CAP, warnings::add, SurfaceNames.CURRENT, named)) {
-            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
-            store.flush();
-        }
+        saveStone("decode", 1);
         // A biome lookup that throws stands in for any unchecked failure while decoding.
         SurfaceNames.Biomes throwing =
                 new SurfaceNames.Biomes() {
@@ -196,11 +203,7 @@ final class MapTileStoreRecoveryTest {
                 new MapTileStore(
                         tempDir, "decode", CAP, warnings::add, SurfaceNames.CURRENT, throwing)) {
             store.requestTileAsync(DIM, 0, 0, 0);
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while (store.isLoading(DIM, 0, 0, 0) && System.nanoTime() < deadline) {
-                store.drainCompleted();
-                Thread.sleep(2);
-            }
+            drainUntil(store, () -> !store.isLoading(DIM, 0, 0, 0));
             assertFalse(store.isLoading(DIM, 0, 0, 0));
             assertEquals(1, backups(store.tilePath(DIM, 0, 0)).size());
             store.putChunk(DIM, 1, 0, GRASS, 0, H64, 0, 2L);
@@ -210,18 +213,8 @@ final class MapTileStoreRecoveryTest {
 
     @Test
     void tileWhoseReadEndsInAnErrorIsNotReadOverAndOver() throws Exception {
-        int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        int[] blocks = new int[SurfaceData.COLUMNS];
-        Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
-        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
-        byte[] saved;
-        try (MapTileStore store =
-                new MapTileStore(
-                        tempDir, "error", CAP, warnings::add, SurfaceNames.CURRENT, named)) {
-            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
-            store.flush();
-            saved = Files.readAllBytes(store.tilePath(DIM, 0, 0));
-        }
+        Path file = saveStone("error", 1);
+        byte[] saved = Files.readAllBytes(file);
         // Out of memory inflating the file, a codec class that does not load: not exceptions.
         SurfaceNames.Biomes failing =
                 new SurfaceNames.Biomes() {
@@ -240,11 +233,7 @@ final class MapTileStoreRecoveryTest {
                         tempDir, "error", CAP, warnings::add, SurfaceNames.CURRENT, failing)) {
             for (int attempt = 0; attempt < 3; attempt++) {
                 store.requestTileAsync(DIM, 0, 0, 0);
-                long deadline = System.nanoTime() + 5_000_000_000L;
-                while (store.isLoading(DIM, 0, 0, 0) && System.nanoTime() < deadline) {
-                    store.drainCompleted();
-                    Thread.sleep(2);
-                }
+                drainUntil(store, () -> !store.isLoading(DIM, 0, 0, 0));
                 assertFalse(store.isLoading(DIM, 0, 0, 0));
             }
             assertEquals(1, warnings.size(), warnings.toString());
@@ -259,46 +248,16 @@ final class MapTileStoreRecoveryTest {
 
     @Test
     void aViewReadSomethingElseAsksForTooIsNotDroppedWithTheView() throws Exception {
-        int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        int[] blocks = new int[SurfaceData.COLUMNS];
-        Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
-        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
+        saveStone("kept", 3);
         long cap = 64L * 1024 * 1024;
-        try (MapTileStore store =
-                new MapTileStore(
-                        tempDir, "kept", cap, warnings::add, SurfaceNames.CURRENT, named)) {
-            for (int tx = 0; tx < 3; tx++) {
-                store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
-            }
-            store.flush();
-        }
         // Both readers are held on a tile each, so what is asked next waits to be read.
-        CountDownLatch reading = new CountDownLatch(2);
-        CountDownLatch release = new CountDownLatch(1);
-        SurfaceNames.Biomes held =
-                new SurfaceNames.Biomes() {
-                    @Override
-                    public int id(String name) {
-                        reading.countDown();
-                        try {
-                            release.await();
-                        } catch (InterruptedException exception) {
-                            Thread.currentThread().interrupt();
-                        }
-                        return 1;
-                    }
-
-                    @Override
-                    public String name(int id) {
-                        return "minecraft:plains";
-                    }
-                };
+        HeldReaders held = new HeldReaders();
         try (MapTileStore store =
                 new MapTileStore(tempDir, "kept", cap, warnings::add, SurfaceNames.CURRENT, held)) {
             try {
                 store.requestTileAsync(DIM, 0, 0, 0);
                 store.requestTileAsync(DIM, 0, 1, 0);
-                assertTrue(reading.await(5, TimeUnit.SECONDS));
+                held.awaitReading(2);
                 // The view asks for a tile, then something else does, then the view moves away.
                 store.setViewport(new MapTileStore.Viewport(DIM, 1280, 256, 300, 200));
                 store.requestViewTileAsync(DIM, 0, 2, 0);
@@ -306,13 +265,9 @@ final class MapTileStoreRecoveryTest {
                 store.setViewport(new MapTileStore.Viewport(DIM, 100_000, 100_000, 300, 200));
                 assertEquals(1, store.queuedReads(), "still to be read");
             } finally {
-                release.countDown();
+                held.release();
             }
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while (store.peekLoadedTile(DIM, 2, 0) == null && System.nanoTime() < deadline) {
-                store.drainCompleted();
-                Thread.sleep(2);
-            }
+            drainUntil(store, () -> store.peekLoadedTile(DIM, 2, 0) != null);
             assertNotNull(store.peekLoadedTile(DIM, 2, 0), "read without being asked for again");
             store.setViewport(null);
         }
@@ -321,46 +276,16 @@ final class MapTileStoreRecoveryTest {
 
     @Test
     void switchingLodPalettePurgesQueuedLodReadsWithoutDuplicatingThem() throws Exception {
-        int stone = Block.getId(Blocks.STONE.defaultBlockState());
-        int[] blocks = new int[SurfaceData.COLUMNS];
-        Arrays.fill(blocks, SurfaceData.packBlock(stone, 1));
-        SurfaceNames.Biomes named = MalformedMapDataTest.biomes("minecraft:plains", 1);
+        saveStone("lod-switch", 2);
         long cap = 64L * 1024 * 1024;
-        try (MapTileStore store =
-                new MapTileStore(
-                        tempDir, "lod-switch", cap, warnings::add, SurfaceNames.CURRENT, named)) {
-            for (int tx = 0; tx < 2; tx++) {
-                store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, blocks, null, 0, null, 1L);
-            }
-            store.flush();
-        }
-        CountDownLatch reading = new CountDownLatch(2);
-        CountDownLatch release = new CountDownLatch(1);
-        SurfaceNames.Biomes held =
-                new SurfaceNames.Biomes() {
-                    @Override
-                    public int id(String name) {
-                        reading.countDown();
-                        try {
-                            release.await();
-                        } catch (InterruptedException exception) {
-                            Thread.currentThread().interrupt();
-                        }
-                        return 1;
-                    }
-
-                    @Override
-                    public String name(int id) {
-                        return "minecraft:plains";
-                    }
-                };
+        HeldReaders held = new HeldReaders();
         try (MapTileStore store =
                 new MapTileStore(
                         tempDir, "lod-switch", cap, warnings::add, SurfaceNames.CURRENT, held)) {
             try {
                 store.requestTileAsync(DIM, 0, 0, 0);
                 store.requestTileAsync(DIM, 0, 1, 0);
-                assertTrue(reading.await(5, TimeUnit.SECONDS));
+                held.awaitReading(2);
                 // Queue a LOD read while both reader threads are occupied.
                 store.requestViewTileAsync(DIM, 1, 0, 0);
                 assertEquals(1, store.queuedReads());
@@ -375,16 +300,14 @@ final class MapTileStoreRecoveryTest {
                 store.requestViewTileAsync(DIM, 1, 0, 0);
                 assertEquals(1, store.queuedReads());
             } finally {
-                release.countDown();
+                held.release();
             }
-            long deadline = System.nanoTime() + 5_000_000_000L;
-            while ((store.isLoading(DIM, 0, 0, 0)
-                            || store.isLoading(DIM, 0, 1, 0)
-                            || store.isLoading(DIM, 1, 0, 0))
-                    && System.nanoTime() < deadline) {
-                store.drainCompleted();
-                Thread.sleep(2);
-            }
+            drainUntil(
+                    store,
+                    () ->
+                            !(store.isLoading(DIM, 0, 0, 0)
+                                    || store.isLoading(DIM, 0, 1, 0)
+                                    || store.isLoading(DIM, 1, 0, 0)));
             assertFalse(store.isLoading(DIM, 1, 0, 0));
             assertEquals(0, store.queuedReads());
         }
@@ -422,7 +345,7 @@ final class MapTileStoreRecoveryTest {
     void failedWriteOfAResidentTileIsRetried() throws Exception {
         try (MapTileStore store = open("retry")) {
             store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
-            assertNotNull(awaitTile(store, 0, 0));
+            assertNotNull(awaitTile(store, DIM, 0, 0));
             Path file = store.tilePath(DIM, 0, 0);
             Path blocker = file.resolve("blocker");
             Files.createDirectories(file);
@@ -442,7 +365,7 @@ final class MapTileStoreRecoveryTest {
     void failedWriteOfAnEvictedTileKeepsItsDataAndIsRetried() throws Exception {
         try (MapTileStore store = open("evicted")) {
             store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
-            assertNotNull(awaitTile(store, 0, 0));
+            assertNotNull(awaitTile(store, DIM, 0, 0));
             Path file = store.tilePath(DIM, 0, 0);
             Path blocker = file.resolve("blocker");
             Files.createDirectories(file);
@@ -532,10 +455,10 @@ final class MapTileStoreRecoveryTest {
             }
         }
         try (MapTileStore store = open("negative")) {
-            MapTile tile = awaitTile(store, -1, -1);
+            MapTile tile = awaitTile(store, DIM, -1, -1);
             assertNotNull(tile);
             assertEquals(1L, tile.stamp(MapTile.localIndex(-1, -1)));
-            assertEquals(2L, awaitTile(store, -2, -1).stamp(MapTile.localIndex(-33, -1)));
+            assertEquals(2L, awaitTile(store, DIM, -2, -1).stamp(MapTile.localIndex(-33, -1)));
             int[] lod1 = MapTile.readLodFile(store.lodPath(DIM, 1, -1, -1), 1, -1, -1);
             // Tile (-1,-1) is the south-east child; its last chunk is the bottom-right corner.
             LodImagesTest.assertSameLook(grass, lod1[511 * 512 + 511], "south-east child");
@@ -579,7 +502,7 @@ final class MapTileStoreRecoveryTest {
         if (full) Files.delete(marker);
         try (MapTileStore store = open("retry")) {
             if (!full) {
-                assertNotNull(awaitTile(store, 0, 0));
+                assertNotNull(awaitTile(store, DIM, 0, 0));
                 store.putChunk(DIM, 0, 0, STONE, 0, H64, 0, 2L);
             }
             store.flush();
@@ -617,7 +540,7 @@ final class MapTileStoreRecoveryTest {
         // left as it is, never flushed or closed.
         byte[] before = Files.readAllBytes(tile);
         MapTileStore crashed = open("crash");
-        assertNotNull(awaitTile(crashed, 0, 0));
+        assertNotNull(awaitTile(crashed, DIM, 0, 0));
         crashed.putChunk(DIM, 0, 0, STONE, 0, H64, 0, 2L);
         crashed.saveDirtyAsync(Integer.MAX_VALUE);
         long deadline = System.nanoTime() + 5_000_000_000L;
@@ -641,16 +564,25 @@ final class MapTileStoreRecoveryTest {
         try (MapTileStore store = open("palette")) {
             for (int tx = 0; tx < 40; tx++) store.putChunk(DIM, tx * 32, 0, GRASS, 0, H64, 0, 1L);
             store.flush();
-            store.setLodSignature(0x1234);
+            int[] before = MapTile.readLodFile(store.lodPath(DIM, 1, 0, 0), 1, 0, 0);
+            LodImagesTest.assertSameLook(unlit(MapColor.GRASS), before[0], "first palette");
+            SurfaceData.setColorizer(ALL_RED);
+            store.setLodSignature(ALL_RED.signature());
             store.flush();
             for (int tx = 0; tx < 20; tx++) {
-                assertNotNull(MapTile.readLodFile(store.lodPath(DIM, 1, tx, 0), 1, tx, 0, 0x1234));
+                int[] pixels =
+                        MapTile.readLodFile(
+                                store.lodPath(DIM, 1, tx, 0), 1, tx, 0, ALL_RED.signature());
+                LodImagesTest.assertSameLook(RED, pixels[0], "tile " + tx);
             }
             Path marker =
                     store.worldDirectory()
                             .resolve(MapTileStore.dimensionFolderName(DIM))
                             .resolve("lod-palette.txt");
-            assertEquals(MapTileStore.lodMarker(0x1234), Files.readString(marker).trim());
+            assertEquals(
+                    MapTileStore.lodMarker(ALL_RED.signature()), Files.readString(marker).trim());
+        } finally {
+            SurfaceData.setColorizer(null);
         }
     }
 
@@ -672,7 +604,7 @@ final class MapTileStoreRecoveryTest {
             }
             setFormat(file, format);
             try (MapTileStore store = open(world)) {
-                MapTile tile = awaitTile(store, 0, 0);
+                MapTile tile = awaitTile(store, DIM, 0, 0);
                 assertNotNull(tile, world);
                 int idx = MapTile.localIndex(3, 4);
                 assertEquals(SurfaceData.STATUS_PRESENT, tile.status(idx));
@@ -763,7 +695,7 @@ final class MapTileStoreRecoveryTest {
             }
             writeFloorTile(file, header[0], header[1], MapTile.localIndex(3, 4), 5, sand, 9);
             try (MapTileStore store = open(world)) {
-                MapTile tile = awaitTile(store, 0, 0);
+                MapTile tile = awaitTile(store, DIM, 0, 0);
                 assertNotNull(tile, world);
                 int idx = MapTile.localIndex(3, 4);
                 assertEquals(SurfaceData.STATUS_PRESENT, tile.status(idx));
@@ -819,21 +751,11 @@ final class MapTileStoreRecoveryTest {
     /** Rewrites the sampling format in a saved tile's header. */
     private static void setFormat(Path file, int format) throws IOException {
         byte[] raw = Files.readAllBytes(file);
-        if (raw.length >= 2 && (raw[0] & 0xFF) == 0x1F && (raw[1] & 0xFF) == 0x8B) {
-            try (InputStream in = new GZIPInputStream(Files.newInputStream(file))) {
-                raw = in.readAllBytes();
-            }
-            ByteBuffer.wrap(raw).putInt(8, format);
-            try (OutputStream out = new GZIPOutputStream(Files.newOutputStream(file))) {
-                out.write(raw);
-            }
-        } else {
-            ByteBuffer.wrap(raw).putInt(8, format);
-            java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-            crc.update(raw, 0, raw.length - 4);
-            ByteBuffer.wrap(raw).putInt(raw.length - 4, (int) crc.getValue());
-            Files.write(file, raw);
-        }
+        ByteBuffer.wrap(raw).putInt(8, format);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(raw, 0, raw.length - 4);
+        ByteBuffer.wrap(raw).putInt(raw.length - 4, (int) crc.getValue());
+        Files.write(file, raw);
     }
 
     @Test
@@ -894,11 +816,5 @@ final class MapTileStoreRecoveryTest {
         assertFalse(Files.exists(lod));
         assertTrue(Files.exists(fresh), "a temp file of a running write is kept");
         assertTrue(Files.exists(keep));
-    }
-
-    /** A map color as drawn images keep it: at its normal shade, with no block light on it. */
-    private static int unlit(MapColor color) {
-        return SurfaceData.lightAlpha(0) << 24
-                | (color.calculateARGBColor(MapColor.Brightness.NORMAL) & 0xFFFFFF);
     }
 }

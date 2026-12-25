@@ -429,12 +429,19 @@ final class MalformedMapDataTest {
                 true);
         Path file = tempDir.resolve("t.0.0.umap");
         MapTile.writeFile(
-                file, tile.snapshot(), SurfaceNames.CURRENT, biomes("minecraft:plains", 7));
+                file,
+                tile.snapshot(),
+                SurfaceNames.CURRENT,
+                MapFixtures.biomes("minecraft:plains", 7));
 
         // The loading world numbers its biomes differently; names map them back.
         MapTile loaded =
                 MapTile.readFile(
-                        file, 0, 0, SurfaceNames.fixedBlocks(), biomes("minecraft:plains", 21));
+                        file,
+                        0,
+                        0,
+                        SurfaceNames.fixedBlocks(),
+                        MapFixtures.biomes("minecraft:plains", 21));
         int off = loaded.chunkDataOffset(idx);
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             int word = loaded.blockWordsCopy()[off + i];
@@ -499,19 +506,5 @@ final class MalformedMapDataTest {
         assertEquals("", fixed.name(Integer.MAX_VALUE));
         assertEquals(0, fixed.id("minecraft:no_such_block"));
         assertEquals(0, fixed.id("minecraft:no_such_block"), "Unknown names are remembered too");
-    }
-
-    static SurfaceNames.Biomes biomes(String name, int id) {
-        return new SurfaceNames.Biomes() {
-            @Override
-            public int id(String biome) {
-                return biome.equals(name) ? id : -1;
-            }
-
-            @Override
-            public String name(int biome) {
-                return biome == id ? name : null;
-            }
-        };
     }
 }
