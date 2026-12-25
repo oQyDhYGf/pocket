@@ -9,7 +9,9 @@ import io.github.oqydhygf.pocket.client.encyclopedia.EncyclopediaProperty;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -63,14 +65,9 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
         return pick == null;
     }
 
-    private List<String> categories() {
-        var ordered = new ArrayList<String>();
-        for (String category : encyclopedia.pickerCategories())
-            if (!ordered.contains(category)) ordered.add(category);
-        for (var property : encyclopedia.properties()) {
-            String category = property.pickerGroup();
-            if (!ordered.contains(category)) ordered.add(category);
-        }
+    private Set<String> categories() {
+        var ordered = new LinkedHashSet<>(encyclopedia.pickerCategories());
+        for (var property : encyclopedia.properties()) ordered.add(property.pickerGroup());
         return ordered;
     }
 
@@ -254,8 +251,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                                     widget.setRectangle(cellWidth, ROW - 1, x, y);
                                 }
                             }
-                        },
-                        (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                        })
                 .withFocusKey(cells.getFirst().id());
     }
 
@@ -278,16 +274,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
                     protected void extractContents(
                             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
                         boolean focused = isFocused() && minecraft.getLastInputType().isKeyboard();
-                        if (isHovered() || focused)
-                            graphics.fill(
-                                    getX(),
-                                    getY(),
-                                    getRight(),
-                                    getBottom(),
-                                    PocketStyle.HOVER_WASH);
-                        if (focused)
-                            graphics.outline(
-                                    getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
+                        PocketStyle.hoverFrame(graphics, this, isHovered() || focused, focused);
                         PocketStyle.checkbox(
                                 graphics,
                                 getX() + (getWidth() - 10) / 2,
@@ -385,7 +372,7 @@ final class PropertyPickerScreen<R> extends ModalOverlayScreen {
         graphics.text(font, hint, hintX, hintY, MUTED, false);
     }
 
-    /** For tests: whether a search for {@code text} keeps the property. */
+    /** Whether a search for {@code text} keeps the property. */
     static boolean matches(EncyclopediaProperty<?> property, String text) {
         return PocketSearch.matches(
                 text,

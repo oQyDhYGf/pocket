@@ -168,19 +168,13 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     /** The columns a new table starts with; the reader can remove or replace each one. */
-    protected List<? extends EncyclopediaProperty<?>> defaultColumns() {
-        return List.of();
-    }
+    protected abstract List<? extends EncyclopediaProperty<?>> defaultColumns();
 
     /** Tags to offer for a #word being typed in the search. */
-    protected List<EncyclopediaTags.Suggestion> tagSuggestions(String word) {
-        return List.of();
-    }
+    protected abstract List<EncyclopediaTags.Suggestion> tagSuggestions(String word);
 
     /** Category order shown as chips and section headers in the property picker. */
-    protected List<String> pickerCategories() {
-        return List.of();
-    }
+    protected abstract List<String> pickerCategories();
 
     /** Families to fold rows into when sorted by name, or null for none. */
     protected List<Family<R>> families(List<R> rows) {
@@ -212,8 +206,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         clear.setY(row.getContentY() + 2);
                                         clear.setWidth(
                                                 Math.min(row.getContentWidth(), buttonWidth));
-                                    },
-                                    (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                    })
                             .withFocusKey("clear-filters"));
         }
         return rows;
@@ -264,14 +257,10 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         // section; at the same size, such as returning from a popup, they keep their scroll.
         boolean sameDetails = details != null && detailsOpen && scrolledFor == selected;
         double detailScroll = sameDetails && width == laidOutWidth ? details.scrollAmount() : -1;
-        if (sameDetails) {
-            String current = currentSection();
-            if (current != null) section = current;
-        }
+        if (sameDetails) section = readingSection();
         laidOutWidth = width;
         chips.clear();
         headerButtons.clear();
-        headerLayoutKey = List.of();
         jumpButtons.clear();
         panelWidth = Math.min(width - 16, 1100);
         left = (width - panelWidth) / 2;
@@ -472,12 +461,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     /** Re-runs the search after a filter, the query or the state mode changed. */
     public void filtersChanged() {
         needsSearch = true;
-        if (search != null) rebuild();
-    }
-
-    /** Lays the widgets out again, keeping scroll positions. */
-    void rebuild() {
-        if (minecraft != null) rebuildWidgets();
+        if (search != null) rebuildWidgets();
     }
 
     private Component matchLabel() {
@@ -582,8 +566,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     /** One chip per chosen property, in column order, wrapping under the search box. */
     private void layoutChips() {
-        for (Button chip : chips) removeWidget(chip);
-        chips.clear();
         int x = clearSearch.getRight() + 6, y = 32;
         int lineEnd = compact ? left + panelWidth : infoButton.getX() - 6;
         // A plain column already shows as its header; chips are for what the header cannot
@@ -695,13 +677,8 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     static String display(EncyclopediaProperty<?> property, MetricValue value) {
         if (!value.available() || property.kind() != EncyclopediaProperty.Kind.NUMBER)
             return value.display();
-        if (property.unit() != EncyclopediaProperty.Unit.PIXELS
-                && property.unit() != EncyclopediaProperty.Unit.BLOCKS) return value.display();
-        boolean native_ =
-                property.unit() == EncyclopediaProperty.Unit.PIXELS
-                        ? pixels(property)
-                        : !pixels(property);
-        if (native_) return value.display();
+        // Already in the shown unit.
+        if (toShown(property, 1) == 1) return value.display();
         if (!value.samples().isEmpty())
             return String.join(
                     ", ",
@@ -724,7 +701,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     void setSort(EncyclopediaProperty<?> property, boolean descending) {
         sort = property;
         this.descending = descending;
-        rebuild();
+        rebuildWidgets();
     }
 
     boolean isColumn(EncyclopediaProperty<?> property) {
@@ -748,7 +725,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     void showColumn(EncyclopediaProperty<?> property, boolean show) {
         chosen.put(property, show);
         if (!show) clearSort(property);
-        rebuild();
+        rebuildWidgets();
     }
 
     /** Moves a property {@code delta} places among visible columns (or among all if hidden). */
@@ -774,7 +751,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         var shown = new LinkedHashMap<>(chosen);
         chosen.clear();
         for (var key : order) chosen.put(key, shown.get(key));
-        rebuild();
+        rebuildWidgets();
     }
 
     /** Wide enough for the label and a sort arrow, so headers rarely shorten. */
@@ -882,7 +859,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         if (table == null) return;
         double scroll = table.scrollAmount();
         layoutColumns();
-        rebuildHeaderButtonsIfChanged();
+        if (!currentHeaderKey().equals(headerLayoutKey)) rebuildHeaderButtons();
         shown = sorted(results());
         if (warningButton != null) warningButton.active = warningButton.visible && searchComplete();
         // A search fills in over several ticks, so only a finished one can drop the selection.
@@ -1179,13 +1156,13 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     private void rebuildKeepingFocus() {
         PocketList.Row focusedRow = getFocused() == table ? table.getFocused() : null;
         Object focusKey = focusedRow == null ? null : focusedRow.focusKey();
-        rebuild();
+        rebuildWidgets();
         if (focusKey != null) focusRow(focusKey);
     }
 
     private void open(R row) {
         boolean wasOpen = detailsOpen;
-        rememberSection();
+        if (detailsOpen) section = readingSection();
         selected = row;
         detailsOpen = true;
         rowSelected(row);
@@ -1209,7 +1186,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     void closeDetails() {
         detailsOpen = false;
-        rebuild();
+        rebuildWidgets();
         setFocused(table);
     }
 
@@ -1321,12 +1298,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return current == null ? section : current;
     }
 
-    private void rememberSection() {
-        if (details == null || selected == null || !detailsOpen) return;
-        String current = currentSection();
-        if (current != null) section = current;
-    }
-
     /** The section whose heading is at or above the top of the visible details. */
     private String currentSection() {
         double scroll = details.scrollAmount();
@@ -1349,13 +1320,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             details.setScrollAmount(0);
             return;
         }
-        int y = 0;
-        for (var child : details.children()) {
-            if (("section:" + title).equals(child.focusKey())) break;
-            y += child.height();
-        }
-        details.setScrollAmount(y);
-        section = title;
+        jumpTo(title);
     }
 
     private void jumpTo(String title) {
@@ -1421,22 +1386,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     private List<Object> currentHeaderKey() {
-        var key = new ArrayList<Object>(layoutColumns.size() * 3 + 3);
-        key.add(nameWidth);
-        key.add(overflowLeft);
-        key.add(overflowRight);
-        for (Column column : layoutColumns) {
-            key.add(column.property());
-            key.add(column.x());
-            key.add(column.width());
-        }
-        return key;
-    }
-
-    private void rebuildHeaderButtonsIfChanged() {
-        var key = currentHeaderKey();
-        if (key.equals(headerLayoutKey)) return;
-        rebuildHeaderButtons();
+        return List.of(nameWidth, overflowLeft, overflowRight, layoutColumns);
     }
 
     private void rebuildHeaderButtons() {
@@ -1807,7 +1757,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         String name = suggestions.get(index).name();
         String before = query.substring(0, query.lastIndexOf(' ') + 1);
         search.setValue(before + name + " ");
-        search.moveCursorToEnd(false);
         suggestions = List.of();
     }
 
@@ -1899,7 +1848,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     public void extractRenderState(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         AppTabs.extractBar(graphics, width);
-        clearSearch.visible = search.visible;
         boolean tableVisible = !compact || !detailsOpen;
         if (tableVisible) {
             graphics.text(font, countLine(), left + 2, countY, MUTED, false);
@@ -1998,10 +1946,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     // For tests.
 
-    public R selectedRow() {
-        return selected;
-    }
-
     public int matchingCount() {
         return shown.size();
     }
@@ -2012,10 +1956,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
 
     public boolean detailsOpen() {
         return detailsOpen;
-    }
-
-    public Map<EncyclopediaProperty<?>, PropertyFilter> activeFilterMap() {
-        return filters;
     }
 
     public String section() {

@@ -33,31 +33,18 @@ final class EncyclopediaRows {
     static PocketList.Row values(Font font, PocketList list, List<Cell> cells) {
         // As wide as the row's content: 2 pixels less on each side.
         int cellWidth = (list.getRowWidth() - 4 - (cells.size() - 1) * 5) / cells.size();
-        int rowHeight =
-                cells.stream()
-                        .mapToInt(
-                                cell ->
-                                        font.split(
-                                                                        UiText.component(
-                                                                                cell.label()),
-                                                                        Math.max(
-                                                                                38,
-                                                                                cellWidth
-                                                                                        - Math.min(
-                                                                                                cellWidth
-                                                                                                        / 2,
-                                                                                                font
-                                                                                                        .width(
-                                                                                                                cell
-                                                                                                                        .value()))
-                                                                                        - 12))
-                                                                .size()
-                                                        * 9
-                                                + 9)
-                        .max()
-                        .orElse(21);
+        int rowHeight = 21;
+        for (Cell cell : cells) {
+            int valueWidth = Math.min(cellWidth / 2, font.width(cell.value()));
+            int lines =
+                    font.split(
+                                    Component.literal(cell.label()),
+                                    Math.max(38, cellWidth - valueWidth - 12))
+                            .size();
+            rowHeight = Math.max(rowHeight, lines * 9 + 9);
+        }
         return new PocketList.Row(
-                        Math.max(21, rowHeight),
+                        rowHeight,
                         (row, graphics, mouseX, mouseY, hovered, delta) -> {
                             int w = (row.getContentWidth() - (cells.size() - 1) * 5) / cells.size();
                             for (int i = 0; i < cells.size(); i++) {
@@ -152,8 +139,7 @@ final class EncyclopediaRows {
                         button.setPosition(x, row.getContentY() + 1);
                         x += button.getWidth() + 3;
                     }
-                },
-                (row, graphics, mouseX, mouseY, hovered, delta) -> {});
+                });
     }
 
     static PocketList.Row text(Font font, PocketList list, String text, int color) {
@@ -170,7 +156,6 @@ final class EncyclopediaRows {
                     button.setX(row.getX());
                     button.setY(row.getY());
                     button.setWidth(row.getWidth());
-                },
-                (row, graphics, mouseX, mouseY, hovered, delta) -> {});
+                });
     }
 }

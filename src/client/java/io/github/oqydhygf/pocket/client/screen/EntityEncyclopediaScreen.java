@@ -355,7 +355,6 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
         dropsHeader.draw(
                 graphics,
                 font,
-                width,
                 details.getRowLeft(),
                 top + 3,
                 details.getRowWidth(),
@@ -423,11 +422,5 @@ public final class EntityEncyclopediaScreen extends EncyclopediaScreen<EntityEnc
                         legendX -= 14;
                     }
                 });
-    }
-
-    // For tests.
-
-    public EntityEncyclopedia.Entry selectedEntity() {
-        return selected;
     }
 }

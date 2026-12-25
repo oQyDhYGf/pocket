@@ -79,7 +79,7 @@ final class EncyclopediaDetails {
         rows.add(shapeAndStateRow(report));
         addMetricRows(rows, report, "Shape");
         if (geometry == null) return;
-        rows.add(heading(UiText.mark("Face gaps")));
+        rows.add(PocketList.section(font, UiText.component("Face gaps")));
         for (Direction direction :
                 List.of(
                         Direction.UP,
@@ -119,10 +119,8 @@ final class EncyclopediaDetails {
                         UiText.component("Internal hitboxes (%s)", geometry.internalBoxes().size()),
                         () -> screen.showBoxes,
                         button -> {
-                            double scroll = details.scrollAmount();
                             screen.showBoxes = !screen.showBoxes;
-                            screen.refreshDetails();
-                            details.setScrollAmount(scroll);
+                            screen.refreshDetailsInPlace();
                         });
         rows.add(
                 new PocketList.Row(
@@ -132,8 +130,7 @@ final class EncyclopediaDetails {
                                     expand.setX(row.getContentX());
                                     expand.setY(row.getContentY() + 2);
                                     expand.setWidth(row.getContentWidth());
-                                },
-                                (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                })
                         .withFocusKey("collision-boxes"));
         if (screen.showBoxes) {
             int index = 0;
@@ -335,39 +332,29 @@ final class EncyclopediaDetails {
     private <T extends Comparable<T>> AbstractWidget stateDropdown(
             BlockState state, Property<T> property) {
         List<String> values = property.getPossibleValues().stream().map(property::getName).toList();
-        Button button =
-                CategoryDropdownScreen.button(
-                        screen,
-                        property.getName(),
-                        values.stream().map(value -> property.getName() + ": " + value).toList(),
-                        property.getName() + ": " + property.getName(state.getValue(property)),
-                        choice -> {
-                            String name = choice.substring(property.getName().length() + 2);
-                            property.getValue(name)
-                                    .ifPresent(
-                                            value ->
-                                                    screen.selectState(
-                                                            state.setValue(property, value)));
-                        },
-                        0,
-                        0,
-                        90);
-        return button;
-    }
-
-    private PocketList.Row heading(String text) {
-        return EncyclopediaRows.heading(font, text);
+        return CategoryDropdownScreen.button(
+                screen,
+                property.getName(),
+                values.stream().map(value -> property.getName() + ": " + value).toList(),
+                property.getName() + ": " + property.getName(state.getValue(property)),
+                choice -> {
+                    String name = choice.substring(property.getName().length() + 2);
+                    property.getValue(name)
+                            .ifPresent(
+                                    value -> screen.selectState(state.setValue(property, value)));
+                },
+                0,
+                0,
+                90);
     }
 
     private PocketList.Row valueRow(String label, String value, int color, String tooltip) {
-        return valueRow(
+        return EncyclopediaRows.values(
+                font,
+                details,
                 List.of(
                         new EncyclopediaRows.Cell(
                                 UiText.text(label), value, color, UiText.text(tooltip))));
-    }
-
-    private PocketList.Row valueRow(List<EncyclopediaRows.Cell> cells) {
-        return EncyclopediaRows.values(font, details, cells);
     }
 
     private PocketList.Row textRow(String text, int color) {

@@ -185,9 +185,7 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
 
     @Override
     protected List<Family<BlockEncyclopedia.Match>> families(List<BlockEncyclopedia.Match> rows) {
-        return EncyclopediaCatalog.grouped(rows, descending).stream()
-                .map(group -> new Family<>(group.key(), group.label(), group.matches()))
-                .toList();
+        return EncyclopediaCatalog.grouped(rows, descending);
     }
 
     @Override
@@ -283,8 +281,7 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
                                             Math.min(
                                                     row.getContentWidth(),
                                                     font.width(switchMode.getMessage()) + 16));
-                                },
-                                (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                })
                         .withFocusKey("any-state"));
         return rows;
     }

@@ -192,26 +192,22 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         String shownTitle = PocketStyle.fit(font, title.getString(), Math.max(8, maxTitleWidth));
         titleEndX = panelX + 12 + font.width(shownTitle);
         if (!info.isEmpty()) {
-            Button infoButton =
-                    addRenderableWidget(
-                            PocketStyle.button(
-                                            Component.literal("?"),
-                                            ignored ->
-                                                    InfoPopupScreen.open(
-                                                            this, property.label(), info))
-                                    .quiet()
-                                    .bounds(titleEndX + 4, panelY + 6, 14, 14)
-                                    .tooltip(Tooltip.create(Component.literal(info)))
-                                    .createNarration(
-                                            ignored ->
-                                                    Component.literal(
-                                                            UiText.format(
-                                                                            "%s description",
-                                                                            property.label())
-                                                                    + ". "
-                                                                    + info))
-                                    .build());
-            infoButton.setY(panelY + 6);
+            addRenderableWidget(
+                    PocketStyle.button(
+                                    Component.literal("?"),
+                                    ignored -> InfoPopupScreen.open(this, property.label(), info))
+                            .quiet()
+                            .bounds(titleEndX + 4, panelY + 6, 14, 14)
+                            .tooltip(Tooltip.create(Component.literal(info)))
+                            .createNarration(
+                                    ignored ->
+                                            Component.literal(
+                                                    UiText.format(
+                                                                    "%s description",
+                                                                    property.label())
+                                                            + ". "
+                                                            + info))
+                            .build());
         }
 
         int y = panelY + topY;

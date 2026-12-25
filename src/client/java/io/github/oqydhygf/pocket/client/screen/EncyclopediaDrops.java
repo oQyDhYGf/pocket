@@ -70,21 +70,13 @@ final class EncyclopediaDrops {
         void draw(
                 GuiGraphicsExtractor graphics,
                 Font font,
-                int screenWidth,
                 int x,
                 int y,
                 int width,
                 boolean hovered,
                 int mouseX,
                 int mouseY) {
-            if (hovered)
-                graphics.setTooltipForNextFrame(
-                        font,
-                        font.split(
-                                Component.literal(note(estimated)),
-                                Math.min(300, screenWidth - 24)),
-                        mouseX,
-                        mouseY);
+            if (hovered) EncyclopediaStyle.tooltip(graphics, font, mouseX, mouseY, note(estimated));
             var columns = widths.at(x, width);
             for (int i = 0; i < LEVELS.length; i++) {
                 String label = levelLabel(i);
@@ -133,7 +125,7 @@ final class EncyclopediaDrops {
                         Math.max(label, chanceSlot + 6 + countSlot) + 14,
                         Math.max(label, chanceSlot) + 14);
         Header header = new Header(columns, report.estimated());
-        rows.add(headerRow(font, screenWidth, header));
+        rows.add(headerRow(font, header));
         for (var drop : report.drops())
             rows.add(dropRow(font, screenWidth, drop, report.estimated(), columns));
         return header;
@@ -166,7 +158,7 @@ final class EncyclopediaDrops {
     private record Columns(int[] rights, int nameWidth, int countSlot) {}
 
     /** Column labels; hovering explains what the numbers mean, so the table stays compact. */
-    private static PocketList.Row headerRow(Font font, int screenWidth, Header header) {
+    private static PocketList.Row headerRow(Font font, Header header) {
         String note = note(header.estimated());
         return new PocketList.Row(
                         HEADER_HEIGHT,
@@ -174,7 +166,6 @@ final class EncyclopediaDrops {
                                 header.draw(
                                         graphics,
                                         font,
-                                        screenWidth,
                                         row.getContentX(),
                                         row.getContentY() + 2,
                                         row.getContentWidth(),
@@ -366,8 +357,7 @@ final class EncyclopediaDrops {
 
     private static String ellipsized(Font font, String text, int width) {
         if (font.width(text) <= width) return text;
-        if (width < font.width("…")) return "";
-        return font.plainSubstrByWidth(text, width - font.width("…")) + "…";
+        return width < font.width("…") ? "" : PocketStyle.fit(font, text, width);
     }
 
     /**
