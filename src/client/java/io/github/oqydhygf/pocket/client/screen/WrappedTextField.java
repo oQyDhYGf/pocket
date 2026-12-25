@@ -493,6 +493,8 @@ class WrappedTextField extends AbstractWidget {
         String text = value;
         int at = cursor;
         completedFor = text + "\u0000" + at;
+        // The last ones are for other text; a server can take a while to answer with new ones.
+        suggestions = null;
         pending = completer.complete(text, at);
         pending.thenAccept(
                 found ->

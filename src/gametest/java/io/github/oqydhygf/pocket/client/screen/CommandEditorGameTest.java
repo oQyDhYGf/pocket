@@ -2,8 +2,11 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
 
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -17,6 +20,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.InputQuirks;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -51,6 +55,7 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
 
             editPartsInARow(context);
             typeWithCompletion(context);
+            slowCompletionsDoNotGoStale(context);
             buildGiveCommand(context);
             runAndCheckInventory(context, game);
             entityTargets(context);
@@ -459,6 +464,33 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
         // Leave nothing to resume, so later checks start from an empty editor.
         context.runOnClient(client -> wrapped(client.gui.screen(), "Command").type(""));
         context.setScreen(() -> null);
+    }
+
+    /** Suggestions for the text before an edit must never be offered for the text after it. */
+    private static void slowCompletionsDoNotGoStale(ClientGameTestContext context) {
+        context.runOnClient(
+                client -> {
+                    List<CompletableFuture<Suggestions>> replies = new ArrayList<>();
+                    var field =
+                            new WrappedTextField(client.font, Component.literal("Slow"))
+                                    .completer(
+                                            (text, at) -> {
+                                                var reply = new CompletableFuture<Suggestions>();
+                                                replies.add(reply);
+                                                return reply;
+                                            });
+                    field.setFocused(true);
+                    field.type("get a");
+                    replies.getFirst()
+                            .complete(new SuggestionsBuilder("get a", 4).suggest("apple").build());
+                    check(field.popupVisible(), "An answer for the current text is offered");
+                    field.type("get ab");
+                    check(!field.popupVisible(), "An answer for earlier text must not be offered");
+                    replies.getLast()
+                            .complete(new SuggestionsBuilder("get ab", 4).suggest("abc").build());
+                    check(field.popupVisible(), "The new answer is offered once it arrives");
+                    field.setFocused(false);
+                });
     }
 
     /**
