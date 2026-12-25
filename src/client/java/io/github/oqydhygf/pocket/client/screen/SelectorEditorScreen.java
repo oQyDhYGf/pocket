@@ -288,6 +288,7 @@ final class SelectorEditorScreen extends Screen {
                                 .primary()
                                 .build());
         use.setPosition(left + panelWidth - use.getWidth(), height - 24);
+        restoredFocus = false;
         rebuild();
         form.setScrollAmount(scroll);
         focusKey = null;
@@ -921,16 +922,22 @@ final class SelectorEditorScreen extends Screen {
             previewAge = 0;
             previewed = null;
         }
-        if (pending == null && !text.equals(previewed) && draft != null) {
+        if (pending == null && !text.equals(previewed)) {
             previewed = text;
-            if (SelectorDraft.parse(text).isPresent() && !text.isEmpty())
+            if (draft != null && SelectorDraft.parse(text).isPresent() && !text.isEmpty()) {
                 pending = SelectorMatches.find(minecraft, draft.copy());
-            else matches = null;
+            } else {
+                matches = null;
+                updatePreviewText();
+            }
         }
     }
 
     private Component summary() {
-        if (matches == null) return UiText.component("Checking who this targets…");
+        if (matches == null)
+            return previewed == null || pending != null
+                    ? UiText.component("Checking who this targets…")
+                    : UiText.component("Pocket cannot tell who this targets.");
         if (matches.error() != null) return matches.error();
         String where =
                 matches.exact()
