@@ -31,7 +31,8 @@ final class EncyclopediaRows {
     }
 
     static PocketList.Row values(Font font, PocketList list, List<Cell> cells) {
-        int cellWidth = (list.getRowWidth() - (cells.size() - 1) * 5) / cells.size();
+        // As wide as the row's content: 2 pixels less on each side.
+        int cellWidth = (list.getRowWidth() - 4 - (cells.size() - 1) * 5) / cells.size();
         int rowHeight =
                 cells.stream()
                         .mapToInt(

@@ -79,7 +79,7 @@ final class EncyclopediaDetails {
         rows.add(shapeAndStateRow(report));
         addMetricRows(rows, report, "Shape");
         if (geometry == null) return;
-        rows.add(heading("Face gaps"));
+        rows.add(heading(UiText.mark("Face gaps")));
         for (Direction direction :
                 List.of(
                         Direction.UP,
@@ -102,7 +102,9 @@ final class EncyclopediaDetails {
                     valueRow(
                             label,
                             EncyclopediaScreen.display(BlockMetric.TOP_GAP, gaps.value())
-                                    + EncyclopediaScreen.unitSuffix(BlockMetric.TOP_GAP),
+                                    + (gaps.value().available()
+                                            ? EncyclopediaScreen.unitSuffix(BlockMetric.TOP_GAP)
+                                            : ""),
                             TEXT,
                             UiText.format(
                                     "Open face area: %s%%\nFull boundary face: %s\n%s",
