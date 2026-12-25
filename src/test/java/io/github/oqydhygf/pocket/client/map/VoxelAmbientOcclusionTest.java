@@ -7,13 +7,22 @@ import io.github.oqydhygf.pocket.map.VoxelChunkData;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.material.MapColor;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /** Ambient occlusion in the 3D map's meshes: terrain steps shade the ground beside them. */
 final class VoxelAmbientOcclusionTest {
     private static final int STONE = 1;
     private static final int FLOOR_Y = 3;
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
 
     /** A stone floor at {@link #FLOOR_Y} over the whole chunk with one block standing on it. */
     private static VoxelMeshBuilder.BuiltMesh floorWithBlock(boolean occlusion) {

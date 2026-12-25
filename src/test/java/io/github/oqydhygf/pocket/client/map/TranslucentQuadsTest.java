@@ -9,6 +9,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 final class TranslucentQuadsTest {
@@ -17,6 +20,12 @@ final class TranslucentQuadsTest {
     private static final int WATER = TestAppearance.WATER;
     private static final int SLIME = TestAppearance.SLIME;
     private static final TestAppearance LOOK = new TestAppearance();
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
 
     private static VoxelMeshBuilder.BuiltMesh mesh(int[] blocks) {
         VoxelChunkData chunk =
