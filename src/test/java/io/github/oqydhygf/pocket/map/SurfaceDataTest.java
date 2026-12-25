@@ -8,13 +8,28 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.Random;
+import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.util.Mth;
 import net.minecraft.util.SimpleBitStorage;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 final class SurfaceDataTest {
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
     @Test
     void canonicalHashMatchesRawCanonicalBytesAndDetectsSingleBitChange() {
         byte[] base = new byte[SurfaceData.COLUMNS];
@@ -74,7 +89,7 @@ final class SurfaceDataTest {
     }
 
     @Test
-    void heightmapPriorityFallsBackWithoutScanning() {
+    void clearBlocksTakeTheColorOfWhatIsUnderThem() {
         int minY = -64;
         int height = 384;
         int bits = Mth.ceillog2(height + 1);
@@ -85,15 +100,14 @@ final class SurfaceDataTest {
         // Column (0,0): WORLD_SURFACE has grass -> picks y=70
         ws.set(0, 70 - minY + 1);
         mb.set(0, 69 - minY + 1);
-        // Column (1,0): WORLD_SURFACE has MapColor.NONE (e.g. torch) at y=71, MOTION_BLOCKING has
-        // stone at y=70
+        // Column (1,0): WORLD_SURFACE has a torch at y=71, MOTION_BLOCKING has stone at y=70
         ws.set(1, 71 - minY + 1);
         mb.set(1, 70 - minY + 1);
         // Column (2,0): empty void
         ws.set(2, 0);
         mb.set(2, 0);
         mbnl.set(2, 0);
-        // Column (3,0): WS and MB are glass (NONE), MBNL has dirt at y=60
+        // Column (3,0): WS and MB are glass, MBNL has dirt at y=60
         ws.set(3, 75 - minY + 1);
         mb.set(3, 72 - minY + 1);
         mbnl.set(3, 60 - minY + 1);
@@ -108,12 +122,14 @@ final class SurfaceDataTest {
                 height,
                 false,
                 height,
-                (lx, y, lz) -> {
-                    if (lz == 0 && lx == 0 && y == 70) return MapColor.GRASS.id;
-                    if (lz == 0 && lx == 1 && y == 70) return MapColor.STONE.id;
-                    if (lz == 0 && lx == 3 && y == 60) return MapColor.DIRT.id;
-                    return 0;
-                },
+                column(
+                        Map.of(
+                                new BlockPos(0, 70, 0), Blocks.GRASS_BLOCK,
+                                new BlockPos(1, 71, 0), Blocks.TORCH,
+                                new BlockPos(1, 70, 0), Blocks.STONE,
+                                new BlockPos(3, 75, 0), Blocks.GLASS,
+                                new BlockPos(3, 72, 0), Blocks.GLASS,
+                                new BlockPos(3, 60, 0), Blocks.DIRT)),
                 colors,
                 0,
                 heights,
@@ -125,11 +141,11 @@ final class SurfaceDataTest {
         assertEquals(MapColor.GRASS.getPackedId(MapColor.Brightness.NORMAL), colors[0]);
         assertEquals(70, heights[0]);
         assertEquals(MapColor.STONE.getPackedId(MapColor.Brightness.NORMAL), colors[1]);
-        assertEquals(70, heights[1]);
+        assertEquals(71, heights[1]);
         assertEquals(0, colors[2]);
         assertEquals(SurfaceData.NO_HEIGHT, heights[2]);
         assertEquals(MapColor.DIRT.getPackedId(MapColor.Brightness.NORMAL), colors[3]);
-        assertEquals(60, heights[3]);
+        assertEquals(75, heights[3]);
     }
 
     @Test
@@ -348,7 +364,7 @@ final class SurfaceDataTest {
         assertEquals(MapColor.STONE.id, (colors[1] & 0xFF) >> 2);
         assertEquals(127, heights[1]);
 
-        // Open-sky dimension with clear glass (MapColor.NONE) at Y=80 over grass at Y=64.
+        // Open-sky dimension with clear glass at Y=80 over grass at Y=64.
         int minY = -64;
         int height = 384;
         int bits = Mth.ceillog2(height + 1);
@@ -362,7 +378,10 @@ final class SurfaceDataTest {
                 height,
                 false,
                 height,
-                (lx, y, lz) -> (lx == 0 && lz == 0 && y == 64) ? MapColor.GRASS.id : 0,
+                column(
+                        Map.of(
+                                new BlockPos(0, 80, 0), Blocks.GLASS,
+                                new BlockPos(0, 64, 0), Blocks.GRASS_BLOCK)),
                 colors,
                 0,
                 heights,
@@ -371,7 +390,26 @@ final class SurfaceDataTest {
                 null,
                 0);
         assertEquals(MapColor.GRASS.id, (colors[0] & 0xFF) >> 2);
-        assertEquals(64, heights[0]);
+        assertEquals(80, heights[0]);
+    }
+
+    /** These blocks, by their place in the chunk, and air everywhere else. */
+    private static SurfaceData.BlockColorAt column(Map<BlockPos, Block> blocks) {
+        return new SurfaceData.BlockColorAt() {
+            private BlockState at(int lx, int y, int lz) {
+                return blocks.getOrDefault(new BlockPos(lx, y, lz), Blocks.AIR).defaultBlockState();
+            }
+
+            @Override
+            public int colorId(int lx, int y, int lz) {
+                return at(lx, y, lz).getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).id;
+            }
+
+            @Override
+            public int stateId(int lx, int y, int lz) {
+                return Block.getId(at(lx, y, lz));
+            }
+        };
     }
 
     private static byte[] encodeDeflated(
