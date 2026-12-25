@@ -105,11 +105,16 @@ public final class WaypointClientService {
 
     /** Creates a brand-new shared waypoint on the server, preserving local visibility. */
     public boolean create(Waypoint waypoint) {
+        return create(waypoint, false);
+    }
+
+    private boolean create(Waypoint waypoint, boolean replacesLocal) {
         if (!canSendCreate()) return false;
         String dim = SharedWaypoint.syncDimensionId(waypoint.dimension());
         if (dim == null) return false;
         UUID id = SharedWaypoint.parseUuid(waypoint.id());
         if (id == null || store.isShared(id.toString())) id = UUID.randomUUID();
+        if (replacesLocal) pendingPublish.put(id, waypoint.id());
         if (!waypoint.visible()) {
             store.setSharedVisible(id.toString(), false);
             preHiddenPublish.add(id);
@@ -131,26 +136,7 @@ public final class WaypointClientService {
      * server confirms the upsert, so a rejection never loses it.
      */
     public boolean publishLocal(Waypoint local) {
-        if (!canSendCreate()) return false;
-        String dim = SharedWaypoint.syncDimensionId(local.dimension());
-        if (dim == null) return false;
-        UUID targetId = SharedWaypoint.parseUuid(local.id());
-        if (targetId == null || store.isShared(targetId.toString())) targetId = UUID.randomUUID();
-        pendingPublish.put(targetId, local.id());
-        if (!local.visible()) {
-            store.setSharedVisible(targetId.toString(), false);
-            preHiddenPublish.add(targetId);
-        }
-        ClientPlayNetworking.send(
-                new WaypointPayloads.Create(
-                        targetId,
-                        local.name(),
-                        Identifier.parse(dim),
-                        local.x(),
-                        local.y(),
-                        local.z(),
-                        local.color()));
-        return true;
+        return create(local, true);
     }
 
     /** Updates a shared waypoint if permitted, always applying visibility locally only. */

@@ -154,8 +154,7 @@ public final class MarkerIcons {
      * where a player with this yaw looks on a north-up map.
      */
     public static void drawPlayerArrow(
-            GuiGraphicsExtractor graphics, float x, float y, float yawDegrees, float alpha) {
-        int a = Math.round(255 * Math.clamp(alpha, 0.0F, 1.0F));
+            GuiGraphicsExtractor graphics, float x, float y, float yawDegrees) {
         var pose = graphics.pose();
         pose.pushMatrix();
         // The texture points north. Minecraft yaw starts at south and increases clockwise.
@@ -171,7 +170,7 @@ public final class MarkerIcons {
                 ARROW_SIZE,
                 ARROW_SIZE,
                 ARROW_SIZE,
-                ARGB.color(a, 0xFFFFFF));
+                -1);
         pose.popMatrix();
     }
 }

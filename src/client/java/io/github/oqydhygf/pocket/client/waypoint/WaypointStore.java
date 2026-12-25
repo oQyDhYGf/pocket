@@ -194,8 +194,7 @@ public final class WaypointStore {
         if (!sharedAccess.allowed()) return false;
         SharedWaypoint shared = sharedWaypoints.get(id);
         if (shared == null) return false;
-        return sharedAccess.canEditOthers()
-                || (playerId != null && shared.ownerId().equals(playerId));
+        return sharedAccess.canEditOthers() || shared.ownerId().equals(playerId);
     }
 
     public boolean isSharedHidden(String id) {

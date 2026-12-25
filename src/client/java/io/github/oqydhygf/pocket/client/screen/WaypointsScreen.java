@@ -307,7 +307,7 @@ public final class WaypointsScreen extends ModalOverlayScreen {
         int availWidth = Math.max(0, textRight - x - TEXT_INDENT);
         WaypointStore store = PocketClient.waypoints();
         SharedWaypoint shared = store == null ? null : store.sharedById(w.id()).orElse(null);
-        String name = w.name();
+        String name = PocketStyle.fit(font, w.name(), availWidth);
         if (shared != null) {
             boolean own =
                     minecraft.player != null && shared.ownerId().equals(minecraft.player.getUUID());
@@ -315,33 +315,17 @@ public final class WaypointsScreen extends ModalOverlayScreen {
                     UiText.format("Shared · %s", own ? UiText.text("you") : shared.ownerName());
             int badgeWidth = font.width(badge);
             if (availWidth > badgeWidth + 32) {
-                String fittedName = PocketStyle.fit(font, name, availWidth - badgeWidth - 6);
-                graphics.text(font, fittedName, x + TEXT_INDENT, y + 3, PocketStyle.TEXT, false);
+                name = PocketStyle.fit(font, w.name(), availWidth - badgeWidth - 6);
                 graphics.text(
                         font,
                         badge,
-                        x + TEXT_INDENT + font.width(fittedName) + 6,
+                        x + TEXT_INDENT + font.width(name) + 6,
                         y + 3,
                         PocketStyle.MUTED,
                         false);
-            } else {
-                graphics.text(
-                        font,
-                        PocketStyle.fit(font, name, availWidth),
-                        x + TEXT_INDENT,
-                        y + 3,
-                        PocketStyle.TEXT,
-                        false);
             }
-        } else {
-            graphics.text(
-                    font,
-                    PocketStyle.fit(font, name, availWidth),
-                    x + TEXT_INDENT,
-                    y + 3,
-                    PocketStyle.TEXT,
-                    false);
         }
+        graphics.text(font, name, x + TEXT_INDENT, y + 3, PocketStyle.TEXT, false);
         String here =
                 minecraft.level == null ? "" : minecraft.level.dimension().identifier().toString();
         String where = UiText.format("%s, %s, %s", w.x(), w.y(), w.z());

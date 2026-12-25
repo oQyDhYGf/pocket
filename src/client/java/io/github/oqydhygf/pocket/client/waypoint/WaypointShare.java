@@ -86,28 +86,25 @@ public final class WaypointShare {
         if (text.indexOf("x:") < 0) return found;
         Matcher m = SHARED.matcher(text);
         while (m.find()) {
-            try {
-                String name = m.group(1);
-                int x = Integer.parseInt(m.group(2));
-                int y = Integer.parseInt(m.group(3));
-                int z = Integer.parseInt(m.group(4));
-                String dimension = m.group(5) == null ? null : Waypoint.dimensionId(m.group(5));
-                if (!Waypoint.inWorld(x, y, z) || (m.group(5) != null && dimension == null)) {
-                    continue;
-                }
-                boolean named = name != null && !name.isBlank();
-                found.add(
-                        new Found(
-                                m.start(),
-                                m.end(),
-                                named ? name : UiText.text("Shared waypoint"),
-                                named,
-                                x,
-                                y,
-                                z,
-                                dimension));
-            } catch (NumberFormatException ignored) {
+            String name = m.group(1);
+            int x = Integer.parseInt(m.group(2));
+            int y = Integer.parseInt(m.group(3));
+            int z = Integer.parseInt(m.group(4));
+            String dimension = m.group(5) == null ? null : Waypoint.dimensionId(m.group(5));
+            if (!Waypoint.inWorld(x, y, z) || (m.group(5) != null && dimension == null)) {
+                continue;
             }
+            boolean named = name != null && !name.isBlank();
+            found.add(
+                    new Found(
+                            m.start(),
+                            m.end(),
+                            named ? name : UiText.text("Shared waypoint"),
+                            named,
+                            x,
+                            y,
+                            z,
+                            dimension));
         }
         return found;
     }
