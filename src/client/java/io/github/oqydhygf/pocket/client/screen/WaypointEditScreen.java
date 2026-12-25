@@ -8,6 +8,7 @@ import io.github.oqydhygf.pocket.client.waypoint.WaypointShare;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointStore;
 import io.github.oqydhygf.pocket.text.UiText;
 import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -145,11 +146,10 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
 
         showSwitch =
                 addRenderableWidget(
-                        new SwitchButton(
-                                UiText.component("Show in game"),
+                        toggle(
                                 UiText.component("Show in game"),
                                 () -> visible,
-                                button -> visible = !visible));
+                                () -> visible = !visible));
         showSwitch.setPosition(left, row);
         showSwitch.setWidth(inner);
         showSwitch.setTooltip(
@@ -167,11 +167,10 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
                 boolean canShare = store != null && store.canShareToServer();
                 SwitchButton shareServer =
                         addRenderableWidget(
-                                new SwitchButton(
-                                        UiText.component("Share with server"),
+                                toggle(
                                         UiText.component("Share with server"),
                                         () -> shareWithServer,
-                                        button -> shareWithServer = !shareWithServer));
+                                        () -> shareWithServer = !shareWithServer));
                 shareServer.setPosition(left, row);
                 shareServer.setWidth(inner);
                 shareServer.active = canShare;
@@ -319,6 +318,23 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
                 .withVisible(visible);
     }
 
+    /** A switch narrated by its label and whether it is on. */
+    private static SwitchButton toggle(Component label, BooleanSupplier on, Runnable flip) {
+        return new SwitchButton(
+                        onOff(on),
+                        label,
+                        on,
+                        button -> {
+                            flip.run();
+                            button.setMessage(onOff(on));
+                        })
+                .named(label);
+    }
+
+    private static Component onOff(BooleanSupplier on) {
+        return UiText.component(on.getAsBoolean() ? "On" : "Off");
+    }
+
     private void save() {
         WaypointStore store = PocketClient.waypoints();
         WaypointClientService sync = PocketClient.waypointSync();
@@ -364,7 +380,11 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
     private void makeLocal() {
         WaypointClientService sync = PocketClient.waypointSync();
         Waypoint next = edited();
-        if (next == null || sync == null || !sync.unshare(next)) return;
+        if (next == null) return;
+        if (sync == null || !sync.unshare(next)) {
+            error = UiText.text("You can no longer change this waypoint.");
+            return;
+        }
         onClose();
     }
 
@@ -414,7 +434,10 @@ public final class WaypointEditScreen extends ModalOverlayScreen {
         }
         if (isShared) {
             WaypointClientService sync = PocketClient.waypointSync();
-            if (sync != null) sync.delete(original.id());
+            if (sync == null || !sync.delete(original.id())) {
+                error = UiText.text("You can no longer change this waypoint.");
+                return;
+            }
         } else {
             WaypointStore store = PocketClient.waypoints();
             if (store != null) store.remove(original.id());
