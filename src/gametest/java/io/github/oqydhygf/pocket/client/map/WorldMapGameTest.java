@@ -27,6 +27,7 @@ import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.map.SurfaceData;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -2007,7 +2008,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 context.computeOnClient(
                         client -> {
                             Path dir = PocketClient.map().store().worldDirectory();
-                            if (!Files.exists(dir)) return false;
+                            check(Files.isDirectory(dir), "The map must have a folder: " + dir);
                             // Files only: folders are named by hex hashes, which can hold "3d".
                             try (var walk = Files.walk(dir)) {
                                 return walk.filter(Files::isRegularFile)
@@ -2017,8 +2018,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                                                 || p.getFileName()
                                                                         .toString()
                                                                         .contains("voxel"));
-                            } catch (Exception e) {
-                                return false;
+                            } catch (IOException exception) {
+                                throw new AssertionError(exception);
                             }
                         });
         check(!any3DFile, "3D voxel data must never be written to disk");

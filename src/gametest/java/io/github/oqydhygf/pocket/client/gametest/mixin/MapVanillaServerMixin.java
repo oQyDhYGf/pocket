@@ -23,6 +23,11 @@ public abstract class MapVanillaServerMixin {
         if (TestProbe.vanillaServer) info.setReturnValue(false);
     }
 
+    @Inject(method = "serverDimensionHeight", at = @At("HEAD"), cancellable = true)
+    private void pocketTest$noDimensionHeight(String dim, CallbackInfoReturnable<int[]> info) {
+        if (TestProbe.vanillaServer) info.setReturnValue(null);
+    }
+
     @Inject(method = "localSource", at = @At("RETURN"), cancellable = true)
     private void pocketTest$noLocalChunks(CallbackInfoReturnable<Map3DStream.LocalSource> info) {
         if (!TestProbe.noLocalBuilds) return;
