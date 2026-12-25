@@ -252,16 +252,7 @@ public final class EntityTracker {
     }
 
     private static Iterable<BlockPos> intersectedBlocks(AABB box, int budget) {
-        if (budget <= 0
-                || !Double.isFinite(box.minX)
-                || !Double.isFinite(box.minY)
-                || !Double.isFinite(box.minZ)
-                || !Double.isFinite(box.maxX)
-                || !Double.isFinite(box.maxY)
-                || !Double.isFinite(box.maxZ)
-                || box.getXsize() <= 0
-                || box.getYsize() <= 0
-                || box.getZsize() <= 0) return List.of();
+        if (box.getXsize() <= 0 || box.getYsize() <= 0 || box.getZsize() <= 0) return List.of();
         // Strict intersection: touching a cell face alone does not occupy that cell.
         double minX = Math.floor(box.minX),
                 minY = Math.floor(box.minY),
@@ -269,18 +260,16 @@ public final class EntityTracker {
         double maxX = Math.ceil(box.maxX) - 1,
                 maxY = Math.ceil(box.maxY) - 1,
                 maxZ = Math.ceil(box.maxZ) - 1;
-        if (minX < Integer.MIN_VALUE
-                || minY < Integer.MIN_VALUE
-                || minZ < Integer.MIN_VALUE
-                || maxX > Integer.MAX_VALUE
-                || maxY > Integer.MAX_VALUE
-                || maxZ > Integer.MAX_VALUE) return List.of();
-        long x = (long) maxX - (long) minX + 1,
-                y = (long) maxY - (long) minY + 1,
-                z = (long) maxZ - (long) minZ + 1;
-        // Check the whole grid before constructing an iterator; division avoids volume overflow.
-        if (x <= 0 || y <= 0 || z <= 0 || x > budget || y > budget / x || z > budget / x / y)
-            return List.of();
+        // NaN and infinite bounds fail these comparisons too.
+        boolean fits =
+                minX >= Integer.MIN_VALUE
+                        && minY >= Integer.MIN_VALUE
+                        && minZ >= Integer.MIN_VALUE
+                        && maxX <= Integer.MAX_VALUE
+                        && maxY <= Integer.MAX_VALUE
+                        && maxZ <= Integer.MAX_VALUE
+                        && (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1) <= budget;
+        if (!fits) return List.of();
         return BlockPos.betweenClosed(
                 (int) minX, (int) minY, (int) minZ, (int) maxX, (int) maxY, (int) maxZ);
     }
