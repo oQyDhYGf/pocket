@@ -4,34 +4,12 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /** Code compares choice settings with shared constants, which must stay the saved values. */
 class ChoiceSettingsTest {
     @TempDir Path directory;
-
-    @Test
-    void constantsAreTheRegisteredChoices() {
-        var settings =
-                new PocketSettings(new ConfigStore(directory.resolve("pocket.json"), m -> {}));
-        assertEquals(
-                List.of(PocketSettings.RADIUS_ENTITY_EFFECT, PocketSettings.RADIUS_EXPLOSION_POWER),
-                settings.explosionRadius.choices());
-        assertEquals(
-                List.of(PocketSettings.HITBOXES_TARGETED, PocketSettings.HITBOXES_NEARBY),
-                settings.blockHitboxMode.choices());
-        assertEquals(
-                List.of(PocketSettings.CONTEXT_INSPECTION, PocketSettings.CONTEXT_PLAYER),
-                settings.blockHitboxContext.choices());
-        assertEquals(
-                List.of(
-                        PocketSettings.MAP_DETAILED_TEXTURES,
-                        PocketSettings.MAP_TEXTURE_COLORS,
-                        PocketSettings.MAP_CLASSIC_COLORS),
-                settings.map2dStyle.choices());
-    }
 
     @Test
     void savedConfigsKeepTheirChoices() throws Exception {

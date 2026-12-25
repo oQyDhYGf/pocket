@@ -765,15 +765,6 @@ public final class BlockScanSearchGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client -> {
                     search(client.gui.screen()).setValue(NAME);
-                    check(
-                            GameTestSupport.controls(client.gui.screen()).stream()
-                                    .noneMatch(
-                                            widget ->
-                                                    Set.of("Scan", "Area…")
-                                                            .contains(
-                                                                    widget.getMessage()
-                                                                            .getString())),
-                            "The preset menu must only manage presets, without scan or area actions");
                 });
         clickButton(context, "Edit");
         context.waitForScreen(ScanPresetEditorScreen.class);

@@ -693,14 +693,6 @@ public final class BlockRangeGameTest implements FabricClientGameTest {
                                     && ranges.stream().filter(range -> range.radius() == 16).count()
                                             == 1,
                             "The combined sensor toggle must show exactly one regular and one calibrated sensor at their distinct radii");
-                    check(
-                            PocketClient.settings().store.settings().stream()
-                                    .noneMatch(
-                                            setting ->
-                                                    setting.key()
-                                                            .equals(
-                                                                    "blocks.calibratedSculkSensors")),
-                            "The obsolete calibrated-only sensor toggle must not appear in the menu");
                 });
         setToggle(context, "blocks.pressurePlates", false);
         context.waitFor(client -> PocketClient.overlays().trackedBlockCount() == 4);

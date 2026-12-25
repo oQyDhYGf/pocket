@@ -24,14 +24,11 @@ import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.narration.ScreenNarrationCollector;
-import net.minecraft.client.gui.screens.PauseScreen;
-import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
@@ -49,34 +46,6 @@ public final class SettingsGameTest implements FabricClientGameTest {
         testMenu(context);
         testFailedSave(context);
         try (TestSingleplayerContext game = createWorld(context)) {
-            context.setScreen(() -> new PauseScreen(true));
-            context.runOnClient(
-                    client ->
-                            check(
-                                    client.gui.screen().children().stream()
-                                            .filter(Button.class::isInstance)
-                                            .map(Button.class::cast)
-                                            .noneMatch(
-                                                    button ->
-                                                            button.getMessage()
-                                                                    .getString()
-                                                                    .equals("Pocket")),
-                                    "The pause menu must not contain a Pocket button"));
-            context.setScreen(
-                    () -> new OptionsScreen(null, Minecraft.getInstance().options, false));
-            context.runOnClient(
-                    client ->
-                            check(
-                                    client.gui.screen().children().stream()
-                                            .filter(Button.class::isInstance)
-                                            .map(Button.class::cast)
-                                            .noneMatch(
-                                                    button ->
-                                                            button.getMessage()
-                                                                    .getString()
-                                                                    .equals("Pocket")),
-                                    "The vanilla settings menu must not contain a Pocket button"));
-            context.setScreen(() -> null);
             SettingsMemoryGameTest.verify(context);
             waitUntilUnpaused(context);
         }

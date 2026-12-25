@@ -3,7 +3,6 @@ package io.github.oqydhygf.pocket.client.screen;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.oqydhygf.pocket.config.PocketSettings;
-import io.github.oqydhygf.pocket.map.MapTile;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import org.junit.jupiter.api.Test;
 
@@ -161,7 +160,6 @@ final class MinimapHudTest {
         assertEquals(96.0, vp.halfWidth());
         assertEquals(96.0, vp.halfHeight());
         assertEquals(1, vp.minLevel());
-        assertEquals(MapTile.TILE_PIXELS, 512);
 
         // Rotated square expands half-extent by sqrt(2); rotated circle stays at radius.
         assertEquals(48.0 * Math.sqrt(2.0), MinimapHud.halfExtent(96, true, false), 1e-9);

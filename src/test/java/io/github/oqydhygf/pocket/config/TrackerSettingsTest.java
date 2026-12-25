@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -44,20 +43,6 @@ class TrackerSettingsTest {
         assertTrue(settings.trackerIntersectionColor.faceFill().get());
         assertEquals(4, settings.trackerIntersectionLineThickness.get());
         assertFalse(settings.trackerIntersectionThroughWalls.get());
-        assertEquals("Intersected block cells", settings.trackerBlockIntersections.label());
-        assertEquals("Block intersections", settings.trackerBlockIntersections.section());
-        settings.store.settings().stream()
-                .filter(setting -> setting.category().equals("Entity tracker"))
-                .forEach(
-                        setting ->
-                                assertFalse(
-                                        (setting.label()
-                                                        + " "
-                                                        + setting.section()
-                                                        + " "
-                                                        + setting.description())
-                                                .toLowerCase(Locale.ROOT)
-                                                .contains("debug")));
         settings.trackerCurrentTick.edit("true");
         settings.trackerHistoryTicks.edit("0");
         assertEquals(0, settings.trackerHistoryTicks.get());

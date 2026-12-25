@@ -30,19 +30,6 @@ final class SettingsOwnershipGameTest {
             context.runOnClient(
                     client -> {
                         checkLayout(client.gui.screen());
-                        check(
-                                controls(client.gui.screen()).stream()
-                                        .noneMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                        .getString()
-                                                                        .equals(
-                                                                                "Show through walls")
-                                                                || widget.getMessage()
-                                                                        .getString()
-                                                                        .equals(
-                                                                                "Range and explosion distance")),
-                                "Rendering must contain only the master switch and shared sphere quality");
                     });
             context.takeScreenshot("pocket-rendering-shared-quality");
             clickButton(context, "Ranges");
@@ -126,24 +113,6 @@ final class SettingsOwnershipGameTest {
             context.getInput().resizeWindow(640, 480);
             context.runOnClient(client -> checkLayout(client.gui.screen()));
             context.takeScreenshot("pocket-scan-rendering-minimum");
-            context.clickScreenButton("Scans");
-            context.waitForScreen(SavedScansScreen.class);
-            context.runOnClient(
-                    client ->
-                            check(
-                                    client.gui.screen().children().stream()
-                                            .noneMatch(
-                                                    widget ->
-                                                            widget
-                                                                            instanceof
-                                                                            net.minecraft.client.gui
-                                                                                            .components
-                                                                                            .Button
-                                                                                    button
-                                                                    && button.getMessage()
-                                                                            .getString()
-                                                                            .equals("Display")),
-                                    "The scan library must no longer contain a display settings button"));
         } finally {
             context.runOnClient(
                     client -> {

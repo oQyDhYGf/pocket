@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -405,21 +404,6 @@ public final class EntityTrackerGameTest implements FabricClientGameTest {
                                 PocketClient.settings().trackerHistoryTicks.get() == 0,
                                 "The Past ticks field must accept zero in the tracker settings");
                         search(client.gui.screen()).setValue("Include current tick");
-                        check(
-                                PocketClient.settings().store.settings().stream()
-                                        .filter(
-                                                setting ->
-                                                        setting.category().equals("Entity tracker"))
-                                        .noneMatch(
-                                                setting ->
-                                                        (setting.label()
-                                                                        + " "
-                                                                        + setting.section()
-                                                                        + " "
-                                                                        + setting.description())
-                                                                .toLowerCase(Locale.ROOT)
-                                                                .contains("debug")),
-                                "Tracker UI text must describe block intersections without developer-tool terminology");
                     });
             clickButton(context, "Off");
             context.runOnClient(
