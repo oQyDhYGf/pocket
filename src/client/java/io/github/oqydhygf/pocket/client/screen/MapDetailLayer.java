@@ -93,11 +93,7 @@ final class MapDetailLayer {
             int[] corners) {}
 
     /** What every mesh is built with; any change means building them all again. */
-    private record Look(
-            String surfaceKey,
-            TexturedColorizer colorizer,
-            BlockAppearance look,
-            GpuTextureView atlas) {}
+    private record Look(String surfaceKey, TexturedColorizer colorizer, GpuTextureView atlas) {}
 
     /**
      * Draws the close-up layer over the map: each chunk on screen from its mesh, built (nearest the
@@ -148,7 +144,7 @@ final class MapDetailLayer {
             return;
         }
         float steppedDarkness = MapLighting.stage(darkness);
-        Look current = new Look(surfaceKey, colorizer, look, atlas);
+        Look current = new Look(surfaceKey, colorizer, atlas);
         if (!current.equals(builtWith)) {
             meshes.clear();
             builtWith = current;
@@ -266,24 +262,10 @@ final class MapDetailLayer {
      */
     static boolean aroundEdgesChanged(
             MapTileStore store, String surfaceKey, int cx, int cz, long[] recorded) {
-        int lcx = cx & MapTile.TILE_MASK;
-        int lcz = cz & MapTile.TILE_MASK;
-        int tx = MapTile.tileCoord(cx);
-        int tz = MapTile.tileCoord(cz);
-        int k = 0;
-        for (int dz = -1; dz <= 1; dz++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                if (dx == 0 && dz == 0) continue;
-                boolean borders =
-                        (dx == 0 || lcx == (dx < 0 ? 0 : MapTile.TILE_MASK))
-                                && (dz == 0 || lcz == (dz < 0 ? 0 : MapTile.TILE_MASK));
-                if (borders
-                        && store.peekLoadedTile(surfaceKey, tx + dx, tz + dz) != null
-                        && store.edgeRevision(surfaceKey, tx + dx, tz + dz) != recorded[k]) {
-                    return true;
-                }
-                k++;
-            }
+        long[] now = new long[recorded.length];
+        aroundEdges(store, surfaceKey, cx, cz, now);
+        for (int k = 0; k < now.length; k++) {
+            if (now[k] != 0L && now[k] != recorded[k]) return true;
         }
         return false;
     }
@@ -380,9 +362,7 @@ final class MapDetailLayer {
                                 surfaceKey, 0, MapTile.tileCoord(cx), MapTile.tileCoord(cz)));
         aroundEdges(store, surfaceKey, cx, cz, mesh.aroundEdges);
         int off = tile.chunkDataOffset(localIdx);
-        int[] blocks = chunkBlocks;
-        int[] columnWords = chunkColumns;
-        tile.chunkWords(localIdx, blocks, columnWords);
+        tile.chunkWords(localIdx, chunkBlocks, chunkColumns);
         int[] layers = tile.layersOf(localIdx);
         System.arraycopy(tile.colorsArray(), off, packed, 0, SurfaceData.COLUMNS);
         tile.reliefWindows(localIdx, loadedTiles, surface, floor);
@@ -391,11 +371,19 @@ final class MapDetailLayer {
         SurfaceData.relief(surface, shade);
         SurfaceData.relief(floor, floorShade);
         SurfaceData.reliefCorners(surface, corners);
-        SurfaceData.levelGlass(surface, blocks, 0, shade, corners);
+        SurfaceData.levelGlass(surface, chunkBlocks, 0, shade, corners);
         SurfaceData.reliefCorners(floor, floorCorners);
-        TexturedColorizer.Columns cols = this.columns;
         colorizer.resolve(
-                packed, blocks, columnWords, layers, 0, shade, floorShade, cx << 4, cz << 4, cols);
+                packed,
+                chunkBlocks,
+                chunkColumns,
+                layers,
+                0,
+                shade,
+                floorShade,
+                cx << 4,
+                cz << 4,
+                columns);
         Cell cell = new Cell(mesh, look, darkness);
         for (int i = 0; i < SurfaceData.COLUMNS; i++) {
             if (packed[i] == 0) continue;
@@ -406,8 +394,8 @@ final class MapDetailLayer {
                     (cz << 4) | lz,
                     lx,
                     lz,
-                    SurfaceData.columnLight(columnWords[i]));
-            drawColumn(cell, look, cols, i, packed[i]);
+                    SurfaceData.columnLight(chunkColumns[i]));
+            drawColumn(cell, look, columns, i, packed[i]);
         }
         mesh.endColumns();
         for (Overhang o : overhangs) {
@@ -480,7 +468,8 @@ final class MapDetailLayer {
                         cell.submerged(state, tint, stepShade, stepCorners, stepOff);
                 default -> {
                     BlockAppearance.TopFace[] faces = look.topFaces(state, cell.bx, cell.bz);
-                    if (!hangsOver(faces)) {
+                    BlockAppearance.TopFace[] kept = inside(faces);
+                    if (kept == faces) {
                         cell.faces(faces, tint, stepCorners, stepOff);
                     } else if (j == count - 1 && j > lastUnderWater) {
                         // Hanging over the blocks beside it, it is drawn after all of them, or
@@ -500,7 +489,7 @@ final class MapDetailLayer {
                         // Under water or another block, a model is kept inside its block: what
                         // hung over the blocks around it would be drawn over the water or the
                         // blocks above them.
-                        cell.faces(inside(faces), tint, stepCorners, stepOff);
+                        cell.faces(kept, tint, stepCorners, stepOff);
                     }
                 }
             }
@@ -681,22 +670,10 @@ final class MapDetailLayer {
         return neighbor != SurfaceData.NO_HEIGHT && h != SurfaceData.NO_HEIGHT && neighbor > h;
     }
 
-    /** Whether any of a block's faces reaches past its block's edges. */
-    private static boolean hangsOver(BlockAppearance.TopFace[] faces) {
-        for (BlockAppearance.TopFace face : faces) {
-            float[] c = face.corners();
-            for (int v = 0; v < 4; v++) {
-                if (c[v * 4] < 0 || c[v * 4] > 1 || c[v * 4 + 1] < 0 || c[v * 4 + 1] > 1) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
     /**
      * Faces with their corners pulled inside their block. Their UVs follow the corners, so the
-     * texture is cropped at the block's edge rather than squeezed into it.
+     * texture is cropped at the block's edge rather than squeezed into it. Returns {@code faces}
+     * itself when none reaches past the block.
      */
     private static BlockAppearance.TopFace[] inside(BlockAppearance.TopFace[] faces) {
         return clip(faces, 0.0f, 0.0f, 1.0f, 1.0f);
