@@ -32,9 +32,6 @@ public final class ColorPickerScreen extends Screen {
         0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA, 0x555555,
         0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF
     };
-    private static final int TEXT = PocketStyle.TEXT;
-    private static final int MUTED = PocketStyle.MUTED;
-    private static final int RED = PocketStyle.RED;
     private static final String[] CHANNEL_NAMES = {
         UiText.mark("Red"), UiText.mark("Green"), UiText.mark("Blue"), UiText.mark("Alpha")
     };
@@ -130,7 +127,7 @@ public final class ColorPickerScreen extends Screen {
                 value -> {
                     if (syncing) return;
                     boolean valid = setting.edit(value);
-                    hex.setTextColor(valid ? TEXT : RED);
+                    hex.setTextColor(valid ? PocketStyle.TEXT : PocketStyle.RED);
                     if (!valid) {
                         hexDraft = value;
                         showError(
@@ -179,11 +176,11 @@ public final class ColorPickerScreen extends Screen {
                                     Setting.colorHex(
                                             (color() & ~(255 << shift)) | (number << shift)));
                             changed.run();
-                            field.setTextColor(TEXT);
+                            field.setTextColor(PocketStyle.TEXT);
                             syncFields(field);
                         } catch (IllegalArgumentException exception) {
                             channelDrafts[channel] = value;
-                            field.setTextColor(RED);
+                            field.setTextColor(PocketStyle.RED);
                             showError(
                                     UiText.format(
                                             "%s: enter 0–255. Using %s.",
@@ -214,11 +211,11 @@ public final class ColorPickerScreen extends Screen {
                         if (syncing) return;
                         if (value.matches("[0-9]{1,3}") && faceOpacity.edit(value)) {
                             changed.run();
-                            field.setTextColor(TEXT);
+                            field.setTextColor(PocketStyle.TEXT);
                             syncFields(field);
                         } else {
                             facesDraft = value;
-                            field.setTextColor(RED);
+                            field.setTextColor(PocketStyle.RED);
                             showError(
                                     UiText.format(
                                             "Face opacity: enter 0–255. Using %s.",
@@ -347,17 +344,17 @@ public final class ColorPickerScreen extends Screen {
         syncing = true;
         if (hex != source) {
             hex.setValue(setting.displayValue());
-            hex.setTextColor(TEXT);
+            hex.setTextColor(PocketStyle.TEXT);
         }
         for (int i = 0; i < channels.length; i++) {
             if (channels[i] != source) {
                 channels[i].setValue(Integer.toString((color() >>> CHANNEL_SHIFTS[i]) & 255));
-                channels[i].setTextColor(TEXT);
+                channels[i].setTextColor(PocketStyle.TEXT);
             }
         }
         if (faces != null && faces != source) {
             faces.setValue(faceOpacity().displayValue());
-            faces.setTextColor(TEXT);
+            faces.setTextColor(PocketStyle.TEXT);
         }
         syncing = false;
     }
@@ -366,7 +363,7 @@ public final class ColorPickerScreen extends Screen {
     public void extractRenderState(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         PocketStyle.title(graphics, font, getTitle(), left, top, panelWidth);
-        graphics.text(font, UiText.text("Hex"), left + 16, top + 91, MUTED, false);
+        graphics.text(font, UiText.text("Hex"), left + 16, top + 91, PocketStyle.MUTED, false);
         for (int i = 0; i < CHANNEL_NAMES.length; i++) {
             // The faces switch can reach left over the last channel's caption.
             int room = channels[i].getWidth();
@@ -377,7 +374,7 @@ public final class ColorPickerScreen extends Screen {
                     PocketStyle.fit(font, UiText.text(CHANNEL_NAMES[i]), room),
                     channels[i].getX(),
                     top + 116,
-                    MUTED,
+                    PocketStyle.MUTED,
                     false);
         }
         if (faces != null && fill == null)
@@ -386,7 +383,7 @@ public final class ColorPickerScreen extends Screen {
                     PocketStyle.fit(font, UiText.text("Faces"), faces.getWidth()),
                     faces.getX(),
                     top + 116,
-                    MUTED,
+                    PocketStyle.MUTED,
                     false);
         int previewX = left + panelWidth - 72;
         if (faces == null) PocketStyle.colorSample(graphics, previewX, top + 84, 48, 20, color());

@@ -10,20 +10,18 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.world.item.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /** Joined dark selector and striped menu, with native scrolling, input and narration. */
-public final class CategoryDropdownScreen extends Screen implements OverlayScreen {
-    private final Screen parent;
+public final class CategoryDropdownScreen extends ModalOverlayScreen {
     private final Button anchor;
     private final List<String> values;
     private final String selected;
     private final Consumer<String> choose;
     private final @Nullable Function<String, ItemStack> icons;
     private DropdownList list;
-    private int menuX, menuWidth, headerY;
+    private int headerY;
 
     private CategoryDropdownScreen(
             Screen parent,
@@ -33,8 +31,7 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
             String selected,
             Consumer<String> choose,
             @Nullable Function<String, ItemStack> icons) {
-        super(UiText.component(label));
-        this.parent = parent;
+        super(parent, UiText.component(label));
         this.anchor = anchor;
         this.values = List.copyOf(values);
         this.selected = selected;
@@ -126,11 +123,6 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
         return parent;
     }
 
-    @Override
-    public Screen underlay() {
-        return parent;
-    }
-
     private Button currentAnchor() {
         return parent.children().stream()
                 .filter(Button.class::isInstance)
@@ -149,7 +141,7 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
     protected void init() {
         if (parent.width != width || parent.height != height) parent.resize(width, height);
         Button currentAnchor = currentAnchor();
-        menuWidth =
+        int menuWidth =
                 Math.min(
                         width - 20,
                         Math.max(
@@ -162,7 +154,7 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
                                                                 + (icons == null ? 0 : 18))
                                         .max()
                                         .orElse(100)));
-        menuX = Math.clamp(currentAnchor.getX(), 10, width - menuWidth - 10);
+        int menuX = Math.clamp(currentAnchor.getX(), 10, width - menuWidth - 10);
         headerY = currentAnchor.getY();
         int below = height - currentAnchor.getBottom() - 9;
         int above = currentAnchor.getY() - 9;
@@ -170,9 +162,11 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
         boolean openBelow = desiredHeight <= below || below >= above;
         int menuHeight = Math.min(desiredHeight, Math.max(26, openBelow ? below : above));
         int y = openBelow ? currentAnchor.getBottom() - 1 : currentAnchor.getY() - menuHeight + 1;
-        list =
-                addRenderableWidget(
-                        new DropdownList(menuX + 1, y + 1, menuWidth - 2, menuHeight - 2));
+        panelX = menuX + 1;
+        panelY = y + 1;
+        panelWidth = menuWidth - 2;
+        panelHeight = menuHeight - 2;
+        list = addRenderableWidget(new DropdownList(panelX, panelY, panelWidth, panelHeight));
         for (String value : values) list.addOption(new OptionRow(value));
         setFocused(list);
         if (!values.isEmpty()) {
@@ -185,25 +179,9 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
         }
     }
 
+    /** The field this menu hangs from, drawn open; the screen behind is not dimmed. */
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (!list.isMouseOver(event.x(), event.y())) {
-            onClose();
-            return true;
-        }
-        return super.mouseClicked(event, doubleClick);
-    }
-
-    @Override
-    public void extractBackground(
-            GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        parent.extractBackground(graphics, mouseX, mouseY, delta);
-    }
-
-    @Override
-    public void extractRenderState(
-            GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-        parent.extractRenderState(graphics, -1, -1, delta);
+    protected void drawPanel(GuiGraphicsExtractor graphics) {
         Button current = currentAnchor();
         PocketStyle.dropdown(
                 graphics,
@@ -217,25 +195,13 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
                 true,
                 true,
                 true);
-        super.extractRenderState(graphics, mouseX, mouseY, delta);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return parent.isPauseScreen();
     }
 
     @Override
     public void onClose() {
-        minecraft.gui.setScreen(parent);
+        super.onClose();
         Button currentAnchor = currentAnchor();
         if (parent.children().contains(currentAnchor)) parent.setFocused(currentAnchor);
-    }
-
-    @Override
-    public void removed() {
-        if (OverlayScreen.root(this) instanceof MapScreen map) map.coverRemoved();
-        super.removed();
     }
 
     private final class DropdownList extends StyledList<OptionRow> {
@@ -374,17 +340,6 @@ public final class CategoryDropdownScreen extends Screen implements OverlayScree
         @Override
         protected List<? extends AbstractWidget> widgets() {
             return List.of(option);
-        }
-
-        @Override
-        public void extractContent(
-                GuiGraphicsExtractor graphics,
-                int mouseX,
-                int mouseY,
-                boolean hovered,
-                float delta) {
-            position();
-            option.extractRenderState(graphics, mouseX, mouseY, delta);
         }
     }
 }

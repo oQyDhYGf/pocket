@@ -3,6 +3,7 @@ package io.github.oqydhygf.pocket.client.screen;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
@@ -14,7 +15,6 @@ import org.jspecify.annotations.Nullable;
  * flat, 18 pixels tall, with 1-pixel edges.
  */
 final class PocketStyle {
-    // ---- Metrics ----
     static final int CONTROL_HEIGHT = 18;
 
     /** Space between related controls, and between groups. */
@@ -121,22 +121,10 @@ final class PocketStyle {
         return Math.max(40, font.width(label) + 16);
     }
 
-    /** A field-like control with a chevron: it opens a list of choices. */
-    static void dropdown(
-            GuiGraphicsExtractor graphics,
-            Font font,
-            Component label,
-            int x,
-            int y,
-            int width,
-            int height,
-            boolean open,
-            boolean highlighted,
-            boolean active) {
-        dropdown(graphics, font, label, null, x, y, width, height, open, highlighted, active);
-    }
-
-    /** A dropdown whose current choice shows an item icon before its name. */
+    /**
+     * A field-like control with a chevron: it opens a list of choices. The current one may show an
+     * item icon before its name.
+     */
     static void dropdown(
             GuiGraphicsExtractor graphics,
             Font font,
@@ -239,6 +227,17 @@ final class PocketStyle {
                             y + Math.min(row + 4, height),
                             ((row + column) / 4 & 1) == 0 ? 0xFFB0B0B0 : 0xFF606060);
         graphics.fill(x, y, x + width, y + height, color);
+    }
+
+    /** The wash and keyboard outline of a borderless widget. */
+    static void hoverFrame(
+            GuiGraphicsExtractor graphics,
+            AbstractWidget widget,
+            boolean hover,
+            boolean keyboardFocused) {
+        int x = widget.getX(), y = widget.getY();
+        if (hover) graphics.fill(x, y, widget.getRight(), widget.getBottom(), HOVER_WASH);
+        if (keyboardFocused) graphics.outline(x, y, widget.getWidth(), widget.getHeight(), SIGNAL);
     }
 
     /** A list row: a wash on hover, a signal tint when selected. */

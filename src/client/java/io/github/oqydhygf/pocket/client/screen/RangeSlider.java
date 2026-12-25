@@ -38,10 +38,10 @@ final class RangeSlider extends AbstractWidget {
         this.low = low;
         this.high = low.rangeEnd();
         this.label = label;
-        lowMin = exponent(low.min());
-        lowMax = exponent(low.max());
-        highMin = exponent(high.min());
-        highMax = exponent(high.max());
+        lowMin = Math.getExponent(low.min());
+        lowMax = Math.getExponent(low.max());
+        highMin = Math.getExponent(high.min());
+        highMax = Math.getExponent(high.max());
         // A whole number of GUI pixels per step keeps the ticks evenly spaced at every GUI scale.
         trackWidth = (highMax - lowMin) * STEP_SPACING + HANDLE_WIDTH + 2;
         var font = Minecraft.getInstance().font;
@@ -52,10 +52,6 @@ final class RangeSlider extends AbstractWidget {
             for (int to = highMin; to <= highMax; to++)
                 widest = Math.max(widest, font.width(rangeText(from, to)));
         setWidth(trackWidth + PAD + widest);
-    }
-
-    private static int exponent(double value) {
-        return Math.getExponent(value);
     }
 
     /** The step a setting's value sits on, the nearest power of two for any other saved value. */

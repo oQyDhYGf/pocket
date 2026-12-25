@@ -57,9 +57,7 @@ final class SwitchButton extends PocketButton {
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         var font = Minecraft.getInstance().font;
         boolean hover = active && (isHovered() || keyboardFocused());
-        if (hover) graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.HOVER_WASH);
-        if (keyboardFocused())
-            graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
+        PocketStyle.hoverFrame(graphics, this, hover, keyboardFocused());
         int switchX = getRight() - 4 - PocketStyle.SWITCH_WIDTH;
         boolean live = active && !dimmed.getAsBoolean();
         if (caption != null)

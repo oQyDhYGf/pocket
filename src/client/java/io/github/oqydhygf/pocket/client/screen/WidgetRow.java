@@ -3,6 +3,7 @@ package io.github.oqydhygf.pocket.client.screen;
 import java.util.AbstractList;
 import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -13,6 +14,13 @@ abstract class WidgetRow<E extends WidgetRow<E>> extends ContainerObjectSelectio
     protected abstract void position();
 
     protected abstract List<? extends AbstractWidget> widgets();
+
+    @Override
+    public void extractContent(
+            GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float delta) {
+        position();
+        for (var widget : widgets()) widget.extractRenderState(graphics, mouseX, mouseY, delta);
+    }
 
     @Override
     public final void setX(int x) {

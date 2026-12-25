@@ -53,8 +53,6 @@ final class SearchClearButton extends PocketButton {
     }
 
     private void sync() {
-        setX(search.getRight() + 4);
-        setY(search.getY());
         active = !search.getValue().isEmpty();
     }
 

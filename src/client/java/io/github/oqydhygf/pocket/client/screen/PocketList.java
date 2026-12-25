@@ -138,6 +138,10 @@ final class PocketList extends StyledList<PocketList.Row> {
             this.draw = draw;
         }
 
+        Row(int height, List<? extends AbstractWidget> widgets, Layout layout) {
+            this(height, widgets, layout, (row, graphics, mouseX, mouseY, hovered, delta) -> {});
+        }
+
         Row(int height, Draw draw) {
             this(height, List.of(), row -> {}, draw);
         }

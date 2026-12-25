@@ -37,9 +37,7 @@ final class PocketCheckbox extends PocketButton {
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         var font = Minecraft.getInstance().font;
         boolean hover = active && (isHovered() || keyboardFocused());
-        if (hover) graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.HOVER_WASH);
-        if (keyboardFocused())
-            graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
+        PocketStyle.hoverFrame(graphics, this, hover, keyboardFocused());
         PocketStyle.checkbox(graphics, getX() + 4, getY() + 4, checked.getAsBoolean());
         graphics.text(
                 font,

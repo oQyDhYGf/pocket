@@ -43,9 +43,16 @@ abstract class ModalOverlayScreen extends Screen implements OverlayScreen {
                 panelX + 1, panelY + 22, panelX + panelWidth - 1, panelY + 23, PocketStyle.LINE);
     }
 
+    /** Draws the dim, the panel and its header over the parent, before the content. */
+    protected void drawPanel(GuiGraphicsExtractor graphics) {
+        graphics.fill(0, 0, width, height, 0x88000000);
+        PocketStyle.panel(graphics, panelX, panelY, panelWidth, panelHeight);
+        drawPanelHeader(graphics);
+    }
+
     /** Draws content inside the panel, before widgets. */
-    protected abstract void drawPanelContent(
-            GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta);
+    protected void drawPanelContent(
+            GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {}
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
@@ -71,9 +78,7 @@ abstract class ModalOverlayScreen extends Screen implements OverlayScreen {
     public void extractRenderState(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         parent.extractRenderState(graphics, -1, -1, delta);
-        graphics.fill(0, 0, width, height, 0x88000000);
-        PocketStyle.panel(graphics, panelX, panelY, panelWidth, panelHeight);
-        drawPanelHeader(graphics);
+        drawPanel(graphics);
         drawPanelContent(graphics, mouseX, mouseY, delta);
         super.extractRenderState(graphics, mouseX, mouseY, delta);
     }

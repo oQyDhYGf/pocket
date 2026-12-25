@@ -10,7 +10,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
 /** A short explanation over the screen that asked for it, in the mod's own panel style. */
-public final class InfoPopupScreen extends ModalOverlayScreen {
+public class InfoPopupScreen extends ModalOverlayScreen {
     private final Component message;
     private List<FormattedCharSequence> lines = List.of();
 
@@ -34,14 +34,17 @@ public final class InfoPopupScreen extends ModalOverlayScreen {
         layoutPanel(panelWidth, 28 + lines.size() * 10 + 10 + PocketStyle.CONTROL_HEIGHT + 10);
         ReadableText text = addRenderableWidget(new ReadableText(message));
         text.setRectangle(this.panelWidth - 24, lines.size() * 10, panelX + 12, panelY + 28);
+        addButtons(
+                panelX + this.panelWidth - 12,
+                panelY + panelHeight - PocketStyle.CONTROL_HEIGHT - 10);
+    }
+
+    /** Adds the buttons under the message, ending at {@code right}. */
+    protected void addButtons(int right, int y) {
         addRenderableWidget(
                 PocketStyle.button(UiText.component("Done"), button -> onClose())
                         .primary()
-                        .bounds(
-                                panelX + this.panelWidth - 82,
-                                panelY + panelHeight - PocketStyle.CONTROL_HEIGHT - 10,
-                                70,
-                                PocketStyle.CONTROL_HEIGHT)
+                        .bounds(right - 70, y, 70, PocketStyle.CONTROL_HEIGHT)
                         .build());
     }
 
