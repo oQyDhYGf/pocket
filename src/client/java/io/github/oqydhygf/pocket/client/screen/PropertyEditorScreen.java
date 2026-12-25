@@ -31,6 +31,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
     private final EncyclopediaProperty<?> property;
     private String minText, maxText;
     private String error = "";
+    private EditBox minField, maxField;
     private int labelX, filterY, columnY, columnDividerY, footerDividerY, fieldX, fieldWidth;
     private int positionX;
     private int titleEndX;
@@ -544,9 +545,37 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
                     if (lower) minText = text;
                     else maxText = text;
                     parseRange();
-                    field.setTextColor(error.isEmpty() ? TEXT : RED);
                 });
+        if (lower) minField = field;
+        else maxField = field;
+        colorBounds();
         return field;
+    }
+
+    /** Shows which bound is wrong: the one that does not read as a number, or both. */
+    private void colorBounds() {
+        boolean minWrong = !readable(minText), maxWrong = !readable(maxText);
+        boolean order = !error.isEmpty() && !minWrong && !maxWrong;
+        if (minField != null) minField.setTextColor(minWrong || order ? RED : TEXT);
+        if (maxField != null) maxField.setTextColor(maxWrong || order ? RED : TEXT);
+    }
+
+    private boolean readable(String text) {
+        try {
+            bound(text);
+            return true;
+        } catch (NumberFormatException exception) {
+            return false;
+        }
+    }
+
+    /** A bound as it is stored, or null for none. */
+    private Double bound(String text) {
+        Double value = parse(text);
+        if (value == null) return null;
+        double stored = EncyclopediaScreen.fromShown(property, value);
+        if (!Double.isFinite(stored)) throw new NumberFormatException();
+        return stored;
     }
 
     /**
@@ -558,14 +587,12 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         Double min = applied.min(), max = applied.max();
         String problem = "";
         try {
-            Double value = parse(minText);
-            min = value == null ? null : EncyclopediaScreen.fromShown(property, value);
+            min = bound(minText);
         } catch (NumberFormatException exception) {
             problem = reason(minText);
         }
         try {
-            Double value = parse(maxText);
-            max = value == null ? null : EncyclopediaScreen.fromShown(property, value);
+            max = bound(maxText);
         } catch (NumberFormatException exception) {
             problem = reason(maxText);
         }
@@ -574,6 +601,7 @@ final class PropertyEditorScreen<R> extends ModalOverlayScreen {
         else if (!(min != null && max != null && min > max))
             apply(new PropertyFilter(null, min, max, Set.of(), applied.negated()));
         error = problem;
+        colorBounds();
         updateFeedback();
     }
 
