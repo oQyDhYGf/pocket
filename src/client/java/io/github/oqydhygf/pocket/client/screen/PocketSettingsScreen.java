@@ -100,14 +100,6 @@ public final class PocketSettingsScreen extends Screen {
         remember(this);
     }
 
-    /**
-     * Leaves the menu from one of its tabs, back to where the menu was opened from (usually the
-     * game), saving settings like Done does. When saving fails the settings tab shows the error.
-     */
-    void exit() {
-        saveAndLeave();
-    }
-
     void remember(Screen screen) {
         lastScreen = screen;
     }
@@ -687,16 +679,12 @@ public final class PocketSettingsScreen extends Screen {
         }
     }
 
+    /**
+     * Saves and returns to where the menu was opened from, from any of its tabs. When saving fails,
+     * shows the settings tab with the error, Retry and Close without saving instead.
+     */
     @Override
     public void onClose() {
-        saveAndLeave();
-    }
-
-    /**
-     * Saves and returns to where the menu was opened from. When saving fails, shows the settings
-     * tab with the error, Retry and Close without saving instead.
-     */
-    private void saveAndLeave() {
         if (settings.store.save()) {
             error = "";
             minecraft.gui.setScreen(parent);
@@ -804,39 +792,17 @@ public final class PocketSettingsScreen extends Screen {
                                 int mouseX,
                                 int mouseY,
                                 float delta) {
-                            boolean chosen = isSelected();
-                            boolean hover = isHovered() || keyboardFocused();
-                            if (chosen)
-                                graphics.fill(
-                                        getX(),
-                                        getY(),
-                                        getRight(),
-                                        getBottom(),
-                                        PocketStyle.SIGNAL_TINT);
-                            else if (hover)
-                                graphics.fill(
-                                        getX(),
-                                        getY(),
-                                        getRight(),
-                                        getBottom(),
-                                        PocketStyle.HOVER_WASH);
-                            if (keyboardFocused())
-                                graphics.outline(
-                                        getX(),
-                                        getY(),
-                                        getWidth(),
-                                        getHeight(),
-                                        PocketStyle.SIGNAL);
+                            extractButtonBackground(graphics);
                             graphics.text(
                                     font,
                                     PocketStyle.fit(
                                             font, getMessage().getString(), getWidth() - 12),
                                     getX() + 6,
                                     getY() + (getHeight() - 8) / 2,
-                                    chosen || hover ? PocketStyle.TEXT : PocketStyle.MUTED,
+                                    labelColor(),
                                     false);
                         }
-                    };
+                    }.kind(PocketButton.Kind.QUIET);
             PocketStyle.selected(button, () -> category.equals(name));
         }
 
@@ -846,17 +812,6 @@ public final class PocketSettingsScreen extends Screen {
             button.setY(getContentY());
             button.setWidth(getContentWidth());
             button.setHeight(Math.clamp(getContentHeight(), 12, PocketStyle.CONTROL_HEIGHT));
-        }
-
-        @Override
-        public void extractContent(
-                GuiGraphicsExtractor graphics,
-                int mouseX,
-                int mouseY,
-                boolean hovered,
-                float delta) {
-            position();
-            button.extractRenderState(graphics, mouseX, mouseY, delta);
         }
 
         @Override

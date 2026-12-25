@@ -5,7 +5,6 @@ import io.github.oqydhygf.pocket.config.Setting;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -42,7 +41,7 @@ final class SettingsRows {
     }
 
     Row heading(String label, SectionKey key) {
-        return new Row(label, key);
+        return new Row(label, key, 0, null);
     }
 
     Row heading(String label, SectionKey key, int indent, Setting<?> toggle) {
@@ -126,23 +125,11 @@ final class SettingsRows {
                 .withStyle(style -> style.withColor(enabled ? GREEN : OFF));
     }
 
+    /** On or Off, for a switch. */
     private static Component valueLabel(Setting<?> setting) {
-        String value =
-                setting.kind() == Setting.Kind.BOOLEAN
-                        ? ((Boolean) setting.get() ? "On" : "Off")
-                        : setting.displayValue();
-        int color =
-                switch (value.toLowerCase(Locale.ROOT)) {
-                    case "on", "true", "enabled", "yes" -> GREEN;
-                    case "off", "false", "disabled", "no" -> OFF;
-                    default -> TEXT & 0xFFFFFF;
-                };
-        Component label =
-                switch (setting.kind()) {
-                    case BOOLEAN, CHOICE -> UiText.component(value);
-                    default -> Component.literal(value);
-                };
-        return label.copy().withStyle(style -> style.withColor(color));
+        boolean on = (Boolean) setting.get();
+        return UiText.component(on ? "On" : "Off")
+                .withStyle(style -> style.withColor(on ? GREEN : OFF));
     }
 
     final class Row extends WidgetRow<Row> {
@@ -168,10 +155,6 @@ final class SettingsRows {
         private boolean endValid = true;
         // The tooltip last given to the row's fields; null until the first frame sets it.
         private @Nullable String tooltipState;
-
-        Row(String heading, SectionKey key) {
-            this(heading, key, 0, null);
-        }
 
         Row(String heading, SectionKey key, int indent, Setting<?> subsectionToggle) {
             this.heading = heading;

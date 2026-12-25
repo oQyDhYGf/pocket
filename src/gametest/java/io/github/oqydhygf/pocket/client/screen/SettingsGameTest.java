@@ -84,7 +84,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
             context.setScreen(() -> hub);
             context.setScreen(
                     () -> new InfoPopupScreen(hub, Component.literal("Tab"), Component.empty()));
-            context.runOnClient(client -> hub.exit());
+            context.runOnClient(client -> hub.onClose());
             context.waitTicks(2);
             context.runOnClient(
                     client -> {
