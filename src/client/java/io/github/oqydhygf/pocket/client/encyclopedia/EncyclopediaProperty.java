@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * One fact an encyclopedia knows about its entries. Every property is a detail row, a column, a
@@ -27,8 +28,12 @@ public interface EncyclopediaProperty<E> {
         TICKS
     }
 
+    String name();
+
     /** A stable key, unchanged by translation. */
-    String id();
+    default String id() {
+        return name().toLowerCase(Locale.ROOT);
+    }
 
     /** The translated label. */
     String label();
@@ -44,7 +49,12 @@ public interface EncyclopediaProperty<E> {
     /** The translated explanation, or an empty string. */
     String description();
 
-    Kind kind();
+    /** Whether a property without options is a yes or no. */
+    boolean binary();
+
+    default Kind kind() {
+        return !options().isEmpty() ? Kind.CHOICE : binary() ? Kind.FLAG : Kind.NUMBER;
+    }
 
     default Unit unit() {
         return Unit.NONE;

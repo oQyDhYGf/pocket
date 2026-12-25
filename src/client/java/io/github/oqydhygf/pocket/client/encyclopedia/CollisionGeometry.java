@@ -21,6 +21,8 @@ public final class CollisionGeometry {
         }
     }
 
+    private static final Direction.Axis[] AXES = Direction.Axis.values();
+
     private final List<AABB> boxes;
     private final List<AABB> internalBoxes;
     private final EnumMap<Direction, FaceGaps> faces = new EnumMap<>(Direction.class);
@@ -35,10 +37,10 @@ public final class CollisionGeometry {
     public CollisionGeometry(List<AABB> boxes, List<AABB> internalBoxes) {
         this.boxes = List.copyOf(boxes);
         this.internalBoxes = List.copyOf(internalBoxes);
-        width = span(0);
-        height = span(1);
-        depth = span(2);
-        for (int axis = 0; axis < 3; axis++) measureAxis(axis);
+        width = span(Direction.Axis.X);
+        height = span(Direction.Axis.Y);
+        depth = span(Direction.Axis.Z);
+        for (Direction.Axis axis : AXES) measureAxis(axis);
     }
 
     public List<AABB> boxes() {
@@ -76,36 +78,33 @@ public final class CollisionGeometry {
         return new FaceGaps(List.copyOf(values), 0).value();
     }
 
-    private double span(int axis) {
-        if (boxes.isEmpty()) return 0;
-        double min = boxes.stream().mapToDouble(box -> min(box, axis)).min().orElse(0);
-        double max = boxes.stream().mapToDouble(box -> max(box, axis)).max().orElse(0);
+    private double span(Direction.Axis axis) {
+        double min = boxes.stream().mapToDouble(box -> box.min(axis)).min().orElse(0);
+        double max = boxes.stream().mapToDouble(box -> box.max(axis)).max().orElse(0);
         return (max - min) * 16;
     }
 
-    private void measureAxis(int axis) {
-        Direction negative =
-                Direction.fromAxisAndDirection(
-                        Direction.Axis.values()[axis], Direction.AxisDirection.NEGATIVE);
+    private void measureAxis(Direction.Axis axis) {
+        Direction negative = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.NEGATIVE);
         Direction positive = negative.getOpposite();
-        int u = (axis + 1) % 3, v = (axis + 2) % 3;
+        Direction.Axis u = AXES[(axis.ordinal() + 1) % 3], v = AXES[(axis.ordinal() + 2) % 3];
         List<Double> us = partition(u), vs = partition(v);
         // Sort once per axis; every projected cell can merge this same interval order.
         List<AABB> ordered =
-                boxes.stream().sorted(Comparator.comparingDouble(box -> min(box, axis))).toList();
+                boxes.stream().sorted(Comparator.comparingDouble(box -> box.min(axis))).toList();
         TreeSet<Double> negativeGaps = new TreeSet<>(), positiveGaps = new TreeSet<>();
         double open = 0;
         for (int i = 1; i < us.size(); i++) {
             double um = (us.get(i - 1) + us.get(i)) / 2;
             List<AABB> column =
-                    ordered.stream().filter(box -> um > min(box, u) && um < max(box, u)).toList();
+                    ordered.stream().filter(box -> um > box.min(u) && um < box.max(u)).toList();
             for (int j = 1; j < vs.size(); j++) {
                 double vm = (vs.get(j - 1) + vs.get(j)) / 2;
                 boolean covered = false;
                 double lo = 0, hi = 0;
                 for (AABB box : column) {
-                    if (vm <= min(box, v) || vm >= max(box, v)) continue;
-                    double nextLo = min(box, axis), nextHi = max(box, axis);
+                    if (vm <= box.min(v) || vm >= box.max(v)) continue;
+                    double nextLo = box.min(axis), nextHi = box.max(axis);
                     if (!covered) {
                         lo = nextLo;
                         hi = nextHi;
@@ -128,11 +127,11 @@ public final class CollisionGeometry {
         faces.put(positive, new FaceGaps(List.copyOf(positiveGaps), Math.clamp(open, 0, 1)));
     }
 
-    private List<Double> partition(int axis) {
+    private List<Double> partition(Direction.Axis axis) {
         TreeSet<Double> points = new TreeSet<>(List.of(0.0, 1.0));
         for (AABB box : boxes) {
-            points.add(Math.clamp(min(box, axis), 0, 1));
-            points.add(Math.clamp(max(box, axis), 0, 1));
+            points.add(Math.clamp(box.min(axis), 0, 1));
+            points.add(Math.clamp(box.max(axis), 0, 1));
         }
         return List.copyOf(points);
     }
@@ -141,21 +140,5 @@ public final class CollisionGeometry {
         double result =
                 16 * (face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 - hi : lo);
         return result == 0 ? 0 : result;
-    }
-
-    public static double min(AABB box, int axis) {
-        return switch (axis) {
-            case 0 -> box.minX;
-            case 1 -> box.minY;
-            default -> box.minZ;
-        };
-    }
-
-    public static double max(AABB box, int axis) {
-        return switch (axis) {
-            case 0 -> box.maxX;
-            case 1 -> box.maxY;
-            default -> box.maxZ;
-        };
     }
 }

@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +38,24 @@ public final class EncyclopediaTags {
         var keys = resolve(registry, word);
         if (keys.isEmpty()) return null;
         return holder -> keys.stream().anyMatch(holder::is);
+    }
+
+    /** What each search word keeps by its tag, or null for words that filter by no tag. */
+    static <T> List<Predicate<Holder<T>>> filters(Registry<T> registry, String[] words) {
+        List<Predicate<Holder<T>>> filters = new ArrayList<>();
+        for (String word : words) filters.add(tagWord(word) ? filter(registry, word) : null);
+        return filters;
+    }
+
+    /** Whether an entry has every word in its text, or is in the tag where a word names one. */
+    static <T> boolean matches(
+            Holder<T> holder, String text, String[] words, List<Predicate<Holder<T>>> filters) {
+        for (int i = 0; i < words.length; i++) {
+            var tag = filters.get(i);
+            if (tagWord(words[i]) ? tag != null && !tag.test(holder) : !text.contains(words[i]))
+                return false;
+        }
+        return true;
     }
 
     /** The tags a word names exactly; a word without a namespace names it in any. */

@@ -1,8 +1,8 @@
 package io.github.oqydhygf.pocket.client.encyclopedia;
 
 import io.github.oqydhygf.pocket.text.UiText;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Holder;
@@ -25,13 +25,7 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
             UiText.mark(
                     "Hostile mobs, animals, water and ambient mobs, other living entities, or objects."),
             entry -> choice(entry.kind().ordinal(), entry.kind().label),
-            List.of(
-                    EntityEncyclopedia.Kind.HOSTILE.label,
-                    EntityEncyclopedia.Kind.ANIMAL.label,
-                    EntityEncyclopedia.Kind.WATER.label,
-                    EntityEncyclopedia.Kind.AMBIENT.label,
-                    EntityEncyclopedia.Kind.OTHER_LIVING.label,
-                    EntityEncyclopedia.Kind.NON_LIVING.label)),
+            Arrays.stream(EntityEncyclopedia.Kind.values()).map(kind -> kind.label).toList()),
     CATEGORY(
             Group.SPAWNING,
             UiText.mark("Mob category"),
@@ -123,23 +117,13 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
             Group.TRAITS,
             UiText.mark("Breathes underwater"),
             UiText.mark("Never runs out of air underwater."),
-            entry -> {
-                var facts = living(entry);
-                return facts == null
-                        ? MetricValue.unavailable()
-                        : MetricValue.flag(facts.breathesUnderwater());
-            },
+            entry -> livingFact(entry, EntitySamples.Facts::breathesUnderwater),
             true),
     FREEZE_IMMUNE(
             Group.TRAITS,
             UiText.mark("Immune to freezing"),
             UiText.mark("Powder snow does not hurt it."),
-            entry -> {
-                var facts = living(entry);
-                return facts == null
-                        ? MetricValue.unavailable()
-                        : MetricValue.flag(!facts.freezes());
-            },
+            entry -> livingFact(entry, facts -> !facts.freezes()),
             true),
     FALL_IMMUNE(
             Group.TRAITS,
@@ -370,11 +354,6 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
     }
 
     @Override
-    public String id() {
-        return name().toLowerCase(Locale.ROOT);
-    }
-
-    @Override
     public String group() {
         return group.label;
     }
@@ -417,19 +396,9 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
         return UiText.text(label);
     }
 
-    /** The English label, which menus translate when shown. */
-    public String fallbackLabel() {
-        return label;
-    }
-
     @Override
     public String description() {
         return description.isEmpty() ? "" : UiText.text(description);
-    }
-
-    @Override
-    public Kind kind() {
-        return !options.isEmpty() ? Kind.CHOICE : binary ? Kind.FLAG : Kind.NUMBER;
     }
 
     @Override
@@ -461,6 +430,7 @@ public enum EntityMetric implements EncyclopediaProperty<EntityEncyclopedia.Entr
         return this == UPDATE_INTERVAL ? Unit.TICKS : Unit.NONE;
     }
 
+    @Override
     public boolean binary() {
         return binary;
     }

@@ -299,8 +299,7 @@ public final class BlockFamilies {
                 return new Candidate(prefix + suffix.getKey(), suffix.getValue());
 
         String plain = withoutColor(path);
-        if (!plain.equals(path)
-                || List.of("terracotta", "shulker_box", "candle", "candle_cake").contains(path))
+        if (!plain.equals(path))
             return new Candidate(prefix + plain, label(id.getNamespace(), plain, entry.name()));
 
         String base =

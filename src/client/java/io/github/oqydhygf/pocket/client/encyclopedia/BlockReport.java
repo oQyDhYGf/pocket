@@ -110,16 +110,18 @@ public final class BlockReport {
         double[] sampled = new double[4];
         measure(
                 BlockMetric.SPEED_FACTOR,
-                () -> MetricValue.number(sampled[0] = round(block.getSpeedFactor())));
+                () -> MetricValue.number(sampled[0] = EntityMetric.round(block.getSpeedFactor())));
         measure(
                 BlockMetric.JUMP_FACTOR,
-                () -> MetricValue.number(sampled[1] = round(block.getJumpFactor())));
+                () -> MetricValue.number(sampled[1] = EntityMetric.round(block.getJumpFactor())));
         measure(
                 BlockMetric.FRICTION,
-                () -> MetricValue.number(sampled[2] = round(block.getFriction())));
+                () -> MetricValue.number(sampled[2] = EntityMetric.round(block.getFriction())));
         measure(
                 BlockMetric.BOUNCE,
-                () -> MetricValue.number(sampled[3] = round(block.getBounceRestitution())));
+                () ->
+                        MetricValue.number(
+                                sampled[3] = EntityMetric.round(block.getBounceRestitution())));
         measure(
                 BlockMetric.MOVEMENT,
                 () -> {
@@ -143,7 +145,7 @@ public final class BlockReport {
                     boolean factors =
                             speed != 1
                                     || jump != 1
-                                    || friction != round(0.6F)
+                                    || friction != EntityMetric.round(0.6F)
                                     || bounce != 0
                                     || !state.getFluidState().isEmpty()
                                     || climbing
@@ -420,11 +422,6 @@ public final class BlockReport {
             values.put(metric, MetricValue.unavailable());
             notes.put(metric, UiText.text("Join a world to see this."));
         } else measure(metric, reader);
-    }
-
-    /** Floats such as 0.98F print as 0.98, not 0.9800000190734863. */
-    private static double round(float value) {
-        return Math.round(value * 10_000.0) / 10_000.0;
     }
 
     public BlockState state() {

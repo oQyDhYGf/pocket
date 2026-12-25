@@ -167,7 +167,7 @@ public final class BlockEncyclopedia {
         private final String[] terms;
 
         /** Each word's tag filter, or null for a word matched against names and IDs. */
-        private final List<Predicate<Holder<Block>>> tagFilters = new ArrayList<>();
+        private final List<Predicate<Holder<Block>>> tagFilters;
 
         private final Map<BlockMetric, PropertyFilter> filters;
         private final boolean anyState;
@@ -177,21 +177,13 @@ public final class BlockEncyclopedia {
 
         private Search(String query, Map<BlockMetric, PropertyFilter> filters, boolean anyState) {
             terms = query.toLowerCase(Locale.ROOT).strip().split("\\s+");
-            for (String term : terms)
-                tagFilters.add(
-                        EncyclopediaTags.tagWord(term)
-                                ? EncyclopediaTags.filter(BuiltInRegistries.BLOCK, term)
-                                : null);
+            tagFilters = EncyclopediaTags.filters(BuiltInRegistries.BLOCK, terms);
             this.filters = Map.copyOf(filters);
             this.anyState = anyState && filters.values().stream().anyMatch(PropertyFilter::active);
         }
 
         public List<Match> matches() {
             return List.copyOf(matches);
-        }
-
-        public int matchCount() {
-            return matches.size();
         }
 
         public boolean complete() {
@@ -208,24 +200,11 @@ public final class BlockEncyclopedia {
             while (!complete() && checked++ < 128 && System.nanoTime() < end) {
                 Entry entry = entries.get(blockCursor);
                 String searchable = (entry.id() + " " + entry.name()).toLowerCase(Locale.ROOT);
-                boolean textMatch = true;
-                for (int i = 0; i < terms.length; i++) {
-                    String term = terms[i];
-                    var tag = tagFilters.get(i);
-                    // An unfinished #word matches nothing yet, so it filters nothing.
-                    boolean passes =
-                            EncyclopediaTags.tagWord(term)
-                                    ? tag == null
-                                            || tag.test(
-                                                    BuiltInRegistries.BLOCK.wrapAsHolder(
-                                                            entry.block()))
-                                    : searchable.contains(term);
-                    if (!passes) {
-                        textMatch = false;
-                        break;
-                    }
-                }
-                if (!textMatch) {
+                if (!EncyclopediaTags.matches(
+                        BuiltInRegistries.BLOCK.wrapAsHolder(entry.block()),
+                        searchable,
+                        terms,
+                        tagFilters)) {
                     nextBlock();
                     continue;
                 }

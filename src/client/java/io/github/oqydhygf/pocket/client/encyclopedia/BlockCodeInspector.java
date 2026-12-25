@@ -72,7 +72,7 @@ public final class BlockCodeInspector {
                     Effect next =
                             changesMovement(
                                     new Call(
-                                            internalName(effective.getDeclaringClass()),
+                                            Type.getInternalName(effective.getDeclaringClass()),
                                             effective.getName(),
                                             Type.getMethodDescriptor(effective),
                                             Opcodes.INVOKESPECIAL),
@@ -109,15 +109,12 @@ public final class BlockCodeInspector {
         return null;
     }
 
-    private static String internalName(Class<?> type) {
-        return type.getName().replace('.', '/');
-    }
-
     private Map<String, List<Call>> readCalls(Class<?> type) throws IOException {
         Map<String, List<Call>> cached = classCalls.get(type);
         if (cached != null) return cached;
         Map<String, List<Call>> methods = new HashMap<>();
-        try (InputStream stream = type.getResourceAsStream("/" + internalName(type) + ".class")) {
+        try (InputStream stream =
+                type.getResourceAsStream("/" + Type.getInternalName(type) + ".class")) {
             if (stream == null) throw new IOException("Missing class bytes: " + type.getName());
             new ClassReader(stream)
                     .accept(

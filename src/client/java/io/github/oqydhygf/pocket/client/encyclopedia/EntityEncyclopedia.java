@@ -6,7 +6,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.function.Predicate;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityAttachment;
@@ -189,62 +188,16 @@ public final class EntityEncyclopedia {
      */
     public static List<Entry> search(List<Entry> entries, String query, Kind kind) {
         String[] words = query.toLowerCase(Locale.ROOT).trim().split("\\s+");
-        List<Predicate<Holder<EntityType<?>>>> tags = new ArrayList<>();
-        for (String word : words)
-            tags.add(
-                    EncyclopediaTags.tagWord(word)
-                            ? EncyclopediaTags.filter(BuiltInRegistries.ENTITY_TYPE, word)
-                            : null);
+        var tags = EncyclopediaTags.filters(BuiltInRegistries.ENTITY_TYPE, words);
         return entries.stream()
                 .filter(entry -> kind == null || entry.kind() == kind)
                 .filter(
-                        entry -> {
-                            String text = entry.searchText();
-                            for (int i = 0; i < words.length; i++) {
-                                var tag = tags.get(i);
-                                // An unfinished #word filters nothing until it names a tag.
-                                boolean passes =
-                                        EncyclopediaTags.tagWord(words[i])
-                                                ? tag == null
-                                                        || tag.test(
-                                                                BuiltInRegistries.ENTITY_TYPE
-                                                                        .wrapAsHolder(entry.type()))
-                                                : text.contains(words[i]);
-                                if (!passes) return false;
-                            }
-                            return true;
-                        })
-                .toList();
-    }
-
-    /**
-     * Sorted copy; with a metric, entries without a value go last and names break ties. Exact name
-     * matches for the query come first when sorting by name.
-     */
-    public static List<Entry> sorted(
-            List<Entry> entries, EntityMetric metric, boolean descending, String query) {
-        Comparator<Entry> order =
-                metric == null
-                        ? Comparator.comparing(
-                                (Entry entry) -> entry.name().toLowerCase(Locale.ROOT))
-                        : Comparator.comparingDouble(entry -> entry.value(metric).min());
-        if (descending) order = order.reversed();
-        if (metric != null)
-            order =
-                    Comparator.<Entry, Boolean>comparing(entry -> !entry.value(metric).available())
-                            .thenComparing(order);
-        String exact = query.trim().toLowerCase(Locale.ROOT);
-        if (metric == null && !exact.isEmpty())
-            order =
-                    Comparator.<Entry, Boolean>comparing(
-                                    entry ->
-                                            !entry.name().toLowerCase(Locale.ROOT).equals(exact)
-                                                    && !entry.id().endsWith(":" + exact))
-                            .thenComparing(order);
-        return entries.stream()
-                .sorted(
-                        order.thenComparing(entry -> entry.name().toLowerCase(Locale.ROOT))
-                                .thenComparing(Entry::id))
+                        entry ->
+                                EncyclopediaTags.matches(
+                                        BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(entry.type()),
+                                        entry.searchText(),
+                                        words,
+                                        tags))
                 .toList();
     }
 }

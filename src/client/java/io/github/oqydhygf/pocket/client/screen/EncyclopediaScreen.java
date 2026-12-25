@@ -688,11 +688,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     static String number(EncyclopediaProperty<?> property, double stored) {
-        return MetricValue.format(round(toShown(property, stored)));
-    }
-
-    private static double round(double value) {
-        return Math.round(value * 10_000) / 10_000.0;
+        return MetricValue.format(EntityMetric.round(toShown(property, stored)));
     }
 
     /** A value as the table and details show it, in the chosen unit. */

@@ -2,7 +2,6 @@ package io.github.oqydhygf.pocket.client.encyclopedia;
 
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.List;
-import java.util.Locale;
 
 /** The index schema also supplies the labels and explanations used by the screens. */
 public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
@@ -373,11 +372,6 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
     }
 
     @Override
-    public String id() {
-        return name().toLowerCase(Locale.ROOT);
-    }
-
-    @Override
     public String label() {
         return UiText.text(label);
     }
@@ -437,6 +431,7 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
         };
     }
 
+    @Override
     public boolean binary() {
         return binary;
     }
@@ -444,11 +439,6 @@ public enum BlockMetric implements EncyclopediaProperty<BlockReport> {
     @Override
     public String description() {
         return UiText.text(description);
-    }
-
-    @Override
-    public Kind kind() {
-        return !options.isEmpty() ? Kind.CHOICE : binary ? Kind.FLAG : Kind.NUMBER;
     }
 
     @Override
