@@ -641,9 +641,7 @@ public final class SurfaceData {
         public int colorId(int lx, int y, int lz) {
             LevelChunkSection sec = section(y >> 4);
             if (sec == null || sec.hasOnlyAir()) return 0;
-            return sec.getBlockState(lx, y & 15, lz)
-                    .getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)
-                    .id;
+            return SurfaceNames.mapColorOf(sec.getBlockState(lx, y & 15, lz));
         }
 
         @Override

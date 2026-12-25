@@ -176,7 +176,7 @@ public final class SurfaceNames {
     }
 
     /** The map color ID a state is sampled with (see {@link SurfaceData}), 0 for none. */
-    private static int mapColorOf(@Nullable BlockState state) {
+    static int mapColorOf(@Nullable BlockState state) {
         if (state == null) return 0;
         try {
             return state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).id;

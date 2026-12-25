@@ -8,7 +8,6 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.function.ToIntFunction;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -19,7 +18,6 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.util.Mth;
 import net.minecraft.util.SimpleBitStorage;
-import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -253,10 +251,7 @@ public final class VoxelChunkData {
             table = new boolean[Block.BLOCK_STATE_REGISTRY.size()];
             for (int id = 0; id < table.length; id++) {
                 BlockState state = Block.BLOCK_STATE_REGISTRY.byId(id);
-                table[id] =
-                        state == null
-                                || state.getMapColor(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).id
-                                        == 0;
+                table[id] = SurfaceNames.mapColorOf(state) == 0;
             }
             colorless = table;
         }
