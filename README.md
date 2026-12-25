@@ -63,7 +63,7 @@ Keybinds can be changed under **Controls → Pocket** (including unbound keys fo
 | Give & summon | `/pocket give`, `/pocket summon` |
 | Command editor | `/pocket command [cmd]`, or **`Ctrl+E`** (`Cmd+E`) in chat |
 | Block scans | `/pocket scan <blocks\|preset> [x1 y1 z1 x2 y2 z2]` |
-| Add waypoint | `/pocket waypoint add [x y z] [name]` |
+| Add waypoint | `/pocket waypoint add [<x y z> [<name>]]` |
 | Nether portal preview | `/pocket portal [clear]` |
 | Server settings | `/pocketserver [key] [value]` (admins, on a server with Pocket) |
 | Encyclopedias | `/pocket blocks`, `/pocket entities` |

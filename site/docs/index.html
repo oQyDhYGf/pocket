@@ -172,7 +172,7 @@
               <tr><td><code>/pocket command [command]</code></td><td data-label="Does">Opens the command editor, with a command filled in if you give one.</td></tr>
               <tr><td><code>/pocket scan &lt;blocks|preset&gt; [x1 y1 z1 x2 y2 z2]</code></td><td data-label="Does">Scans loaded chunks, or the box between two corners, for blocks, <code>#tags</code> or a saved preset.</td></tr>
               <tr><td><code>/pocket scan list</code></td><td data-label="Does">Counts the blocks your scans have marked and the chunks still waiting to be scanned.</td></tr>
-              <tr><td><code>/pocket waypoint add [x y z] [name]</code></td><td data-label="Does">Adds a waypoint where you stand, or at the position given.</td></tr>
+              <tr><td><code>/pocket waypoint add [&lt;x y z&gt; [&lt;name&gt;]]</code></td><td data-label="Does">Adds a waypoint where you stand, or at the position given, with a name if you add one.</td></tr>
               <tr><td><code>/pocket portal</code><br><code>/pocket portal clear</code></td><td data-label="Does">Selects the Nether portal you're looking at or standing in, or clears the selection.</td></tr>
               <tr><td><code>/pocket blocks</code><br><code>/pocket entities</code></td><td data-label="Does">Opens the block or entity encyclopedia.</td></tr>
               <tr><td><code>/pocketserver [key] [value]</code></td><td data-label="Does">Shows or changes server settings. For admins on a server with Pocket; see <a href="#pocketserver">Changing them in game</a>.</td></tr>
@@ -298,7 +298,7 @@
         </figure>
 
         <h3 id="waypoints"><a class="anchor" href="#waypoints">Waypoints</a></h3>
-        <p>Waypoints are saved for each world. Add one by right-clicking the map, with the <strong>Add waypoint here</strong> key, or with <code>/pocket waypoint add [x y z] [name]</code>. Open the list with the <img class="inline-icon" src="../assets/icons/waypoints.png" alt="Waypoints"> button on the map.</p>
+        <p>Waypoints are saved for each world. Add one by right-clicking the map, with the <strong>Add waypoint here</strong> key, or with <code>/pocket waypoint add [&lt;x y z&gt; [&lt;name&gt;]]</code>. Open the list with the <img class="inline-icon" src="../assets/icons/waypoints.png" alt="Waypoints"> button on the map.</p>
         <p>Each waypoint can be shown in the world with its name and distance. Turn on <strong>Waypoint beams</strong> to also draw a thin colored beam through each one, visible through walls and from far away. The <strong>Toggle waypoints in game</strong> key hides or shows them all.</p>
         <figure class="shot">
           <img src="../assets/shots/waypoint-world.webp" width="1344" height="756" loading="lazy" alt="A waypoint labelled Cabin, 14 m, above the door across the dock.">
