@@ -636,33 +636,15 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         }
         RandomSource random = RandomSource.create();
         List<BlockStateModelPart> parts = new ArrayList<>();
-        List<List<BlockStateModelPart>> seen = new ArrayList<>();
-        List<TopFace[]> built = new ArrayList<>();
+        // Variants that picked the same model parts share one array.
+        Map<List<BlockStateModelPart>, TopFace[]> built = new HashMap<>();
         for (int i = 0; i < VARIANTS; i++) {
             TopFace[] faces =
                     buildTopFaces(state, MODEL_SEED + i * 0x9E3779B97F4A7C15L, random, parts);
-            // Variants that picked the same model parts share one array.
-            int match = -1;
-            for (int k = 0; k < seen.size() && match < 0; k++) {
-                if (sameParts(seen.get(k), parts)) match = k;
-            }
-            if (match >= 0) {
-                variants[i] = built.get(match);
-            } else {
-                seen.add(List.copyOf(parts));
-                built.add(faces);
-                variants[i] = faces;
-            }
+            TopFace[] same = built.putIfAbsent(List.copyOf(parts), faces);
+            variants[i] = same == null ? faces : same;
         }
         return variants;
-    }
-
-    private static boolean sameParts(List<BlockStateModelPart> a, List<BlockStateModelPart> b) {
-        if (a.size() != b.size()) return false;
-        for (int i = 0; i < a.size(); i++) {
-            if (a.get(i) != b.get(i)) return false;
-        }
-        return true;
     }
 
     /** Up faces of one model variant, lowest first; fluids give their still surface. */
@@ -1174,8 +1156,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         boolean model = state.getRenderShape() == RenderShape.MODEL;
         List<BlockStateModelPart> parts = new ArrayList<>();
         RandomSource random = RandomSource.create();
-        List<List<BlockStateModelPart>> seen = new ArrayList<>();
-        List<VoxelMeshBuilder.Quad[]> built = new ArrayList<>();
+        Map<List<BlockStateModelPart>, VoxelMeshBuilder.Quad[]> built = new HashMap<>();
         VoxelMeshBuilder.Quad[][] variants = new VoxelMeshBuilder.Quad[VARIANTS][];
         for (int i = 0; i < (model ? VARIANTS : 1); i++) {
             parts.clear();
@@ -1183,20 +1164,11 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
                 random.setSeed(MODEL_SEED + i * 0x9E3779B97F4A7C15L);
                 models.get(state).collectParts(random, parts);
             }
-            int match = -1;
-            for (int k = 0; k < seen.size() && match < 0; k++) {
-                if (sameParts(seen.get(k), parts)) match = k;
-            }
-            if (match >= 0) {
-                variants[i] = built.get(match);
-                continue;
-            }
-            VoxelMeshBuilder.Quad[] quads = convertParts(state, parts, entity);
-            seen.add(List.copyOf(parts));
-            built.add(quads);
-            variants[i] = quads;
+            variants[i] =
+                    built.computeIfAbsent(
+                            List.copyOf(parts), key -> convertParts(state, key, entity));
         }
-        return built.size() == 1 ? new VoxelMeshBuilder.Quad[][] {built.getFirst()} : variants;
+        return built.size() == 1 ? new VoxelMeshBuilder.Quad[][] {variants[0]} : variants;
     }
 
     private VoxelMeshBuilder.Quad[] convertParts(
@@ -1282,54 +1254,30 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         float u0 = sprite.getU0(), v0 = sprite.getV0(), u1 = sprite.getU1(), v1 = sprite.getV1();
         float[] uv = {u0, v0, u0, v1, u1, v1, u1, v0};
         int texture = MapTextures.slot(sprite.atlasLocation());
-        out.add(
-                face(
-                        new float[] {x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0},
-                        uv,
-                        1,
-                        y1 >= 1 ? 1 : -1,
-                        texture));
-        out.add(
-                face(
-                        new float[] {x0, y0, z1, x0, y0, z0, x1, y0, z0, x1, y0, z1},
-                        uv,
-                        0,
-                        y0 <= 0 ? 0 : -1,
-                        texture));
-        out.add(
-                face(
-                        new float[] {x1, y1, z0, x1, y0, z0, x0, y0, z0, x0, y1, z0},
-                        uv,
-                        2,
-                        z0 <= 0 ? 2 : -1,
-                        texture));
-        out.add(
-                face(
-                        new float[] {x0, y1, z1, x0, y0, z1, x1, y0, z1, x1, y1, z1},
-                        uv,
-                        3,
-                        z1 >= 1 ? 3 : -1,
-                        texture));
-        out.add(
-                face(
-                        new float[] {x0, y1, z0, x0, y0, z0, x0, y0, z1, x0, y1, z1},
-                        uv,
-                        4,
-                        x0 <= 0 ? 4 : -1,
-                        texture));
-        out.add(
-                face(
-                        new float[] {x1, y1, z1, x1, y0, z1, x1, y0, z0, x1, y1, z0},
-                        uv,
-                        5,
-                        x1 >= 1 ? 5 : -1,
-                        texture));
-    }
-
-    private static VoxelMeshBuilder.Quad face(
-            float[] pos, float[] uv, int direction, int cull, int texture) {
-        return new VoxelMeshBuilder.Quad(
-                pos, uv, -1, true, direction, cull, VoxelMeshBuilder.LAYER_CUTOUT, texture, -1);
+        // In Direction's order: down, up, north, south, west, east.
+        float[][] corners = {
+            {x0, y0, z1, x0, y0, z0, x1, y0, z0, x1, y0, z1},
+            {x0, y1, z0, x0, y1, z1, x1, y1, z1, x1, y1, z0},
+            {x1, y1, z0, x1, y0, z0, x0, y0, z0, x0, y1, z0},
+            {x0, y1, z1, x0, y0, z1, x1, y0, z1, x1, y1, z1},
+            {x0, y1, z0, x0, y0, z0, x0, y0, z1, x0, y1, z1},
+            {x1, y1, z1, x1, y0, z1, x1, y0, z0, x1, y1, z0}
+        };
+        boolean[] onEdge = {y0 <= 0, y1 >= 1, z0 <= 0, z1 >= 1, x0 <= 0, x1 >= 1};
+        for (int i = 0; i < corners.length; i++) {
+            int cull = onEdge[i] ? i : -1;
+            out.add(
+                    new VoxelMeshBuilder.Quad(
+                            corners[i],
+                            uv,
+                            -1,
+                            true,
+                            i,
+                            cull,
+                            VoxelMeshBuilder.LAYER_CUTOUT,
+                            texture,
+                            -1));
+        }
     }
 
     @Override
