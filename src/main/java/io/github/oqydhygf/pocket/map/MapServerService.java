@@ -203,7 +203,13 @@ public final class MapServerService {
     private static final Set<ServerGamePacketListenerImpl> knownVanillaClients = new HashSet<>();
     private static int tickCounter;
 
-    private record ReadyPacket(ServerGamePacketListenerImpl conn, CustomPacketPayload payload) {}
+    /** {@code sync} marks surfaces read for a map sync, which needs a permission of its own. */
+    private record ReadyPacket(
+            ServerGamePacketListenerImpl conn, CustomPacketPayload payload, boolean sync) {
+        ReadyPacket(ServerGamePacketListenerImpl conn, CustomPacketPayload payload) {
+            this(conn, payload, false);
+        }
+    }
 
     /** What a worker needs to read one stored chunk; captured on the server thread. */
     private record StorageContext(
@@ -1205,9 +1211,12 @@ public final class MapServerService {
         ReadyPacket pkt;
         while ((pkt = readyPackets.poll()) != null) {
             ServerPlayer player = pkt.conn.player;
-            if (players.containsKey(pkt.conn)
-                    && player != null
-                    && mayReceive(player, pkt.payload)) {
+            if (!players.containsKey(pkt.conn) || player == null) continue;
+            if (pkt.sync
+                    && pkt.payload instanceof MapPayloads.SurfaceResponse surfaces
+                    && !canSync(player)) {
+                denySync(player, surfaces.dimension(), surfaces.requestId());
+            } else if (mayReceive(player, pkt.payload)) {
                 ServerPlayNetworking.send(player, pkt.payload);
             }
         }
@@ -1955,7 +1964,8 @@ public final class MapServerService {
                                 unavailableBits,
                                 stampedIdx,
                                 stampedVal,
-                                changedCompressed)));
+                                changedCompressed),
+                        req.sync));
     }
 
     // ---------------------------------------------------------------------------------------
