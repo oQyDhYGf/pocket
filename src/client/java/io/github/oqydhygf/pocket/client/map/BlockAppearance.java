@@ -429,11 +429,6 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         return stateId > 0 && stateId < stateCount ? topColor[stateId] : 0;
     }
 
-    /** Sprite of a state's top face, or {@code null}. */
-    private @Nullable TextureAtlasSprite topSprite(int stateId) {
-        return stateId > 0 && stateId < stateCount ? topSprite[stateId] : null;
-    }
-
     /** Tint layer of a state's top face, or -1 when untinted. */
     public int topTintIndex(int stateId) {
         return stateId > 0 && stateId < stateCount ? topTintIndex[stateId] : -1;
@@ -480,19 +475,6 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         return stateId > 0 && stateId < stateCount && fluid[stateId];
     }
 
-    /**
-     * Whether a state draws as a plain opaque top-face block (not glass, decoration, or fluid),
-     * letting {@link TexturedColorizer} skip layer composition when no layers lie below it.
-     */
-    boolean isSimpleOpaque(int stateId) {
-        return stateId > 0
-                && stateId < stateCount
-                && topColor[stateId] != 0
-                && !glass[stateId]
-                && !onGround[stateId]
-                && !fluid[stateId];
-    }
-
     /** Fraction of the block's top area covered by the opaque pixels of its up faces, 0 to 1. */
     public float coverage(int stateId) {
         return stateId > 0 && stateId < stateCount ? coverage[stateId] : 0.0f;
@@ -525,11 +507,6 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
      */
     public int requiredGround(int stateId) {
         return stateId > 0 && stateId < stateCount ? requiredGround[stateId] : 0;
-    }
-
-    /** The block assumed under a decoration when no ground is visible next to it. */
-    public static int fallbackGround() {
-        return Block.BLOCK_STATE_REGISTRY.getId(Blocks.GRASS_BLOCK.defaultBlockState());
     }
 
     // ---------------------------------------------------------------------------------------
@@ -1027,16 +1004,9 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
         if (testTint != null) return testTint.tint(stateId, tintIndex, biomeId, x, y, z);
         BlockState state = Block.BLOCK_STATE_REGISTRY.byId(stateId);
         if (state == null) return 0xFFFFFFFF;
-        BlockTintSource source;
-        FluidModel fluid =
-                stateId > 0 && stateId < stateCount && this.fluid[stateId]
-                        ? fluidModel(state)
-                        : null;
-        if (fluid != null) {
-            source = fluid.tintSource();
-        } else {
-            source = blockColors.getTintSource(state, tintIndex);
-        }
+        FluidModel fluid = isFluid(stateId) ? fluidModel(state) : null;
+        BlockTintSource source =
+                fluid != null ? fluid.tintSource() : blockColors.getTintSource(state, tintIndex);
         return sourceColor(source, state, biomeId, x, y, z);
     }
 
@@ -1517,7 +1487,7 @@ public final class BlockAppearance implements VoxelMeshBuilder.Appearance {
                 }
                 float[] fallback = faces[Direction.UP.ordinal()];
                 if (fallback == null) {
-                    TextureAtlasSprite sprite = topSprite(stateId);
+                    TextureAtlasSprite sprite = topSprite[stateId];
                     fallback = sprite == null ? null : rect(sprite);
                 }
                 for (int f = 0; f < 6; f++) {

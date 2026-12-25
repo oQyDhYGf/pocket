@@ -556,21 +556,16 @@ public final class MapTile {
 
     /**
      * Copies which chunks changed since the tile was last drawn into {@code out16}, without
-     * forgetting them as {@link #consumeDirtyTextureMask} does.
+     * forgetting them as {@link #clearDirtyTexture} does.
      */
     public void peekDirtyTextureMask(long[] out16) {
         System.arraycopy(dirtyTextureChunks, 0, out16, 0, 16);
     }
 
-    public boolean consumeDirtyTextureMask(long[] out16) {
-        if (fullTextureDirty) {
-            fullTextureDirty = false;
-            Arrays.fill(dirtyTextureChunks, 0L);
-            return true;
-        }
-        System.arraycopy(dirtyTextureChunks, 0, out16, 0, 16);
+    /** Forgets which chunks changed, once the tile is drawn. */
+    public void clearDirtyTexture() {
+        fullTextureDirty = false;
         Arrays.fill(dirtyTextureChunks, 0L);
-        return false;
     }
 
     private int ensureSlot(int localIdx) {

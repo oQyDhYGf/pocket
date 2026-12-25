@@ -91,10 +91,6 @@ public final class TranslucentIndexBuffer implements AutoCloseable {
         return type;
     }
 
-    public boolean isClosed() {
-        return buffer.isClosed();
-    }
-
     @Override
     public void close() {
         if (!buffer.isClosed()) buffer.close();

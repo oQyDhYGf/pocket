@@ -1,6 +1,5 @@
 package io.github.oqydhygf.pocket.client.map;
 
-import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
@@ -496,15 +495,7 @@ public final class MapHeatmap {
         if (texture != null && !texture.isClosed() && width == w && height == h) return;
         freeTexture();
         var device = RenderSystem.getDevice();
-        texture =
-                device.createTexture(
-                        () -> "pocket map heatmap",
-                        GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                        GpuFormat.RGBA8_UNORM,
-                        w,
-                        h,
-                        1,
-                        1);
+        texture = MapTextures.create("pocket map heatmap", w, h);
         view = device.createTextureView(texture);
         width = w;
         height = h;

@@ -400,12 +400,6 @@ public final class VoxelMeshBuilder {
         return r | (g << 8) | (b << 16) | 0xFF000000;
     }
 
-    private static int multiply(int a, int b) {
-        if (a == -1) return b;
-        if (b == -1) return a;
-        return TexturedColorizer.multiply(a, b);
-    }
-
     private static int cachedTint(
             Scratch s,
             Appearance look,
@@ -569,7 +563,7 @@ public final class VoxelMeshBuilder {
                                                 wy,
                                                 originZ + z)
                                         : 0xFFFFFFFF;
-                        int color = multiply(argb, quad.color);
+                        int color = TexturedColorizer.multiply(argb, quad.color);
                         float shade = quad.shade ? FACE_SHADE[quad.direction] : 1.0f;
                         int layer = opaque ? LAYER_SOLID : quad.layer;
                         Batch b = s.batch(batchKey(quad.texture, layer));
@@ -1067,7 +1061,7 @@ public final class VoxelMeshBuilder {
                 int i = (z << 4) | x;
                 int mapColor = (packedColors[colorOff + i] & 0xFF) >> 2;
                 int h = heights[heightOff + i];
-                if (mapColor <= 0 || mapColor >= 64 || h == Short.MIN_VALUE) continue;
+                if (mapColor <= 0 || h == Short.MIN_VALUE) continue;
                 int word = blocks == null ? 0 : blocks[blockOff + i];
                 int stateId = SurfaceData.blockState(word);
                 int biome = SurfaceData.blockBiome(word);

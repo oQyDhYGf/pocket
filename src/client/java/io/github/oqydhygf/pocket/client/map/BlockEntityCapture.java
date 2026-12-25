@@ -143,24 +143,6 @@ final class BlockEntityCapture implements SubmitNodeCollector {
         }
 
         @Override
-        public void addVertex(
-                float x,
-                float y,
-                float z,
-                int color,
-                float u,
-                float v,
-                int overlayCoords,
-                int lightCoords,
-                float nx,
-                float ny,
-                float nz) {
-            addVertex(x, y, z);
-            setUv(u, v);
-            setNormal(nx, ny, nz);
-        }
-
-        @Override
         public VertexConsumer addVertex(float x, float y, float z) {
             if (count == 4) count = 0;
             pos[count * 3] = x;

@@ -1,6 +1,5 @@
 package io.github.oqydhygf.pocket.client.map;
 
-import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.GpuDevice;
@@ -72,23 +71,11 @@ public final class MapTileTextures {
                             .factory());
 
     /** A whole level-0 tile being drawn off the render thread, and what it is drawn from. */
-    private static final class Draw {
-        final long revision;
-        final int colorSignature;
-        final long[] aroundEdges;
-        final CompletableFuture<int[]> pixels;
-
-        Draw(
-                long revision,
-                int colorSignature,
-                long[] aroundEdges,
-                CompletableFuture<int[]> pixels) {
-            this.revision = revision;
-            this.colorSignature = colorSignature;
-            this.aroundEdges = aroundEdges;
-            this.pixels = pixels;
-        }
-    }
+    private record Draw(
+            long revision,
+            int colorSignature,
+            long[] aroundEdges,
+            CompletableFuture<int[]> pixels) {}
 
     private static final class Entry {
         final GpuTexture texture;
@@ -148,7 +135,6 @@ public final class MapTileTextures {
     // Pixel buffers of finished draws, kept for the next ones.
     private final ConcurrentLinkedQueue<int[]> spareBuffers = new ConcurrentLinkedQueue<>();
     private final long[] dirtyMaskScratch = new long[16];
-    private final long[] scratchMask = new long[16];
     private final int[] chunkPixelsScratch = new int[SurfaceData.COLUMNS];
     private final int[] chunkBlocksScratch = new int[SurfaceData.COLUMNS];
     private final int[] chunkColumnsScratch = new int[SurfaceData.COLUMNS];
@@ -181,11 +167,6 @@ public final class MapTileTextures {
         int total = (int) Math.min(Integer.MAX_VALUE, surfaceCacheBytes / (1024L * 1024L));
         baseCapacity[FINE] = Math.max(MIN_POOL_TEXTURES, total * 5 / 8);
         baseCapacity[COARSE] = Math.max(MIN_POOL_TEXTURES, total - total * 5 / 8);
-    }
-
-    /** Current soft capacity of both pools (see {@link #capacity(int)}). */
-    public int capacity() {
-        return capacity(0) + capacity(1);
     }
 
     /**
@@ -328,7 +309,7 @@ public final class MapTileTextures {
         if (sameLook && entry.revision == revision && changedAround == 0) {
             // Read again, the tile holds what its texture shows (or what could not be drawn):
             // there is nothing to draw.
-            if (tile.isTextureDirtyAll()) tile.consumeDirtyTextureMask(scratchMask);
+            if (tile.isTextureDirtyAll()) tile.clearDirtyTexture();
             if (entry.drawFailed) markUsed(entry);
             return shown(entry);
         }
@@ -352,7 +333,7 @@ public final class MapTileTextures {
             startDraw(store, key, tile, entry, revision, signature);
             return shown(entry);
         }
-        tile.consumeDirtyTextureMask(scratchMask);
+        tile.clearDirtyTexture();
         if (dirtyChunks > 0) {
             MapTile.Tiles around = (tx, tz) -> store.peekLoadedTile(key.dimension(), tx, tz);
             uploadDirtyChunks(tile, around, dirtyMaskScratch, entry.texture);
@@ -383,7 +364,7 @@ public final class MapTileTextures {
             int signature) {
         if (drawsInFlight >= MAX_DRAWS_IN_FLIGHT) return; // started on a later frame
         // From here on, the tile's changes are drawn after this draw.
-        tile.consumeDirtyTextureMask(scratchMask);
+        tile.clearDirtyTexture();
         MapTile.Snapshot snap = tile.snapshot();
         TileRelief.Border border =
                 TileRelief.Border.of(
@@ -500,15 +481,7 @@ public final class MapTileTextures {
             texture = view.texture();
         } else {
             GpuDevice device = RenderSystem.getDevice();
-            texture =
-                    device.createTexture(
-                            () -> name,
-                            GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                            GpuFormat.RGBA8_UNORM,
-                            MapTile.TILE_PIXELS,
-                            MapTile.TILE_PIXELS,
-                            1,
-                            1);
+            texture = MapTextures.create(name, MapTile.TILE_PIXELS, MapTile.TILE_PIXELS);
             view = device.createTextureView(texture);
         }
         Entry entry = new Entry(texture, view, pool(key));

@@ -1,7 +1,11 @@
 package io.github.oqydhygf.pocket.client.map;
 
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
-import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -18,31 +22,32 @@ public final class MapTextures {
     public static final int BLOCKS = 0;
 
     @SuppressWarnings("deprecation") // The block atlas's texture location.
-    private static volatile Identifier[] textures = {TextureAtlas.LOCATION_BLOCKS};
+    private static final CopyOnWriteArrayList<Identifier> TEXTURES =
+            new CopyOnWriteArrayList<>(List.of(TextureAtlas.LOCATION_BLOCKS));
 
     private MapTextures() {}
 
+    /** A GPU texture of colors, to be filled in and drawn. */
+    static GpuTexture create(String label, int width, int height) {
+        return RenderSystem.getDevice()
+                .createTexture(
+                        () -> label,
+                        GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                        GpuFormat.RGBA8_UNORM,
+                        width,
+                        height,
+                        1,
+                        1);
+    }
+
     /** The slot of a texture, registering it on first use. Thread-safe. */
     public static int slot(Identifier texture) {
-        Identifier[] current = textures;
-        for (int i = 0; i < current.length; i++) {
-            if (current[i].equals(texture)) return i;
-        }
-        synchronized (MapTextures.class) {
-            current = textures;
-            for (int i = 0; i < current.length; i++) {
-                if (current[i].equals(texture)) return i;
-            }
-            Identifier[] next = Arrays.copyOf(current, current.length + 1);
-            next[current.length] = texture;
-            textures = next;
-            return current.length;
-        }
+        TEXTURES.addIfAbsent(texture);
+        return TEXTURES.indexOf(texture);
     }
 
     private static @Nullable Identifier texture(int slot) {
-        Identifier[] current = textures;
-        return slot >= 0 && slot < current.length ? current[slot] : null;
+        return slot >= 0 && slot < TEXTURES.size() ? TEXTURES.get(slot) : null;
     }
 
     /** The texture behind a slot, or {@code null} when it cannot be drawn. Render thread only. */

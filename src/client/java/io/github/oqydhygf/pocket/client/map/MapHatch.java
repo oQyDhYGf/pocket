@@ -1,6 +1,5 @@
 package io.github.oqydhygf.pocket.client.map;
 
-import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
@@ -25,15 +24,7 @@ public final class MapHatch {
         if (view != null && !view.isClosed()) return view;
         close();
         var device = RenderSystem.getDevice();
-        texture =
-                device.createTexture(
-                        () -> "pocket map hatch",
-                        GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                        GpuFormat.RGBA8_UNORM,
-                        PERIOD,
-                        PERIOD,
-                        1,
-                        1);
+        texture = MapTextures.create("pocket map hatch", PERIOD, PERIOD);
         view = device.createTextureView(texture);
         try (NativeImage image = new NativeImage(PERIOD, PERIOD, false)) {
             for (int y = 0; y < PERIOD; y++) {

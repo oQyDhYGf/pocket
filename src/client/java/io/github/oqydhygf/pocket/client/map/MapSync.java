@@ -154,7 +154,6 @@ public final class MapSync {
     private String key;
     private Identifier dimension;
     private boolean underRoof;
-    private int firstRequestId;
     private int listingId;
     private long listingSentNanos;
 
@@ -202,10 +201,6 @@ public final class MapSync {
         this.host = host;
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Control
-    // ---------------------------------------------------------------------------------------
-
     /**
      * Starts syncing the map {@code key} (a dimension, or its {@link MapTileStore#cavesKey
      * caverns}) unless a sync is already running.
@@ -219,7 +214,6 @@ public final class MapSync {
         phase = Phase.LISTING;
         failure = Failure.NONE;
         listingId = host.nextRequestId();
-        firstRequestId = listingId;
         listingSentNanos = nowNanos;
         lastAnswerNanos = nowNanos;
         host.send(new MapPayloads.SyncRegionsRequest(dimension, listingId));
@@ -286,12 +280,8 @@ public final class MapSync {
         late.clear();
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Answers
-    // ---------------------------------------------------------------------------------------
-
     void onRegions(MapPayloads.SyncRegions payload) {
-        if (!running() || payload.requestId() < firstRequestId) return;
+        if (!running() || payload.requestId() < listingId) return;
         if (payload.deny() != MapPayloads.DENY_NONE) {
             fail(
                     payload.deny() == MapPayloads.DENY_OPS_ONLY
@@ -370,7 +360,6 @@ public final class MapSync {
             if (i >= payload.checkedCount() || payload.unavailableBits().get(i)) {
                 retry(region, sent.chunks[i], sent.hashes[i], sent.stamps[i], nowNanos);
             } else {
-                region.answered++;
                 ok++;
             }
         }
@@ -393,15 +382,10 @@ public final class MapSync {
         int attempts = region.attempts.addTo(chunk, 1) + 1;
         if (attempts >= MAX_ATTEMPTS) {
             failedChunks++;
-            region.answered++;
             return;
         }
         region.retries.add(new Retry(chunk, hash, stamp, nowNanos + RETRY_DELAY_NANOS * attempts));
     }
-
-    // ---------------------------------------------------------------------------------------
-    // Work
-    // ---------------------------------------------------------------------------------------
 
     void tick(long nowNanos) {
         if (phase == Phase.LISTING) {
@@ -637,10 +621,6 @@ public final class MapSync {
                 upToDate);
     }
 
-    // ---------------------------------------------------------------------------------------
-    // State
-    // ---------------------------------------------------------------------------------------
-
     public Phase phase() {
         return phase;
     }
@@ -651,11 +631,6 @@ public final class MapSync {
 
     public boolean running() {
         return phase == Phase.LISTING || phase == Phase.SYNCING;
-    }
-
-    /** The map being synced (or last synced): a dimension, or its caverns. */
-    public @Nullable String key() {
-        return key;
     }
 
     /**
@@ -727,10 +702,6 @@ public final class MapSync {
         return regionsDone;
     }
 
-    public int regionsTotal() {
-        return regions.length;
-    }
-
     /** Regions whose header the server could not read. */
     public int failedRegions() {
         return failedRegions;
@@ -760,10 +731,6 @@ public final class MapSync {
         return inFlight.size();
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Regions
-    // ---------------------------------------------------------------------------------------
-
     private record Retry(long chunk, long hash, long stamp, long readyNanos) {}
 
     static final class Region {
@@ -777,8 +744,6 @@ public final class MapSync {
         final ArrayDeque<Retry> retries = new ArrayDeque<>();
         final Long2IntOpenHashMap attempts = new Long2IntOpenHashMap();
         boolean planned;
-        int plannedChunks;
-        int answered;
         int inFlight;
 
         Region(int x, int z, long[] stamps) {
@@ -793,7 +758,6 @@ public final class MapSync {
             checks.addElements(0, plan.checks);
             checkHashes.addElements(0, plan.hashes);
             checkStamps.addElements(0, plan.stamps);
-            plannedChunks = plan.unseen.length + plan.checks.length;
         }
 
         /** Queues a chunk again: unseen when the map had no hash for it. */

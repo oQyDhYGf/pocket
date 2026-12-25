@@ -42,7 +42,6 @@ final class SelectionRefreshTest {
         SelectionRefresh refresh = new SelectionRefresh();
         refresh.start("minecraft:overworld", square(20));
         assertTrue(refresh.running());
-        assertEquals(400, refresh.total());
         assertEquals(Integer.MAX_VALUE, refresh.oldestAwaited(), "None awaited yet");
         long[] first = refresh.next(2);
         refresh.sent(10, first);
@@ -59,13 +58,14 @@ final class SelectionRefreshTest {
 
         // The map view cancels only its requests sent before the second.
         assertEquals(11, refresh.oldestAwaited());
-        assertEquals(2, refresh.pendingForTest().size(), "The two not sent yet");
         assertArrayEquals(second, refresh.answered(11));
-        for (int id = 20; refresh.running(); id++) {
+        int id = 20;
+        for (; refresh.running(); id++) {
             long[] batch = refresh.next(2);
             if (batch != null) refresh.sent(id, batch);
             refresh.answered(id);
         }
+        assertEquals(22, id, "The two not sent yet");
         assertEquals(1.0, refresh.progress(), 1e-9);
         assertEquals(1, refresh.finished());
 

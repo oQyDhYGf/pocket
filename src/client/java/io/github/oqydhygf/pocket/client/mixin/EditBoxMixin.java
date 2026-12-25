@@ -245,12 +245,7 @@ public abstract class EditBoxMixin extends AbstractWidget implements WrapsLines 
             // A thin bar shows where the visible lines sit in a command too long to show whole.
             int track = getHeight() - 4;
             int thumb = Math.max(4, track * visible / lines.size());
-            int top =
-                    getY()
-                            + 2
-                            + (track - thumb)
-                                    * pocket$firstLine
-                                    / Math.max(1, lines.size() - visible);
+            int top = getY() + 2 + (track - thumb) * pocket$firstLine / (lines.size() - visible);
             graphics.fill(getRight() - 3, top, getRight() - 2, top + thumb, 0xFFA0A0A0);
         }
     }

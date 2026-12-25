@@ -80,7 +80,7 @@ final class MapTileTexturesTest {
         // By default, as the default 64 MiB cache: 40 close-up textures and 24 coarser ones.
         assertEquals(40, textures.capacity(0));
         assertEquals(24, textures.capacity(3));
-        assertEquals(64, textures.capacity());
+        assertEquals(64, textures.capacity(0) + textures.capacity(1));
         // One texture (1 MiB) per MiB of cache, with no cap on big caches...
         textures.setTargetBudgetBytes(512 * MIB);
         assertEquals(320, textures.capacity(0));

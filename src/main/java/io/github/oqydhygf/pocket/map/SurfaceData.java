@@ -524,7 +524,7 @@ public final class SurfaceData {
     }
 
     /** Exact {@link #multiply(int, int)} for {@code shade} in {@code 0..255}. */
-    private static int multiply255(int argb, int shade) {
+    public static int multiply255(int argb, int shade) {
         int r = (((argb >>> 16) & 0xFF) * shade * 0x8081) >>> 23;
         int g = (((argb >>> 8) & 0xFF) * shade * 0x8081) >>> 23;
         int b = ((argb & 0xFF) * shade * 0x8081) >>> 23;

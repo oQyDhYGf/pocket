@@ -108,7 +108,6 @@ final class MapChunkSelectionTest {
         selection.set(OVERWORLD, 2, 3, true);
         MapChunkSelection.Extent extent = selection.extent(OVERWORLD);
         assertEquals(new MapChunkSelection.Extent(2, -16, -16, 47, 63), extent);
-        assertEquals(512, extent.blocks(), "Two chunks of 16 by 16 blocks");
         assertEquals("-16 -64 -16 47 319 63", extent.box(-64, 319));
 
         // A change is taken into account at once.

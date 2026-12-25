@@ -23,11 +23,6 @@ public final class MapChunkSelection {
      * corner to the other (both included).
      */
     public record Extent(int chunks, int minX, int minZ, int maxX, int maxZ) {
-        /** How many blocks the selected chunks cover, from above. */
-        public long blocks() {
-            return chunks * 256L;
-        }
-
         /** Whether the selected chunks fill the box, with no gaps: an area selected in one go. */
         public boolean filled() {
             return chunks == (long) ((maxX - minX + 1) >> 4) * ((maxZ - minZ + 1) >> 4);

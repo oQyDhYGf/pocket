@@ -112,18 +112,8 @@ final class SelectionRefresh {
         return finished;
     }
 
-    /** How many chunks it asks about in all. */
-    int total() {
-        return total;
-    }
-
     /** How far it is, from 0 to 1. */
     double progress() {
         return total == 0 ? 1.0 : (double) answered / total;
-    }
-
-    /** The batches still to send, first first (tests). */
-    List<long[]> pendingForTest() {
-        return new ArrayList<>(pending);
     }
 }

@@ -1,5 +1,7 @@
 package io.github.oqydhygf.pocket.client.map;
 
+import static io.github.oqydhygf.pocket.map.SurfaceData.multiply255;
+
 import io.github.oqydhygf.pocket.map.SurfaceData;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -413,7 +415,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             int surface = SurfaceData.blockState(blocks[blockOff + i]);
             int surfSh = Math.max(0, Math.min(255, shade[i]));
             if (surface == 0) {
-                out[i] = multiplyGray(SurfaceData.baseArgb(p), surfSh);
+                out[i] = multiply255(SurfaceData.baseArgb(p), surfSh);
                 continue;
             }
             int surfFlags = surface < sc ? sf[surface] : 0;
@@ -476,7 +478,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 waterColor = waterColor(s, water, i);
             }
             if (count == 0) {
-                out[i] = water > 0 ? waterColor : multiplyGray(SurfaceData.baseArgb(p), surfSh);
+                out[i] = water > 0 ? waterColor : multiply255(SurfaceData.baseArgb(p), surfSh);
                 continue;
             }
             int flrSh =
@@ -487,7 +489,7 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             int color = 0;
             if (s.stepWeight[deepestIdx] < 1.0f) {
                 if (columns != null && SurfaceData.isUnknownBelow(columns[blockOff + i])) {
-                    color = water > 0 ? waterColor : multiplyGray(SurfaceData.baseArgb(p), flrSh);
+                    color = water > 0 ? waterColor : multiply255(SurfaceData.baseArgb(p), flrSh);
                 } else {
                     color = VOID;
                 }
@@ -556,14 +558,14 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     /** The color of {@code depth} blocks of water at a column: darker the deeper, and tinted. */
     private int waterColor(Scratch s, int depth, int column) {
         int shade = WATER_SHADE_LEVEL[Math.min(depth, SurfaceData.MAX_WATER_DEPTH)];
-        if (waterTintIndex < 0) return multiplyGray(waterTopColor, shade);
+        if (waterTintIndex < 0) return multiply255(waterTopColor, shade);
         return multiplyTintedGray(waterTopColor, tintAt(s, WATER, waterTintIndex, column), shade);
     }
 
     /** A state's own color at a column: {@code base} under its biome tint, shaded. */
     private int ownColor(Scratch s, int state, int base, int shade, int column) {
         int tintIndex = tintIdx[state];
-        if (tintIndex < 0) return multiplyGray(base, shade);
+        if (tintIndex < 0) return multiply255(base, shade);
         return multiplyTintedGray(base, tintAt(s, state, tintIndex, column), shade);
     }
 
@@ -607,12 +609,11 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
             int n = s.walked;
             boolean open = s.open;
             if (water > 0) {
-                int waterTintIndex = look.topTintIndex(WATER);
                 int waterTint =
                         waterTintIndex < 0 ? 0xFFFFFFFF : tintAt(s, WATER, waterTintIndex, i);
                 out.waterColor[i] =
                         multiply(
-                                look.topColor(WATER),
+                                waterTopColor,
                                 multiply(
                                         waterTint,
                                         gray(Math.round(SurfaceData.waterShade(water) * 255))));
@@ -801,13 +802,6 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     /** A state's tint in one biome, at the center of the chunk being colored. */
     private int tint(Scratch s, int state, int tintIndex, int biome) {
         return look.tintColor(state, tintIndex, biome, s.cx, 64, s.cz) | 0xFF000000;
-    }
-
-    private static int multiplyGray(int base, int s) {
-        int r = (((base >>> 16) & 0xFF) * s * 0x8081) >>> 23;
-        int g = (((base >>> 8) & 0xFF) * s * 0x8081) >>> 23;
-        int b = ((base & 0xFF) * s * 0x8081) >>> 23;
-        return 0xFF000000 | r << 16 | g << 8 | b;
     }
 
     private static int multiplyTintedGray(int base, int tint, int s) {

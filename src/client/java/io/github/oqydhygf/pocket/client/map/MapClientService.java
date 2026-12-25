@@ -73,7 +73,7 @@ public final class MapClientService {
      * awaited before it: a server answers a request once all of it is done, and may be set to send
      * as little as one chunk a second.
      */
-    private static final long TIMEOUT_NANOS_PER_AWAITED_CHUNK = 1_000_000_000L;
+    static final long TIMEOUT_NANOS_PER_AWAITED_CHUNK = 1_000_000_000L;
 
     private static final long UNAVAILABLE_RETRY_MILLIS = 60_000L;
     // How long a measured disk usage is shown before it is measured again.
@@ -219,8 +219,7 @@ public final class MapClientService {
         if (!serverModActive()) {
             return UiText.component("Needs Pocket on the server.");
         }
-        MapPayloads.Capabilities caps = serverCapabilities();
-        if (caps == null || !caps.canFill()) {
+        if (!serverCaps.canFill()) {
             return UiText.component("This server does not send you map chunks.");
         }
         return null;
@@ -703,8 +702,7 @@ public final class MapClientService {
             double centerChunkZ,
             long lastViewMoveNanos) {
         if (store == null || viewedDim == null || !recording() || !serverModActive()) return;
-        MapPayloads.Capabilities caps = serverCapabilities();
-        if (caps == null || !caps.canFill()) return;
+        if (!serverCaps.canFill()) return;
         // A caverns key asks the same dimension for the surface under its roof.
         String baseDim = MapTileStore.dimensionOf(viewedDim);
         Identifier dimId = Identifier.tryParse(baseDim);
@@ -1025,7 +1023,11 @@ public final class MapClientService {
 
         for (int i = 0; i < chunks.length; i++) {
             if (payload.unavailableBits().get(i)) {
-                markBackoff(dim, chunks[i], nowMillis + UNAVAILABLE_RETRY_MILLIS);
+                markUntil(
+                        unavailableUntilMillis,
+                        dim,
+                        chunks[i],
+                        nowMillis + UNAVAILABLE_RETRY_MILLIS);
             } else if (payload.unchangedBits().get(i)) {
                 markChecked(dim, chunks[i], nowMillis);
             }
@@ -1100,7 +1102,7 @@ public final class MapClientService {
     }
 
     private void markChecked(String dim, long packedPos, long nowMillis) {
-        markLru(checkedAtMillis, dim, packedPos, nowMillis, 256, MAX_CHECKED_MEMORY);
+        markLru(checkedAtMillis, dim, packedPos, nowMillis, MAX_CHECKED_MEMORY);
     }
 
     /**
@@ -1131,16 +1133,12 @@ public final class MapClientService {
                 System.currentTimeMillis());
     }
 
-    private void markBackoff(String dim, long packedPos, long untilMillis) {
-        markUntil(unavailableUntilMillis, dim, packedPos, untilMillis);
-    }
-
     private static void markUntil(
             Map<String, Long2LongLinkedOpenHashMap> maps,
             String dim,
             long packedPos,
             long untilMillis) {
-        markLru(maps, dim, packedPos, untilMillis, 64, MAX_BACKOFF_MEMORY);
+        markLru(maps, dim, packedPos, untilMillis, MAX_BACKOFF_MEMORY);
     }
 
     private static void markLru(
@@ -1148,14 +1146,12 @@ public final class MapClientService {
             String dim,
             long packedPos,
             long value,
-            int initialCapacity,
             int maxSize) {
         Long2LongLinkedOpenHashMap map =
                 maps.computeIfAbsent(
                         dim,
                         ignored -> {
-                            Long2LongLinkedOpenHashMap m =
-                                    new Long2LongLinkedOpenHashMap(initialCapacity);
+                            Long2LongLinkedOpenHashMap m = new Long2LongLinkedOpenHashMap();
                             m.defaultReturnValue(Long.MIN_VALUE);
                             return m;
                         });
@@ -1503,8 +1499,6 @@ public final class MapClientService {
 
         if (nextLevel != level || !Objects.equals(nextDim, currentDimension)) {
             processDirtyColumns(Long.MAX_VALUE);
-            dirtyColumns.clear();
-            dirtyLight.clear();
             level = nextLevel;
             currentDimension = nextDim;
             store.registerDimension(nextDim);
