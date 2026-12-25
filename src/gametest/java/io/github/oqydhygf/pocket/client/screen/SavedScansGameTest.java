@@ -446,6 +446,10 @@ public final class SavedScansGameTest implements FabricClientGameTest {
                 "Copy command must reflect remaining blocks after clearing a type: "
                         + filteredCommand);
         clickButton(context, "Delete scan");
+        Screen armed = context.computeOnClient(client -> client.gui.screen());
+        context.setScreen(() -> null);
+        context.setScreen(() -> armed);
+        clickButton(context, "Delete scan");
         clickButton(context, "Confirm delete");
         context.clickScreenButton("Done");
         context.runOnClient(

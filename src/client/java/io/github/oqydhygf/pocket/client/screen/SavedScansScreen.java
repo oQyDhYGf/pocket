@@ -982,6 +982,13 @@ public final class SavedScansScreen extends Screen {
     }
 
     @Override
+    public void removed() {
+        // This screen is kept between visits and only ticks while open, so an armed Delete would
+        // otherwise still be armed on the next visit.
+        confirming = null;
+    }
+
+    @Override
     public void onClose() {
         scanner.retrySave(minecraft);
         minecraft.gui.setScreen(parent);
