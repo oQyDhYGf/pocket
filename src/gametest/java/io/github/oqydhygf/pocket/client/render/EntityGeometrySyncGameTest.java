@@ -433,7 +433,7 @@ public final class EntityGeometrySyncGameTest implements FabricClientGameTest {
                 client -> {
                     var exposure = PocketClient.overlays().exposure();
                     var target = exposure.targets().getFirst();
-                    var points = ExposureSamples.points(near.box());
+                    var points = ExposureSamples.points(near.box(), ExposureSamples.MAX_POINTS);
                     check(
                             target.entity().getId() == near.id()
                                     && target.position().equals(near.position())

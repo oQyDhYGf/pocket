@@ -46,8 +46,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Server half of the optional sync. All state is touched on the server thread only. */
 public final class ServerSync {
-    /** Matches the client's retained exposure budget; vanilla only sends explosions within 64. */
-    private static final int MAX_EXPOSURE_POINTS = 32_768;
 
     private static final int MAX_EXPOSED_ENTITIES = 256;
 
@@ -531,7 +529,7 @@ public final class ServerSync {
                         .sorted(Comparator.comparingDouble(entity -> entity.distanceToSqr(center)))
                         .limit(MAX_EXPOSED_ENTITIES)
                         .toList();
-        int budget = Math.min(MAX_EXPOSURE_POINTS, exposureBudget);
+        int budget = exposureBudget;
         for (Entity entity : candidates) {
             Collection<ServerPlayer> tracking = PlayerLookup.tracking(entity);
             if (watching.stream()

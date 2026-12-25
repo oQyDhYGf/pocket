@@ -107,7 +107,10 @@ public final class ServerSyncGameTest implements FabricClientGameTest {
                                                     .orElseThrow();
                                     Vec3 center = creeper.position();
                                     int samples =
-                                            ExposureSamples.points(pig.getBoundingBox()).size();
+                                            ExposureSamples.points(
+                                                            pig.getBoundingBox(),
+                                                            ExposureSamples.MAX_POINTS)
+                                                    .size();
                                     int exposed =
                                             Math.round(
                                                     ServerExplosion.getSeenPercent(center, pig)

@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.sync;
 
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.data.EntityOwnerData;
+import io.github.oqydhygf.pocket.text.TextLimit;
 import io.netty.buffer.ByteBuf;
 import java.util.UUID;
 import net.minecraft.network.FriendlyByteBuf;
@@ -124,7 +125,9 @@ public record EntitySnapshot(UUID uuid, AABB box, @Nullable Details details) {
                         buffer.writeNullable(
                                 owner.name(),
                                 (out, name) ->
-                                        out.writeUtf(packetOwnerName(name), MAX_OWNER_NAME_LENGTH));
+                                        out.writeUtf(
+                                                TextLimit.cut(name, MAX_OWNER_NAME_LENGTH),
+                                                MAX_OWNER_NAME_LENGTH));
                     },
                     buffer ->
                             new EntityOwnerData(
@@ -157,15 +160,6 @@ public record EntitySnapshot(UUID uuid, AABB box, @Nullable Details details) {
                                     buffer.readFloat(),
                                     buffer.readDouble(),
                                     buffer.readNullable(OWNER_CODEC)));
-
-    private static String packetOwnerName(String name) {
-        if (name.length() <= MAX_OWNER_NAME_LENGTH) return name;
-        int end = MAX_OWNER_NAME_LENGTH;
-        // The wire limit counts UTF-16 units; do not split a supplementary character.
-        if (Character.isHighSurrogate(name.charAt(end - 1))
-                && Character.isLowSurrogate(name.charAt(end))) end--;
-        return name.substring(0, end);
-    }
 
     static final StreamCodec<FriendlyByteBuf, EntitySnapshot> CODEC =
             StreamCodec.of(
