@@ -224,6 +224,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         anyState = false;
         query = "";
         if (search != null) search.setValue("");
+        updateSuggestions();
         expandedFamilies.clear();
         filtersChanged();
     }
