@@ -557,7 +557,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     void removeProperty(EncyclopediaProperty<?> property) {
         chosen.remove(property);
         filters.remove(property);
-        if (sort == property) sort = null;
+        clearSort(property);
         filtersChanged();
     }
 
@@ -750,7 +750,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     /** Shows or hides a property's column; hiding the sorted column clears its sort. */
     void showColumn(EncyclopediaProperty<?> property, boolean show) {
         chosen.put(property, show);
-        if (!show && sort == property) sort = null;
+        if (!show) clearSort(property);
         rebuild();
     }
 
