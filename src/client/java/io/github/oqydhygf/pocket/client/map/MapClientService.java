@@ -234,6 +234,11 @@ public final class MapClientService {
      */
     public boolean refreshChunks(String key, LongCollection chunks) {
         if (refreshProblem() != null || chunks.isEmpty()) return false;
+        if (refresh.running()) {
+            // The server would answer the old refresh's requests first.
+            refresh.cancel();
+            cancelViewRequests();
+        }
         refresh.start(key, chunks);
         pumpRefresh();
         return true;
@@ -907,8 +912,8 @@ public final class MapClientService {
         int reqId = nextRequestId++;
         inFlightDim = dimension;
         for (long p : chunks) inFlightChunks.add(p);
-        long timeout =
-                REQUEST_TIMEOUT_NANOS + inFlightChunks.size() * TIMEOUT_NANOS_PER_AWAITED_CHUNK;
+        long awaited = inFlightChunks.size() + refresh.awaitedChunks();
+        long timeout = REQUEST_TIMEOUT_NANOS + awaited * TIMEOUT_NANOS_PER_AWAITED_CHUNK;
         inFlight.put(reqId, new SentRequest(dimension, chunks, unseen, System.nanoTime(), timeout));
         return reqId;
     }
@@ -1115,12 +1120,12 @@ public final class MapClientService {
     public void forgetBackoffs() {
         unavailableUntilMillis.clear();
         notGeneratedUntilMillis.clear();
+        voxelStream.forgetBackoffs();
     }
 
     /** Whether the server reported a chunk as not generated and it is not asked about yet. */
     public boolean reportedNotGenerated(String dim, int chunkX, int chunkZ) {
         return inBackoff(
-        voxelStream.forgetBackoffs();
                 notGeneratedUntilMillis.get(dim),
                 ChunkPos.pack(chunkX, chunkZ),
                 System.currentTimeMillis());

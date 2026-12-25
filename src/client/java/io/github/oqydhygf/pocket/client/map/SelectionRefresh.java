@@ -93,6 +93,13 @@ final class SelectionRefresh {
         return inFlight.isEmpty() ? Integer.MAX_VALUE : inFlight.firstIntKey();
     }
 
+    /** How many chunks the requests still awaited ask about. */
+    int awaitedChunks() {
+        int chunks = 0;
+        for (long[] batch : inFlight.values()) chunks += batch.length;
+        return chunks;
+    }
+
     void cancel() {
         pending.clear();
         inFlight.clear();

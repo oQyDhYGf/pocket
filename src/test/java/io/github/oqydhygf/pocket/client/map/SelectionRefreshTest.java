@@ -49,9 +49,11 @@ final class SelectionRefreshTest {
         long[] second = refresh.next(2);
         refresh.sent(11, second);
         assertNull(refresh.next(2), "At most two are awaited");
+        assertEquals(first.length + second.length, refresh.awaitedChunks());
 
         assertArrayEquals(first, refresh.answered(10));
         assertNull(refresh.answered(10), "Each answer counts once");
+        assertEquals(second.length, refresh.awaitedChunks());
         assertNull(refresh.answered(99), "Not a refresh request");
         assertEquals(128.0 / 400, refresh.progress(), 1e-9);
 
