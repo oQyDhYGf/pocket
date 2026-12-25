@@ -94,14 +94,20 @@ public final class CommandEditorScreen extends Screen {
 
     /** Opens the editor; a blank command resumes the last one edited this session. */
     public static void open(Minecraft client, Screen parent, String command) {
-        String initial = CommandStructure.normalize(command);
+        String initial = normalize(client, command);
         client.gui.setScreen(
                 new CommandEditorScreen(parent, initial.isEmpty() ? lastCommand : initial, null));
     }
 
+    private static String normalize(Minecraft client, String text) {
+        var connection = client.getConnection();
+        return CommandStructure.normalize(
+                connection == null ? new CommandDispatcher<>() : connection.getCommands(), text);
+    }
+
     /** Opens the editor for chat input; closing returns to chat with the original text. */
     public static void openFromChat(Minecraft client, String chatInput) {
-        String initial = CommandStructure.normalize(chatInput);
+        String initial = normalize(client, chatInput);
         client.gui.setScreen(
                 new CommandEditorScreen(
                         null, initial.isEmpty() ? lastCommand : initial, chatInput));
@@ -224,7 +230,14 @@ public final class CommandEditorScreen extends Screen {
     }
 
     private void commandEdited(String value) {
-        command = value;
+        // The box already shows the slash, but commands are often pasted or typed with one.
+        int slashes = CommandStructure.leadingSlashes(dispatcher(), value);
+        command = value.substring(slashes);
+        if (slashes > 0) {
+            int cursor = commandField.cursor();
+            commandField.setValue(command);
+            commandField.setCursor(cursor - slashes, false);
+        }
         reparse();
         layoutTop();
         rebuildRows();

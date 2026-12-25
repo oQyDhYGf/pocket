@@ -154,8 +154,19 @@ class CommandStructureTest {
 
     @Test
     void normalizationRemovesSlashesAndLineBreaks() {
-        assertEquals("give @p stone", CommandStructure.normalize("  /give @p stone\n"));
-        assertEquals("say a b", CommandStructure.normalize("//say a\nb"));
-        assertEquals("give @p stone", CommandStructure.normalize("/ give @p stone"));
+        var dispatcher = dispatcher();
+        assertEquals("give @p stone", CommandStructure.normalize(dispatcher, "  /give @p stone\n"));
+        assertEquals("say a b", CommandStructure.normalize(dispatcher, "//say a\nb"));
+        assertEquals("give @p stone", CommandStructure.normalize(dispatcher, "/ give @p stone"));
+    }
+
+    @Test
+    void slashesThatBelongToACommandsNameStay() {
+        var dispatcher = dispatcher();
+        dispatcher.register(literal("/set"));
+        assertEquals("/set stone", CommandStructure.normalize(dispatcher, "//set stone"));
+        assertEquals("/set stone", CommandStructure.normalize(dispatcher, "/set stone"));
+        assertEquals("give @p stone", CommandStructure.normalize(dispatcher, "/give @p stone"));
+        assertEquals(0, CommandStructure.leadingSlashes(dispatcher, "/s"));
     }
 }

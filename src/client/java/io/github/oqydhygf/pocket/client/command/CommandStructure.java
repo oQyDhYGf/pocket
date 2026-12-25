@@ -162,9 +162,27 @@ public final class CommandStructure<S> {
     }
 
     /** Removes a leading slash and surrounding blank space from pasted or typed text. */
-    public static String normalize(String text) {
+    public static String normalize(CommandDispatcher<?> dispatcher, String text) {
         text = text.strip();
-        while (text.startsWith("/")) text = text.substring(1).stripLeading();
-        return text.replace('\n', ' ').replace('\r', ' ');
+        return text.substring(leadingSlashes(dispatcher, text))
+                .stripLeading()
+                .replace('\n', ' ')
+                .replace('\r', ' ');
+    }
+
+    /**
+     * How many slashes at the start of the text are not part of a command's name. Some servers have
+     * names with a slash of their own, such as WorldEdit's {@code /set}, typed as {@code //set}.
+     */
+    public static int leadingSlashes(CommandDispatcher<?> dispatcher, String text) {
+        int slashes = 0;
+        while (text.startsWith("/", slashes)) {
+            int end = text.indexOf(' ', slashes);
+            String name = text.substring(slashes, end < 0 ? text.length() : end);
+            if (dispatcher.getRoot().getChildren().stream()
+                    .anyMatch(node -> node.getName().startsWith(name))) break;
+            slashes++;
+        }
+        return slashes;
     }
 }

@@ -461,6 +461,19 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
                                 "Tab accepts the completion: "
                                         + screen(client, CommandEditorScreen.class).command()));
         context.takeScreenshot("command-editor-typed");
+        context.runOnClient(
+                client -> {
+                    var field = wrapped(client.gui.screen(), "Command");
+                    field.type("/give @s stone");
+                    var editor = screen(client, CommandEditorScreen.class);
+                    check(
+                            editor.command().equals("give @s stone")
+                                    && field.value().equals("give @s stone")
+                                    && field.cursor() == field.value().length()
+                                    && editor.canRun(),
+                            "A pasted leading slash must not break the command: "
+                                    + editor.command());
+                });
         // Leave nothing to resume, so later checks start from an empty editor.
         context.runOnClient(client -> wrapped(client.gui.screen(), "Command").type(""));
         context.setScreen(() -> null);

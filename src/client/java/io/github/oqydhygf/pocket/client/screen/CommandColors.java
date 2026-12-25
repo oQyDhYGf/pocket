@@ -4,6 +4,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.context.ParsedCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import io.github.oqydhygf.pocket.client.command.CommandStructure;
 import java.util.Arrays;
 import net.minecraft.client.Minecraft;
 
@@ -19,7 +20,7 @@ final class CommandColors {
         int[] colors = new int[text.length()];
         Arrays.fill(colors, UNPARSED);
         if (text.isEmpty()) return colors;
-        int offset = text.startsWith("/") ? 1 : 0;
+        int offset = CommandStructure.leadingSlashes(dispatcher, text);
         String command = text.substring(offset);
         var parse = dispatcher.parse(command, source);
         int argument = 0;
@@ -40,7 +41,7 @@ final class CommandColors {
         }
         // Separating spaces between parsed parts are not errors.
         for (int i = 0; i < parsedEnd; i++) if (text.charAt(i) == ' ') colors[i] = LITERAL;
-        if (offset == 1) colors[0] = LITERAL;
+        Arrays.fill(colors, 0, offset, LITERAL);
         // Trailing spaces while typing the next part are not errors either.
         if (parse.getReader().getRemaining().isBlank())
             for (int i = parsedEnd; i < text.length(); i++) colors[i] = LITERAL;
