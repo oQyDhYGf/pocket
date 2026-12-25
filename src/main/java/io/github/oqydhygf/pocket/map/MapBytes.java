@@ -62,6 +62,23 @@ final class MapBytes {
         return new MapBytes(buf, 0, len);
     }
 
+    /** A signed number as an unsigned one, small when it is near zero either way. */
+    static int zigzag(int v) {
+        return (v << 1) ^ (v >> 31);
+    }
+
+    static int unzigzag(int v) {
+        return (v >>> 1) ^ -(v & 1);
+    }
+
+    static long zigzag(long v) {
+        return (v << 1) ^ (v >> 63);
+    }
+
+    static long unzigzag(long v) {
+        return (v >>> 1) ^ -(v & 1);
+    }
+
     /** The array this cursor reads, for decoders that step through it at {@link #position}. */
     byte[] array() {
         return buf;
@@ -73,10 +90,6 @@ final class MapBytes {
 
     int remaining() {
         return end - pos;
-    }
-
-    boolean atEnd() {
-        return pos >= end;
     }
 
     /** A cursor over the next {@code length} bytes, which this one then skips. */

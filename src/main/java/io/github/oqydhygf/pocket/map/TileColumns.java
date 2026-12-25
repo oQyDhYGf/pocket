@@ -1,5 +1,7 @@
 package io.github.oqydhygf.pocket.map;
 
+import static io.github.oqydhygf.pocket.map.MapBytes.unzigzag;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -152,14 +154,6 @@ final class TileColumns {
         byte[] bytes = new byte[length];
         in.readFully(bytes, 0, length);
         return new String(bytes, StandardCharsets.UTF_8);
-    }
-
-    private static int unzigzag(int v) {
-        return (v >>> 1) ^ -(v & 1);
-    }
-
-    private static long unzigzag(long v) {
-        return (v >>> 1) ^ -(v & 1);
     }
 
     /**

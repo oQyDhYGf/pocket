@@ -1,5 +1,7 @@
 package io.github.oqydhygf.pocket.map;
 
+import static io.github.oqydhygf.pocket.map.MapBytes.zigzag;
+
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -272,13 +274,5 @@ final class Layout8Writer {
         byte[] bytes = name.getBytes(StandardCharsets.UTF_8);
         out.writeVarInt(bytes.length);
         out.writeBytes(bytes, 0, bytes.length);
-    }
-
-    private static int zigzag(int v) {
-        return (v << 1) ^ (v >> 31);
-    }
-
-    private static long zigzag(long v) {
-        return (v << 1) ^ (v >> 63);
     }
 }

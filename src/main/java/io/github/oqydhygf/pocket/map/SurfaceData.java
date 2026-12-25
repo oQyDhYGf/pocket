@@ -1237,9 +1237,7 @@ public final class SurfaceData {
                 i += run;
             } else {
                 short cur = heights[hOff + i];
-                int diff = cur - prev;
-                int zigzag = (diff << 1) ^ (diff >> 31);
-                writeVarInt(out, zigzag);
+                writeVarInt(out, MapBytes.zigzag(cur - prev));
                 prev = cur;
                 i++;
             }
@@ -1261,9 +1259,7 @@ public final class SurfaceData {
                 Arrays.fill(heights, hOff + i, hOff + i + run, prev);
                 i += run;
             } else {
-                int zigzag = readVarIntTail(in, first);
-                int diff = (zigzag >>> 1) ^ -(zigzag & 1);
-                prev = (short) (prev + diff);
+                prev = (short) (prev + MapBytes.unzigzag(readVarIntTail(in, first)));
                 heights[hOff + i] = prev;
                 i++;
             }
@@ -1835,14 +1831,6 @@ public final class SurfaceData {
         }
     }
 
-    /**
-     * Whether a block state stands on the ground below it without filling its own block: no hitbox
-     * and no fluid (plants, torches, rails...).
-     */
-    public static boolean standsOnGround(int stateId) {
-        return (stateFlags(stateId) & STANDS) != 0;
-    }
-
     // Per block state, built once from the registry (the same on both sides of a connection).
     private static final short CLEAR = 1,
             WATER_PLANT = 4,
@@ -1856,10 +1844,6 @@ public final class SurfaceData {
             WATERY = 512,
             // Covering less than half its block seen from above.
             NARROW = 1024;
-
-    static final short FLAG_GLASSY = GLASSY;
-    static final short FLAG_SHADES_AS_GROUND = STANDS | SLIGHT;
-    static final short FLAG_GROUND_BELOW = SLIGHT | NO_HITBOX;
 
     /** What each block state is like, its run of blocks and its opaque classic map color. */
     private record StateTable(short[] flags, int[] runs, int[] mapColors) {}
@@ -1941,9 +1925,9 @@ public final class SurfaceData {
 
     /**
      * Whether a block state is shaded as the ground under it rather than as a raised block: it
-     * stands on the ground ({@link #standsOnGround}), or it is slight, covering less than half its
-     * block seen from above (fences, panes, iron bars, walls, lanterns) or lower than half a block
-     * (carpets, pressure plates).
+     * stands on the ground without a hitbox or fluid (plants, torches, rails), or it is slight,
+     * covering less than half its block seen from above (fences, panes, iron bars, walls, lanterns)
+     * or lower than half a block (carpets, pressure plates).
      */
     public static boolean shadesAsGround(int stateId) {
         return (stateFlags(stateId) & (STANDS | SLIGHT)) != 0;
@@ -1957,10 +1941,6 @@ public final class SurfaceData {
      */
     public static boolean isGlassy(int stateId) {
         return (stateFlags(stateId) & GLASSY) != 0;
-    }
-
-    static short[] stateFlagsArray() {
-        return stateTable().flags;
     }
 
     private static int stateFlags(int stateId) {

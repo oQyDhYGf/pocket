@@ -1,5 +1,8 @@
 package io.github.oqydhygf.pocket.map;
 
+import static io.github.oqydhygf.pocket.map.MapBytes.unzigzag;
+import static io.github.oqydhygf.pocket.map.MapBytes.zigzag;
+
 import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
 import java.io.EOFException;
 import java.io.IOException;
@@ -133,12 +136,6 @@ final class TileFormat {
             }
             return buf;
         }
-
-        void trimOversized() {
-            for (int i = 0; i < NUM_STREAMS; i++) {
-                if (enc[i].length > MAX_RETAINED_STREAM) enc[i] = new byte[CHUNKS * COLUMNS];
-            }
-        }
     }
 
     /** A reading thread's buffers (see {@link EncodeScratch}). */
@@ -156,12 +153,6 @@ final class TileFormat {
         DecodeScratch() {
             for (int i = 0; i < NUM_STREAMS; i++) dec[i] = new byte[CHUNKS * COLUMNS];
         }
-
-        void trimOversized() {
-            for (int i = 0; i < NUM_STREAMS; i++) {
-                if (dec[i].length > MAX_RETAINED_STREAM) dec[i] = new byte[CHUNKS * COLUMNS];
-            }
-        }
     }
 
     /**
@@ -172,7 +163,6 @@ final class TileFormat {
      * their one layer always lies one block down, their tops lie level, their bottom never varies.
      */
     private record States(
-            int named,
             int[] ids,
             int[] colors,
             byte[] fixedCode,
@@ -901,7 +891,7 @@ final class TileFormat {
         writeCompressedMeta(out, meta.array(), meta.size(), sc);
 
         for (int k = 0; k < NUM_STREAMS; k++) TileRans.encode(sc.enc[k], sc.encLen[k], out);
-        sc.trimOversized();
+        trimOversized(sc.enc);
 
         CRC32 crc = new CRC32();
         crc.update(out.array(), 0, out.size());
@@ -1074,7 +1064,6 @@ final class TileFormat {
 
         States states =
                 new States(
-                        named,
                         stateIds,
                         paletteColors,
                         stateFixedCode,
@@ -1416,7 +1405,14 @@ final class TileFormat {
             return MapTile.adoptDirect(
                     tx, tz, presentIndices, stamps, colors, heights, pal, columns, outLayers);
         } finally {
-            sc.trimOversized();
+            trimOversized(sc.dec);
+        }
+    }
+
+    /** Gives back stream buffers that grew for an unusual tile. */
+    private static void trimOversized(byte[][] streams) {
+        for (int i = 0; i < NUM_STREAMS; i++) {
+            if (streams[i].length > MAX_RETAINED_STREAM) streams[i] = new byte[CHUNKS * COLUMNS];
         }
     }
 
@@ -1678,7 +1674,7 @@ final class TileFormat {
             char[] columns,
             byte[] colors)
             throws IOException {
-        int named = st.named;
+        int named = st.ids.length - 1;
         int[] stateIds = st.ids;
         int[] paletteColors = st.colors;
         int[] cFloor = sc.cFloor;
@@ -1829,7 +1825,7 @@ final class TileFormat {
             short[] heights,
             char[] columns)
             throws IOException {
-        int named = st.named;
+        int named = st.ids.length - 1;
         int[] stateIds = st.ids;
         int[] paletteColors = st.colors;
         byte[] stateFixedCode = st.fixedCode;
@@ -2118,21 +2114,5 @@ final class TileFormat {
         Arrays.sort(order);
         for (int i = 0; i < keys.length; i++) keys[i] = (int) order[i];
         return keys;
-    }
-
-    private static int zigzag(int v) {
-        return (v << 1) ^ (v >> 31);
-    }
-
-    private static int unzigzag(int v) {
-        return (v >>> 1) ^ -(v & 1);
-    }
-
-    private static long zigzag(long v) {
-        return (v << 1) ^ (v >> 63);
-    }
-
-    private static long unzigzag(long v) {
-        return (v >>> 1) ^ -(v & 1);
     }
 }

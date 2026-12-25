@@ -43,10 +43,6 @@ final class TileBlockPalette {
         if (columns > refs.length) refs = java.util.Arrays.copyOf(refs, columns);
     }
 
-    int capacity() {
-        return refs.length;
-    }
-
     int get(int off) {
         char ref = refs[off];
         return ref != OVERFLOW ? words[ref] : overflow.get(off);

@@ -1,5 +1,8 @@
 package io.github.oqydhygf.pocket.map;
 
+import static io.github.oqydhygf.pocket.map.MapBytes.unzigzag;
+import static io.github.oqydhygf.pocket.map.MapBytes.zigzag;
+
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.sync.SyncPayloads;
 import java.util.ArrayList;
@@ -208,14 +211,6 @@ public final class MapPayloads {
         public Type<SurfaceRequest> type() {
             return TYPE;
         }
-    }
-
-    private static int zigzag(int value) {
-        return (value << 1) ^ (value >> 31);
-    }
-
-    private static int unzigzag(int value) {
-        return (value >>> 1) ^ -(value & 1);
     }
 
     /**

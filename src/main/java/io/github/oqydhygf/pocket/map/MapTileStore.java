@@ -194,16 +194,9 @@ public final class MapTileStore implements AutoCloseable {
     }
 
     public static final class LodTile {
-        public final int level;
-        public final int tx;
-        public final int tz;
         public final int[] argb;
-        public int version = 1;
 
-        LodTile(int level, int tx, int tz, int[] argb) {
-            this.level = level;
-            this.tx = tx;
-            this.tz = tz;
+        LodTile(int[] argb) {
             this.argb = argb;
         }
     }
@@ -1427,7 +1420,6 @@ public final class MapTileStore implements AutoCloseable {
             Slot cur = lru.get(result.key);
             if (cur != null && cur.value instanceof LodTile existing && result.lod != null) {
                 System.arraycopy(result.lod.argb, 0, existing.argb, 0, existing.argb.length);
-                existing.version++;
             } else if (result.lod != null && usedBytes + LOD_TILE_BYTES <= maxBytes) {
                 putInLru(result.key, result.lod, LOD_TILE_BYTES);
             }
@@ -1827,13 +1819,7 @@ public final class MapTileStore implements AutoCloseable {
                     written.put(key, argb);
                     // The writer never mutates argb again, so the owner can take it as is.
                     updatedLods.add(
-                            new LoadedResult(
-                                    key,
-                                    0L,
-                                    null,
-                                    new LodTile(key.level, key.tx, key.tz, argb),
-                                    false,
-                                    epoch));
+                            new LoadedResult(key, 0L, null, new LodTile(argb), false, epoch));
                 } catch (IOException | RuntimeException exception) {
                     invalidateLodsOnWriter(key.dimension);
                     warning.accept(
@@ -1977,20 +1963,13 @@ public final class MapTileStore implements AutoCloseable {
         int epoch = lodEpoch;
         int[] pending = inFlightLodWrites.get(key);
         if (pending != null) {
-            return new LoadedResult(
-                    key,
-                    gen,
-                    null,
-                    new LodTile(key.level, key.tx, key.tz, pending.clone()),
-                    false,
-                    epoch);
+            return new LoadedResult(key, gen, null, new LodTile(pending.clone()), false, epoch);
         }
         Path path = lodPath(key.dimension, key.level, key.tx, key.tz);
         if (!Files.exists(path)) return new LoadedResult(key, gen, null, null, true, epoch);
         try {
             int[] argb = MapTile.readLodFile(path, key.level, key.tx, key.tz, lodSignature);
-            return new LoadedResult(
-                    key, gen, null, new LodTile(key.level, key.tx, key.tz, argb), false, epoch);
+            return new LoadedResult(key, gen, null, new LodTile(argb), false, epoch);
         } catch (MapTile.StaleLodException stale) {
             // Being redrawn with the current palette; the rebuild publishes it when done.
             return new LoadedResult(key, gen, null, null, true, epoch);

@@ -44,9 +44,8 @@ public final class MapTile {
      * layers, read as its one layer; 7 (Pocket 1.2.0), chunk by chunk with every field side by
      * side; and 8 ({@link TileColumns}), column-wise inside GZIP.
      */
-    private static final int FILE_LAYOUT = TileFormat.LAYOUT;
-
     private static final int LAYOUT_1 = 1;
+
     private static final int LAYOUT_5 = 5;
     private static final int LAYOUT_6 = 6;
     private static final int LAYOUT_7 = 7;
@@ -312,25 +311,22 @@ public final class MapTile {
     }
 
     public short heightAt(int localChunkIdx, int localBlockX, int localBlockZ) {
-        if (status[localChunkIdx] != SurfaceData.STATUS_PRESENT) return SurfaceData.NO_HEIGHT;
-        int slot = slots[localChunkIdx];
-        if (slot < 0) return SurfaceData.NO_HEIGHT;
-        return heights[slot * SurfaceData.COLUMNS + ((localBlockZ << 4) | localBlockX)];
+        int off = chunkDataOffset(localChunkIdx);
+        if (off < 0) return SurfaceData.NO_HEIGHT;
+        return heights[off + ((localBlockZ << 4) | localBlockX)];
     }
 
     public byte colorAt(int localChunkIdx, int localBlockX, int localBlockZ) {
-        if (status[localChunkIdx] != SurfaceData.STATUS_PRESENT) return 0;
-        int slot = slots[localChunkIdx];
-        if (slot < 0) return 0;
-        return colors[slot * SurfaceData.COLUMNS + ((localBlockZ << 4) | localBlockX)];
+        int off = chunkDataOffset(localChunkIdx);
+        if (off < 0) return 0;
+        return colors[off + ((localBlockZ << 4) | localBlockX)];
     }
 
     /** Block word of a column, or 0 when the chunk or block is unknown. */
     public int blockAt(int localChunkIdx, int localBlockX, int localBlockZ) {
-        if (status[localChunkIdx] != SurfaceData.STATUS_PRESENT) return 0;
-        int slot = slots[localChunkIdx];
-        if (slot < 0) return 0;
-        return blocks.get(slot * SurfaceData.COLUMNS + ((localBlockZ << 4) | localBlockX));
+        int off = chunkDataOffset(localChunkIdx);
+        if (off < 0) return 0;
+        return blocks.get(off + ((localBlockZ << 4) | localBlockX));
     }
 
     /**
@@ -863,7 +859,6 @@ public final class MapTile {
                 tile.presentCount++;
             }
         }
-        tile.fullTextureDirty = true;
         return tile;
     }
 
@@ -890,7 +885,6 @@ public final class MapTile {
                 tile.presentCount++;
             }
         }
-        tile.fullTextureDirty = true;
         return tile;
     }
 
@@ -1178,9 +1172,7 @@ public final class MapTile {
                 Arrays.fill(heights, hOff + i, hOff + i + run, prev);
                 i += run;
             } else {
-                int zigzag = in.readVarIntAfter(first);
-                int diff = (zigzag >>> 1) ^ -(zigzag & 1);
-                prev = (short) (prev + diff);
+                prev = (short) (prev + MapBytes.unzigzag(in.readVarIntAfter(first)));
                 heights[hOff + i] = prev;
                 i++;
             }

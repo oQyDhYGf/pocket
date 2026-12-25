@@ -461,25 +461,18 @@ public final class MapServerService {
      * client should learn its stamp), unavailable, or a status with the surface when present.
      */
     record SurfaceResult(
-            boolean unchanged,
-            boolean unavailable,
-            byte status,
-            long stamp,
-            byte[] compactRaw,
-            boolean sendStamp) {
+            boolean unchanged, byte status, long stamp, byte[] compactRaw, boolean sendStamp) {
         static final SurfaceResult UNAVAILABLE =
-                new SurfaceResult(false, true, SurfaceData.STATUS_UNAVAILABLE, 0L, null, false);
+                new SurfaceResult(false, SurfaceData.STATUS_UNAVAILABLE, 0L, null, false);
         static final SurfaceResult NOT_GENERATED =
-                new SurfaceResult(false, false, SurfaceData.STATUS_NOT_GENERATED, 0L, null, false);
+                new SurfaceResult(false, SurfaceData.STATUS_NOT_GENERATED, 0L, null, false);
 
         static SurfaceResult unchanged(long stamp, boolean sendStamp) {
-            return new SurfaceResult(
-                    true, false, SurfaceData.STATUS_PRESENT, stamp, null, sendStamp);
+            return new SurfaceResult(true, SurfaceData.STATUS_PRESENT, stamp, null, sendStamp);
         }
 
         static SurfaceResult present(long stamp, byte[] compactRaw) {
-            return new SurfaceResult(
-                    false, false, SurfaceData.STATUS_PRESENT, stamp, compactRaw, false);
+            return new SurfaceResult(false, SurfaceData.STATUS_PRESENT, stamp, compactRaw, false);
         }
 
         /**
@@ -501,8 +494,8 @@ public final class MapServerService {
     }
 
     /**
-     * Surface decoded from storage. {@code cacheable} is true only for results tied to a stable
-     * region header stamp (not for unsaved pending writes or failures).
+     * Surface decoded from storage. Only one with a disk stamp is cached: unsaved pending writes
+     * and failures have none.
      */
     private record LevelSurfaceResult(
             byte status,
@@ -513,25 +506,13 @@ public final class MapServerService {
             short[] heights,
             int[] blocks,
             int[] columns,
-            int[] layers,
-            boolean cacheable) {
+            int[] layers) {
         static LevelSurfaceResult of(byte status, long stamp) {
-            return new LevelSurfaceResult(
-                    status, stamp, 0L, null, null, null, null, null, null, isDiskStamp(stamp));
+            return new LevelSurfaceResult(status, stamp, 0L, null, null, null, null, null, null);
         }
 
         static LevelSurfaceResult unavailable() {
-            return new LevelSurfaceResult(
-                    SurfaceData.STATUS_UNAVAILABLE,
-                    0L,
-                    0L,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    false);
+            return of(SurfaceData.STATUS_UNAVAILABLE, 0L);
         }
     }
 
@@ -1353,10 +1334,6 @@ public final class MapServerService {
         return fresh;
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Batch plumbing
-    // ---------------------------------------------------------------------------------------
-
     private static <R> void complete(Batch<R> batch, int idx, R result, boolean onServerThread) {
         batch.results[idx] = result;
         batch.count(idx, result);
@@ -1734,10 +1711,6 @@ public final class MapServerService {
         complete(batch, idx, batch.unavailable(idx), true);
     }
 
-    // ---------------------------------------------------------------------------------------
-    // 2D surfaces
-    // ---------------------------------------------------------------------------------------
-
     /**
      * Every chunk is charged a check up front and the rest of a full surface once it sends one
      * ({@link SurfaceBatch#count}), so unchanged checks are cheap and surfaces all cost the same.
@@ -1870,7 +1843,7 @@ public final class MapServerService {
                                 : answer(cached, clientHash, clientStamp);
                     }
                     LevelSurfaceResult res = decodeSurface(ctx, pos, raw, req.underRoof);
-                    if (res.cacheable) {
+                    if (isDiskStamp(res.stamp)) {
                         surfaceCache.put(
                                 cacheKey,
                                 new SurfaceCacheEntry(
@@ -1899,7 +1872,7 @@ public final class MapServerService {
         int rawBytes = 4;
         for (int i = 0; i < n; i++) {
             SurfaceResult r = req.results[i];
-            if (r == null || r.unchanged || r.unavailable) continue;
+            if (r.unchanged || r.status == SurfaceData.STATUS_UNAVAILABLE) continue;
             int size = 3 + (r.compactRaw != null ? 8 + r.compactRaw.length : 0);
             if (rawBytes + size > MAX_RAW_BLOB_BYTES) {
                 req.results[i] = SurfaceResult.UNAVAILABLE;
@@ -1913,7 +1886,7 @@ public final class MapServerService {
         List<Integer> changed = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             SurfaceResult r = req.results[i];
-            if (r == null || r.unavailable) {
+            if (r.status == SurfaceData.STATUS_UNAVAILABLE) {
                 unavailableBits.set(i);
             } else if (r.unchanged) {
                 unchangedBits.set(i);
@@ -1967,10 +1940,6 @@ public final class MapServerService {
                                 changedCompressed),
                         req.sync));
     }
-
-    // ---------------------------------------------------------------------------------------
-    // 3D voxels
-    // ---------------------------------------------------------------------------------------
 
     private static boolean processOneVoxelChunk(MinecraftServer server, PlayerState ps) {
         VoxelBatch peek = ps.voxels.peekFirst();
@@ -2059,7 +2028,6 @@ public final class MapServerService {
         int batchBytes = 0;
         for (int i = 0; i < req.results.length; i++) {
             MapPayloads.VoxelEntry e = req.results[i];
-            if (e == null) e = req.unavailable(i);
             int size = 16 + e.compressedData().length;
             if (!batch.isEmpty() && batchBytes + size > MAX_VOXEL_PACKET_BYTES) {
                 readyPackets.add(
@@ -2249,8 +2217,7 @@ public final class MapServerService {
                     heights,
                     blocks,
                     columns,
-                    layers,
-                    isDiskStamp(stamp));
+                    layers);
         } catch (Exception exception) {
             Pocket.LOGGER.debug(
                     "Could not read unloaded chunk {} for map: {}", pos, exception.getMessage());
