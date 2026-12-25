@@ -88,7 +88,12 @@ final class ItemCommandText {
 
     /** {@code name=value}, with IDs shortened unless the value can hold typed text. */
     static String component(String name, String value) {
-        return name + "=" + (holdsText(name) ? value : shortenIds(value));
+        // Modifiers only hold text when one is given its own line in the tooltip.
+        boolean text =
+                holdsText(name)
+                        || shortId(name).equals("attribute_modifiers")
+                                && value.contains("display:");
+        return name + "=" + (text ? value : shortenIds(value));
     }
 
     /** Whether a component can hold text a player wrote. */

@@ -26,5 +26,13 @@ class ItemCommandTextTest {
         assertEquals(
                 "enchantments={\"sharpness\":5}",
                 ItemCommandText.component("enchantments", "{\"minecraft:sharpness\":5}"));
+        String shown =
+                "[{type:\"minecraft:armor\",display:{type:\"override\",value:\"minecraft:x\"}}]";
+        assertEquals(
+                "attribute_modifiers=" + shown,
+                ItemCommandText.component("attribute_modifiers", shown));
+        assertEquals(
+                "attribute_modifiers=[{type:\"armor\"}]",
+                ItemCommandText.component("attribute_modifiers", "[{type:\"minecraft:armor\"}]"));
     }
 }
