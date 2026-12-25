@@ -1,16 +1,12 @@
 #version 330
 
+#moj_import <minecraft:dynamictransforms.glsl>
+
 // Pocket 2D map images, lit by the block light each pixel keeps in its alpha: from 128/255 (unlit)
 // up to 1 (fully lit), and below 128/255 only where the image fades out at the edge of what was
 // explored. By day, lit ground glows a little warmer; at night, the map dims to moonlight but for
 // what is lit. The vertex color's alpha fades the image and its red channel tells how dark the
 // night is: 1 by day, 0 at night. The colors match MapLighting.
-layout(std140) uniform DynamicTransforms {
-    mat4 ModelViewMat;
-    vec4 ColorModulator;
-    vec3 ModelOffset;
-    mat4 TextureMat;
-};
 
 uniform sampler2D Sampler0;
 

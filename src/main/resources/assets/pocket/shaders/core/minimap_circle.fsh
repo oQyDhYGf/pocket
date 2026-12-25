@@ -1,14 +1,10 @@
 #version 330
 
+#moj_import <minecraft:dynamictransforms.glsl>
+
 // Circular mask and 1-GUI-pixel border ring for the offscreen minimap texture.
 // vertexColor.r carries the integer GUI scale (1..255) so the border stays 1 GUI pixel wide at
 // every minimap size and display scale; vertexColor.a fades the whole minimap.
-layout(std140) uniform DynamicTransforms {
-    mat4 ModelViewMat;
-    vec4 ColorModulator;
-    vec3 ModelOffset;
-    mat4 TextureMat;
-};
 
 uniform sampler2D Sampler0;
 

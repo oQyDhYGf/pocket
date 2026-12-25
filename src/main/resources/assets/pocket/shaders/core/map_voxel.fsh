@@ -1,13 +1,9 @@
 #version 330
 
+#moj_import <minecraft:dynamictransforms.glsl>
+
 // Pocket 3D map: texture times tint/shade. Solid and cutout quads (ALPHA_CUTOUT) are written opaque;
 // translucent quads (TRANSLUCENT) keep their alpha for blending.
-layout(std140) uniform DynamicTransforms {
-    mat4 ModelViewMat;
-    vec4 ColorModulator;
-    vec3 ModelOffset;
-    mat4 TextureMat;
-};
 
 uniform sampler2D Sampler0;
 
