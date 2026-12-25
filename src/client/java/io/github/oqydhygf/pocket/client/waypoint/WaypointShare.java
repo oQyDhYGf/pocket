@@ -282,7 +282,6 @@ public final class WaypointShare {
             dimension = Waypoint.dimensionId(payload.getString("dim").orElse(null));
             if (dimension == null) return null;
         }
-        int color = payload.getIntOr("color", 0);
         return Waypoint.create(
                 payload.getStringOr("name", UiText.text("Shared waypoint")),
                 dimension,
@@ -292,6 +291,6 @@ public final class WaypointShare {
                         -Waypoint.MAX_VERTICAL,
                         Waypoint.MAX_VERTICAL),
                 Math.clamp(z.get(), -Waypoint.MAX_HORIZONTAL, Waypoint.MAX_HORIZONTAL),
-                color == 0 ? nextColor : color);
+                payload.getIntOr("color", nextColor));
     }
 }

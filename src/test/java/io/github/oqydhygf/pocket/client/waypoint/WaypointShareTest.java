@@ -164,6 +164,10 @@ final class WaypointShareTest {
         assertEquals("minecraft:the_nether", w.dimension());
         assertEquals(List.of(100, 64, -200), List.of(w.x(), w.y(), w.z()));
         assertEquals(0xFF123456, w.color(), "Colors are made opaque");
+
+        payload.putInt("color", 0);
+        w = WaypointShare.fromPayload(payload, "minecraft:overworld", 70, 0xFFE5686B);
+        assertEquals(0xFF000000, w.color(), "Black is a color too");
     }
 
     @Test
