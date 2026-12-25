@@ -1,6 +1,5 @@
-package io.github.oqydhygf.pocket.client.waypoint;
+package io.github.oqydhygf.pocket.waypoint;
 
-import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 

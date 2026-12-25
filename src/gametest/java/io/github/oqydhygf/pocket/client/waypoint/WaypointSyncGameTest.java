@@ -9,6 +9,7 @@ import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.client.screen.WaypointsScreen;
 import io.github.oqydhygf.pocket.map.MapServerConfig;
 import io.github.oqydhygf.pocket.map.MapServerService;
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;

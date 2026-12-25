@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.client.waypoint;
 
 import io.github.oqydhygf.pocket.text.UiText;
 import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import io.github.oqydhygf.pocket.waypoint.WaypointPayloads;
 import java.util.HashMap;
 import java.util.HashSet;

@@ -1,6 +1,6 @@
 package io.github.oqydhygf.pocket.client.screen;
 
-import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import java.util.List;
 
 /** Game-test access to map controls that need no mouse or keyboard input. */

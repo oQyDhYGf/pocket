@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.client.waypoint;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import org.junit.jupiter.api.Test;
 
 /** The letter on waypoint markers, and its color. */

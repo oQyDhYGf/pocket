@@ -3,6 +3,7 @@ package io.github.oqydhygf.pocket.client.waypoint;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import io.github.oqydhygf.pocket.waypoint.WaypointPayloads;
 import java.io.IOException;
 import java.io.UncheckedIOException;

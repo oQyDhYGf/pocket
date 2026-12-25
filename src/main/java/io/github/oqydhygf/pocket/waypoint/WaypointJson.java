@@ -34,21 +34,9 @@ public final class WaypointJson {
 
     private WaypointJson() {}
 
-    /** A version-1 local personal waypoint entry, matching the existing client JSON schema. */
-    public record LocalEntry(
-            String id,
-            String name,
-            String dimension,
-            int x,
-            int y,
-            int z,
-            int color,
-            boolean visible,
-            long createdAt) {}
-
     /** Result of reading a local waypoints file, including per-player hidden shared IDs. */
     public record LoadedLocal(
-            List<LocalEntry> waypoints, Set<String> sharedHidden, boolean keepOriginal) {
+            List<Waypoint> waypoints, Set<String> sharedHidden, boolean keepOriginal) {
         public static final LoadedLocal EMPTY = new LoadedLocal(List.of(), Set.of(), false);
     }
 
@@ -60,7 +48,7 @@ public final class WaypointJson {
 
     public static LoadedLocal readLocal(Path file, Consumer<String> warn) {
         if (!Files.isRegularFile(file)) return LoadedLocal.EMPTY;
-        List<LocalEntry> found = new ArrayList<>();
+        List<Waypoint> found = new ArrayList<>();
         Set<String> sharedHidden = new LinkedHashSet<>();
         boolean keepOriginal = false;
         try {
@@ -73,7 +61,7 @@ public final class WaypointJson {
             }
             int skipped = 0;
             for (JsonElement element : json.getAsJsonArray("waypoints")) {
-                LocalEntry entry = readLocalEntry(element);
+                Waypoint entry = readLocalEntry(element);
                 if (entry != null) found.add(entry);
                 else skipped++;
             }
@@ -106,11 +94,11 @@ public final class WaypointJson {
     }
 
     public static String writeLocal(
-            Collection<LocalEntry> waypoints, Collection<String> sharedHidden) {
+            Collection<Waypoint> waypoints, Collection<String> sharedHidden) {
         JsonObject json = new JsonObject();
         json.addProperty("version", VERSION);
         JsonArray list = new JsonArray();
-        for (LocalEntry entry : waypoints) list.add(writeLocalEntry(entry));
+        for (Waypoint entry : waypoints) list.add(writeLocalEntry(entry));
         json.add("waypoints", list);
         if (!sharedHidden.isEmpty()) {
             JsonArray hidden = new JsonArray();
@@ -210,7 +198,7 @@ public final class WaypointJson {
         }
     }
 
-    private static JsonObject writeLocalEntry(LocalEntry entry) {
+    private static JsonObject writeLocalEntry(Waypoint entry) {
         JsonObject json = new JsonObject();
         json.addProperty("id", entry.id());
         json.addProperty("name", SharedWaypoint.sanitizeName(entry.name()));
@@ -224,7 +212,7 @@ public final class WaypointJson {
         return json;
     }
 
-    private static @Nullable LocalEntry readLocalEntry(JsonElement element) {
+    private static @Nullable Waypoint readLocalEntry(JsonElement element) {
         if (!element.isJsonObject()) return null;
         JsonObject json = element.getAsJsonObject();
         try {
@@ -239,7 +227,7 @@ public final class WaypointJson {
             int y = json.get("y").getAsInt();
             int z = json.get("z").getAsInt();
             if (dimension == null || !SharedWaypoint.inWorld(x, y, z)) return null;
-            return new LocalEntry(
+            return new Waypoint(
                     json.get("id").getAsString(),
                     SharedWaypoint.sanitizeName(json.get("name").getAsString()),
                     dimension,

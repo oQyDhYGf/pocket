@@ -55,8 +55,8 @@ final class SharedWaypointTest {
     void localJsonPreservesVersion1CompatibilityAndSharedHiddenIds() throws Exception {
         Path file = tempDir.resolve("local.json");
         UUID hiddenId = UUID.randomUUID();
-        WaypointJson.LocalEntry entry =
-                new WaypointJson.LocalEntry(
+        Waypoint entry =
+                new Waypoint(
                         "local-1",
                         "Home",
                         "minecraft:overworld",

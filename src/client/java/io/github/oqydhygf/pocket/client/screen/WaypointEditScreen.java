@@ -2,12 +2,12 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.waypoint.MarkerIcons;
-import io.github.oqydhygf.pocket.client.waypoint.Waypoint;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointClientService;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointShare;
 import io.github.oqydhygf.pocket.client.waypoint.WaypointStore;
 import io.github.oqydhygf.pocket.text.UiText;
 import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;

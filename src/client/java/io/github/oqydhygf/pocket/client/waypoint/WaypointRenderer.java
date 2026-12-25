@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.oqydhygf.pocket.client.mixin.GameRendererBobInvoker;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.text.UiText;
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;

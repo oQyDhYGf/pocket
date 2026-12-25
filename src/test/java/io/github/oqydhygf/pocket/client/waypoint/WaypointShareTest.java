@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.client.waypoint;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;

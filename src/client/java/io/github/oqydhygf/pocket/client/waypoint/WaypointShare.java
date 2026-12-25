@@ -4,6 +4,7 @@ import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.screen.MapScreen;
 import io.github.oqydhygf.pocket.text.UiText;
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;

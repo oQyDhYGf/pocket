@@ -5,6 +5,7 @@ import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.map.MapTileStore;
 import io.github.oqydhygf.pocket.text.UiText;
 import io.github.oqydhygf.pocket.waypoint.SharedWaypoint;
+import io.github.oqydhygf.pocket.waypoint.Waypoint;
 import io.github.oqydhygf.pocket.waypoint.WaypointJson;
 import io.github.oqydhygf.pocket.waypoint.WaypointPayloads;
 import java.nio.file.Files;
@@ -122,9 +123,7 @@ public final class WaypointStore {
         WaypointJson.LoadedLocal loaded = loading.join();
         loading = null;
         waypoints.clear();
-        for (WaypointJson.LocalEntry entry : loaded.waypoints()) {
-            waypoints.add(fromLocalEntry(entry));
-        }
+        waypoints.addAll(loaded.waypoints());
         sharedHidden.clear();
         sharedHidden.addAll(loaded.sharedHidden());
         pendingSharedVisibility.clear();
@@ -389,9 +388,7 @@ public final class WaypointStore {
         // Additions made while loading are saved once the file has been read.
         if (worldKey == null || loading != null) return;
         Path file = file(worldKey);
-        List<WaypointJson.LocalEntry> entries = new ArrayList<>(waypoints.size());
-        for (Waypoint waypoint : waypoints) entries.add(toLocalEntry(waypoint));
-        String text = WaypointJson.writeLocal(entries, sharedHidden);
+        String text = WaypointJson.writeLocal(waypoints, sharedHidden);
         saver.execute(() -> save(file, text));
     }
 
@@ -418,31 +415,5 @@ public final class WaypointStore {
     Path file(String key) {
         Path dir = MapTileStore.worldDirectory(root, key);
         return dir.resolveSibling(dir.getFileName() + ".json");
-    }
-
-    private static WaypointJson.LocalEntry toLocalEntry(Waypoint waypoint) {
-        return new WaypointJson.LocalEntry(
-                waypoint.id(),
-                waypoint.name(),
-                waypoint.dimension(),
-                waypoint.x(),
-                waypoint.y(),
-                waypoint.z(),
-                waypoint.color(),
-                waypoint.visible(),
-                waypoint.createdAt());
-    }
-
-    private static Waypoint fromLocalEntry(WaypointJson.LocalEntry entry) {
-        return new Waypoint(
-                entry.id(),
-                entry.name(),
-                entry.dimension(),
-                entry.x(),
-                entry.y(),
-                entry.z(),
-                entry.color(),
-                entry.visible(),
-                entry.createdAt());
     }
 }
