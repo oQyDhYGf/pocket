@@ -135,6 +135,26 @@ final class WaypointStoreTest {
         assertEquals("Waypoint 1", store.nextName());
         store.add(Waypoint.create("Waypoint 2", "minecraft:overworld", 0, 0, 0, 0));
         assertEquals("Waypoint 3", store.nextName());
+
+        // A shared waypoint stands in for the local one with its ID, whose name stays taken.
+        String id = store.personal().getFirst().id();
+        store.applySharedAccess(new WaypointPayloads.Access(true, 16, false));
+        store.applySharedSnapshot(0L, List.of());
+        assertTrue(
+                store.applySharedUpsert(
+                        new SharedWaypoint(
+                                UUID.fromString(id),
+                                "Shared",
+                                "minecraft:overworld",
+                                0,
+                                0,
+                                0,
+                                0xFF5AB0F0,
+                                10L,
+                                UUID.randomUUID(),
+                                "Me",
+                                1L)));
+        assertEquals("Waypoint 3", store.nextName());
         store.close();
     }
 

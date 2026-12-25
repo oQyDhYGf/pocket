@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -357,12 +358,15 @@ public final class WaypointStore {
 
     /** A free default name such as "Waypoint 3", avoiding names of local and shared waypoints. */
     public String nextName() {
-        List<Waypoint> combined = all();
-        for (int n = combined.size() + 1; ; n++) {
-            String candidate = UiText.format("Waypoint %s", n);
-            if (combined.stream().noneMatch(waypoint -> waypoint.name().equals(candidate))) {
-                return candidate;
-            }
+        List<Waypoint> shown = all();
+        // Local waypoints a shared copy stands in for are not among those shown.
+        Set<String> taken = new HashSet<>();
+        for (Waypoint waypoint : shown) taken.add(waypoint.name());
+        for (Waypoint waypoint : waypoints) taken.add(waypoint.name());
+        for (int n = shown.size() + 1; ; n++) {
+            // As the waypoint will store it.
+            String candidate = SharedWaypoint.sanitizeName(UiText.format("Waypoint %s", n));
+            if (!taken.contains(candidate)) return candidate;
         }
     }
 
