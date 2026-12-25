@@ -28,6 +28,8 @@ SPRITES = ROOT / "src/main/resources/assets/pocket/textures/gui/sprites/map"
 # Output name: (screenshot, optional crop in source pixels: left, top, right, bottom).
 COMMAND = (144, 24, 1136, 280)
 BUILDER_PANEL = (854, 86, 1910, 966)
+# Map buttons the site does not show.
+UNUSED_ICONS = {"edit", "hide", "share", "show"}
 IMAGES = {
     "command-selector.webp": ("command-editor-selector-1080p-gui3", (0, 0, 1920, 612)),
     "lamp-filter.webp": ("lamp-filter", (189, 126, 1089, 594)),
@@ -148,7 +150,8 @@ def main():
     icons = SITE / "icons"
     icons.mkdir(parents=True, exist_ok=True)
     for sprite in sorted(SPRITES.glob("*.png")):
-        shutil.copy2(sprite, icons / sprite.name)
+        if sprite.stem not in UNUSED_ICONS:
+            shutil.copy2(sprite, icons / sprite.name)
     shutil.copy2(ROOT / "src/main/resources/assets/pocket/icon.png", SITE / "pocket.png")
 
     if missing:

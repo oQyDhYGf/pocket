@@ -181,7 +181,6 @@ kbd {
   height: 25px;
 }
 .button {
-  pointer-events: auto;
   font-weight: 720;
   gap: 10px;
   background: var(--ink);
@@ -235,10 +234,6 @@ kbd {
   padding: 5px 15px;
   border-radius: 8px;
   font-weight: 650;
-}
-.shot [aria-pressed="true"] {
-  background: #e2eefc;
-  color: var(--denim);
 }
 .shot [aria-pressed="false"]:hover {
   background: var(--paper);
@@ -785,9 +780,6 @@ body:has(.viewer[open]) {
   }
   .prose h2 {
     font-size: 1.75rem;
-  }
-  .prose figure {
-    margin-inline: 0;
   }
   .views button[data-shot] {
     flex: 1 1 0;

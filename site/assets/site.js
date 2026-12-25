@@ -15,8 +15,6 @@
   function show(release) {
     buttons.forEach((a) => {
       a.href = release.jar || release.page;
-      const v = a.querySelector("[data-version]");
-      if (v) v.textContent = release.version;
     });
     notes.forEach((el) => {
       el.textContent = `Version ${release.version}, released ${dateText(release.date)}. `;
@@ -175,7 +173,7 @@
   // Search the published guide itself so new headings and commands are indexed automatically.
   const guide = document.querySelector(".prose");
   const search = document.querySelector(".search");
-  const dialog = modal("Search docs", "finder");
+  const dialog = modal("Search docs", "");
   const input = document.createElement("input");
   input.type = "search";
   input.placeholder = "Try “diamond ore”";
