@@ -1,7 +1,9 @@
 package io.github.oqydhygf.pocket.client.scan;
 
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.List;
 import net.minecraft.world.level.ChunkPos;
 import org.jspecify.annotations.Nullable;
@@ -93,6 +95,31 @@ public final class PendingRuns {
     public int[] row(int cz) {
         int i = cz - minCz;
         return i < 0 || i >= rows.length ? NONE : rows[i];
+    }
+
+    /**
+     * The runs of chunks pending in any of the {@code count} chunk rows from {@code cz} on, as
+     * {@link #row} gives them.
+     */
+    public int[] rows(int cz, int count) {
+        if (count == 1) return row(cz);
+        List<int[]> runs = new ArrayList<>();
+        for (int z = cz; z < cz + count; z++) {
+            int[] row = row(z);
+            for (int i = 0; i < row.length; i += 2) runs.add(new int[] {row[i], row[i + 1]});
+        }
+        runs.sort(Comparator.comparingInt(run -> run[0]));
+        IntArrayList joined = new IntArrayList();
+        for (int[] run : runs) {
+            int last = joined.size() - 1;
+            if (last > 0 && run[0] <= joined.getInt(last) + 1) {
+                joined.set(last, Math.max(joined.getInt(last), run[1]));
+            } else {
+                joined.add(run[0]);
+                joined.add(run[1]);
+            }
+        }
+        return joined.toIntArray();
     }
 
     /** Whether the scan has yet to check chunk {@code (cx, cz)}. */

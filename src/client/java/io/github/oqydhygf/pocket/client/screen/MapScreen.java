@@ -2581,7 +2581,7 @@ public final class MapScreen extends Screen {
      * ({@code minX} to {@code maxX}, {@code minZ} to {@code maxZ}, in screen pixels): chunks reach
      * past an area that does not start or end on their edges. Runs that meet on screen are drawn as
      * one, and so are rows whose runs cover the same pixels, so a large area takes few draws. Far
-     * out, where a chunk row spans less than a screen pixel, one row stands for each pixel.
+     * out, where a chunk row spans less than a screen pixel, the rows within a pixel are joined.
      */
     private void drawPendingChunks(
             GuiGraphicsExtractor graphics,
@@ -2624,7 +2624,7 @@ public final class MapScreen extends Screen {
                             Math.max(z0 + 1, screenPixelZ(Math.min(cz + step, maxCz + 1) * 16.0)));
             // The row's runs on screen, those that meet joined: pairs of first and end pixel.
             pixels.clear();
-            int[] row = runs.row(cz);
+            int[] row = runs.rows(cz, step);
             for (int i = 0; i < row.length; i += 2) {
                 if (row[i + 1] < minCx || row[i] > maxCx) continue;
                 int x0 = Math.max(minX, screenPixelX(Math.max(row[i], minCx) * 16.0));
