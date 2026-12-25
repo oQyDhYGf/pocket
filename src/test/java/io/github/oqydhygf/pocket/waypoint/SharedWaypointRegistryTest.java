@@ -83,7 +83,7 @@ final class SharedWaypointRegistryTest {
         assertTrue(opDelete.ok());
         assertTrue(opDelete.changed());
         assertEquals(4L, opDelete.revision());
-        assertEquals(0, registry.size());
+        assertEquals(0, registry.all().size());
 
         // Deleting again returns NOT_FOUND without bumping revision.
         var missing = registry.delete(wpId, op, true);
@@ -146,12 +146,16 @@ final class SharedWaypointRegistryTest {
         List<String> warnings = new ArrayList<>();
         SharedWaypointRegistry registry = new SharedWaypointRegistry();
         registry.load(file, warnings::add);
-        assertEquals(0, registry.size());
+        assertEquals(0, registry.all().size());
 
         UUID owner = UUID.randomUUID();
         UUID wpId = UUID.randomUUID();
         registry.create(wpId, "Hub", "overworld", 10, 65, 20, 0xFF5AB0F0, owner, "Alex", 42L, 16);
-        assertTrue(registry.saveJson(file, registry.toJson(), warnings::add));
+        assertTrue(
+                registry.saveJson(
+                        file,
+                        WaypointJson.writeShared(registry.revision(), registry.all()),
+                        warnings::add));
 
         try (var files = Files.list(file.getParent())) {
             List<Path> backups =
@@ -169,7 +173,7 @@ final class SharedWaypointRegistryTest {
         SharedWaypointRegistry reloaded = new SharedWaypointRegistry();
         reloaded.load(file, warnings::add);
         assertEquals(1L, reloaded.revision());
-        assertEquals(1, reloaded.size());
-        assertEquals("Hub", reloaded.byId(wpId).orElseThrow().name());
+        assertEquals(1, reloaded.all().size());
+        assertEquals("Hub", reloaded.all().getFirst().name());
     }
 }

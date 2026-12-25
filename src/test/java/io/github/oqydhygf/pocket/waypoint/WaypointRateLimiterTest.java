@@ -23,6 +23,8 @@ final class WaypointRateLimiterTest {
         assertFalse(limiter.tryAcquire(t + 500_000_000L));
 
         // Huge idle time refills up to burst, never past it.
-        assertEquals(3.0, limiter.tokens(t + 60_000_000_000L), 1e-6);
+        long later = t + 60_000_000_000L;
+        for (int i = 0; i < 3; i++) assertTrue(limiter.tryAcquire(later));
+        assertFalse(limiter.tryAcquire(later));
     }
 }

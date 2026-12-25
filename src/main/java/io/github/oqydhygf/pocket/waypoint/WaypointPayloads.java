@@ -3,6 +3,7 @@ package io.github.oqydhygf.pocket.waypoint;
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.map.MapServerConfig;
 import io.github.oqydhygf.pocket.sync.SyncPayloads;
+import io.github.oqydhygf.pocket.text.TextLimit;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,16 +44,12 @@ public final class WaypointPayloads {
 
     private static String clampLength(String text, int maxLength) {
         if (text == null) return "";
-        if (text.length() <= maxLength) return text;
-        int cut = Character.isHighSurrogate(text.charAt(maxLength - 1)) ? maxLength - 1 : maxLength;
-        return text.substring(0, cut);
+        return TextLimit.cut(text, maxLength);
     }
 
     private static void writeShared(FriendlyByteBuf buf, SharedWaypoint wp) {
         UUIDUtil.STREAM_CODEC.encode(buf, wp.id());
-        buf.writeUtf(
-                clampLength(wp.name(), SharedWaypoint.MAX_NAME_LENGTH),
-                SharedWaypoint.MAX_NAME_LENGTH);
+        buf.writeUtf(wp.name(), SharedWaypoint.MAX_NAME_LENGTH);
         buf.writeUtf(
                 clampLength(wp.dimension(), SharedWaypoint.MAX_SYNC_DIMENSION_LENGTH),
                 SharedWaypoint.MAX_SYNC_DIMENSION_LENGTH);
@@ -62,9 +59,7 @@ public final class WaypointPayloads {
         buf.writeInt(wp.color());
         buf.writeVarLong(wp.createdAt());
         UUIDUtil.STREAM_CODEC.encode(buf, wp.ownerId());
-        buf.writeUtf(
-                clampLength(wp.ownerName(), SharedWaypoint.MAX_OWNER_NAME_LENGTH),
-                SharedWaypoint.MAX_OWNER_NAME_LENGTH);
+        buf.writeUtf(wp.ownerName(), SharedWaypoint.MAX_OWNER_NAME_LENGTH);
         buf.writeVarLong(wp.revision());
     }
 
@@ -226,9 +221,8 @@ public final class WaypointPayloads {
                 StreamCodec.of(
                         (buf, p) -> {
                             buf.writeVarLong(p.revision);
-                            int count = Math.min(p.waypoints.size(), MAX_SNAPSHOT_WAYPOINTS);
-                            buf.writeVarInt(count);
-                            for (int i = 0; i < count; i++) writeShared(buf, p.waypoints.get(i));
+                            buf.writeVarInt(p.waypoints.size());
+                            for (var waypoint : p.waypoints) writeShared(buf, waypoint);
                         },
                         buf -> {
                             long revision = buf.readVarLong();

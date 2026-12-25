@@ -43,11 +43,6 @@ final class WaypointRateLimiter {
         return true;
     }
 
-    double tokens(long nowNanos) {
-        refill(nowNanos);
-        return tokens;
-    }
-
     private void refill(long nowNanos) {
         double maxWindow = burst / refillPerSecond;
         double dt = Math.clamp((nowNanos - lastRefillNanos) * 1e-9, 0.0, maxWindow);

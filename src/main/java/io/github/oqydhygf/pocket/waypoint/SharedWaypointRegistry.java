@@ -5,7 +5,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -41,16 +40,8 @@ final class SharedWaypointRegistry {
         return revision;
     }
 
-    int size() {
-        return waypoints.size();
-    }
-
     List<SharedWaypoint> all() {
         return List.copyOf(waypoints.values());
-    }
-
-    Optional<SharedWaypoint> byId(UUID id) {
-        return Optional.ofNullable(waypoints.get(id));
     }
 
     WaypointPayloads.Snapshot snapshot() {
@@ -79,10 +70,6 @@ final class SharedWaypointRegistry {
                 protectedFile = !WaypointJson.backUp(file, warn);
             }
         }
-    }
-
-    String toJson() {
-        return WaypointJson.writeShared(revision, waypoints.values());
     }
 
     boolean saveJson(Path file, String text, Consumer<String> warn) {
