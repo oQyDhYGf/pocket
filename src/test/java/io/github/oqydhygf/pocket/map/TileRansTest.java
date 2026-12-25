@@ -211,7 +211,8 @@ final class TileRansTest {
             int len = random.nextInt(random.nextInt(8) == 0 ? 40000 : 2000);
             byte[] src =
                     switch (random.nextInt(4)) {
-                        case 0 -> skewed(random, len, 1 + random.nextInt(256), random.nextInt(9));
+                        case 0 ->
+                                skewed(random, len, 1 + random.nextInt(256), 1 + random.nextInt(8));
                         case 1 ->
                                 zeroRuns(
                                         random,

@@ -36,6 +36,8 @@ final class TileColumnsTest {
     static void bootstrap() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
+        // TileReliefTest sets this up too.
+        STATES.clear();
         for (Block block :
                 new Block[] {
                     Blocks.GRASS_BLOCK,

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -58,7 +59,7 @@ class MapStorageTest {
         try {
             Files.createSymbolicLink(world.resolve("link"), outside);
         } catch (UnsupportedOperationException | IOException exception) {
-            return; // No symbolic links here.
+            Assumptions.abort("No symbolic links here");
         }
         assertEquals(0, MapTileStore.deleteWorld(world, ignored -> {}));
         assertFalse(Files.exists(world));
