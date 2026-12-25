@@ -415,8 +415,13 @@ public final class VoxelMeshBuilder {
             int x,
             int y,
             int z) {
+        // By column too: a swamp's grass changes color from place to place within the biome.
         long key =
-                ((long) stateId << 32) | ((long) ((biome + 1) & 0xFFFF) << 8) | (tintIndex & 0xFF);
+                ((long) stateId << 32)
+                        | ((long) (z & 15) << 28)
+                        | ((long) (x & 15) << 24)
+                        | ((long) ((biome + 1) & 0xFFFF) << 8)
+                        | (tintIndex & 0xFF);
         int tint = s.tints.getOrDefault(key, 0);
         if (tint == 0) {
             tint =

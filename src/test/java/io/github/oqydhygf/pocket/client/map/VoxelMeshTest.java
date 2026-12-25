@@ -8,7 +8,9 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import net.minecraft.world.level.material.MapColor;
 import org.junit.jupiter.api.Test;
 
@@ -92,6 +94,35 @@ final class VoxelMeshTest {
         assertEquals(7, decoded.sectionAtY(4).biomeAt(10, 1, 8));
         assertEquals(-1, decoded.sectionAtY(0).biomeAt(0, 0, 0), "No biomes recorded");
         assertTrue(decoded.sameContent(original));
+    }
+
+    @Test
+    void tintsFollowThePositionWithinABiome() {
+        TestAppearance swamp =
+                new TestAppearance() {
+                    @Override
+                    public int tint(int stateId, int tintIndex, int biomeId, int x, int y, int z) {
+                        return 0xFF000000 | (x & 15) << 8 | (z & 15);
+                    }
+
+                    @Override
+                    public int faceTintIndex(int stateId, int face) {
+                        return 0;
+                    }
+                };
+        byte[] colors = new byte[SurfaceData.COLUMNS];
+        Arrays.fill(colors, MapColor.GRASS.getPackedId(MapColor.Brightness.NORMAL));
+        int[] blocks = new int[SurfaceData.COLUMNS];
+        Arrays.fill(blocks, GRASS);
+        VoxelMeshBuilder.BuiltMesh mesh =
+                VoxelMeshBuilder.buildSurfacePreview(
+                        colors, 0, new short[SurfaceData.COLUMNS], 0, blocks, 0, 0, 0, swamp);
+        ByteBuffer vertices = ByteBuffer.wrap(mesh.vertexBytes()).order(ByteOrder.nativeOrder());
+        Set<Integer> tints = new HashSet<>();
+        for (int at = 20; at < vertices.limit(); at += VoxelMeshBuilder.VERTEX_BYTES) {
+            tints.add(vertices.getInt(at));
+        }
+        assertEquals(256, tints.size(), "One for each column");
     }
 
     @Test

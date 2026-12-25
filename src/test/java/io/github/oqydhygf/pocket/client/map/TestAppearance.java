@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * around a smaller one (as slime and honey blocks) and {@link #WATERLOGGED} a cube holding water.
  * With ambient occlusion on, every cube but glass and slime shades the faces around it.
  */
-final class TestAppearance implements VoxelMeshBuilder.Appearance {
+class TestAppearance implements VoxelMeshBuilder.Appearance {
     static final int WATER = 3;
     static final int GLASS = 6;
     static final int WATERLOGGED = 7;
