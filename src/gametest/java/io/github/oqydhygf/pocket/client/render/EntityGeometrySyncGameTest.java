@@ -4,6 +4,7 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.data.EntityDataRegistry;
+import io.github.oqydhygf.pocket.client.sync.ServerData;
 import io.github.oqydhygf.pocket.config.ConfigStore;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.config.Setting;
@@ -169,7 +170,11 @@ public final class EntityGeometrySyncGameTest implements FabricClientGameTest {
                     settings.rangeDistance.edit("128");
                     settings.expandedSearch.edit("false");
                     var renderer =
-                            new OverlayRenderer(settings, ranges, new EntityDataRegistry(settings));
+                            new OverlayRenderer(
+                                    settings,
+                                    ranges,
+                                    new EntityDataRegistry(settings),
+                                    ServerData.INACTIVE);
                     renderer.tick(client);
                     var hopper = (MinecartHopper) client.level.getEntity(fixture.id());
                     var collector = new SimpleGizmoCollector();

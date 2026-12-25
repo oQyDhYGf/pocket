@@ -64,13 +64,6 @@ public final class OverlayRenderer {
     public OverlayRenderer(
             PocketSettings settings,
             BlockRangeRegistry blockRanges,
-            EntityDataRegistry entityData) {
-        this(settings, blockRanges, entityData, ServerData.INACTIVE);
-    }
-
-    public OverlayRenderer(
-            PocketSettings settings,
-            BlockRangeRegistry blockRanges,
             EntityDataRegistry entityData,
             ServerData server) {
         this.settings = settings;
@@ -617,7 +610,7 @@ public final class OverlayRenderer {
         label(text, position, color, scale, settings.rangeThroughWalls.get());
     }
 
-    private void label(String text, Vec3 position, int color, float scale, boolean throughWalls) {
+    static void label(String text, Vec3 position, int color, float scale, boolean throughWalls) {
         visibility(
                 Gizmos.billboardText(
                         text,
@@ -630,7 +623,7 @@ public final class OverlayRenderer {
         visibility(properties, settings.rangeThroughWalls.get());
     }
 
-    private static void visibility(GizmoProperties properties, boolean throughWalls) {
+    static void visibility(GizmoProperties properties, boolean throughWalls) {
         if (throughWalls) properties.setAlwaysOnTop();
     }
 }

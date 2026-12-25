@@ -25,14 +25,6 @@ final class HitboxHistory {
         trim(tick, pastTicks);
     }
 
-    List<AABB> positions(long tick, int pastTicks) {
-        return bounds(boxes(tick, pastTicks));
-    }
-
-    List<HistoryGizmo.Box> boxes(long tick, int pastTicks) {
-        return boxes(tick, pastTicks, null);
-    }
-
     List<HistoryGizmo.Box> boxes(long tick, int pastTicks, AABB current) {
         trim(tick, pastTicks);
         var past = new ArrayList<HistoryGizmo.Box>(samples.size() + (current == null ? 0 : 1));

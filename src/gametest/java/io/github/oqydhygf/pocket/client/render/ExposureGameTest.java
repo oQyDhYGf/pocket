@@ -6,6 +6,7 @@ import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.data.EntityDataRegistry;
 import io.github.oqydhygf.pocket.client.screen.CategoryDropdownScreen;
 import io.github.oqydhygf.pocket.client.screen.PocketSettingsScreen;
+import io.github.oqydhygf.pocket.client.sync.ServerData;
 import io.github.oqydhygf.pocket.config.ConfigStore;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.visualization.ExplosionKind;
@@ -165,7 +166,8 @@ public final class ExposureGameTest implements FabricClientGameTest {
                 new OverlayRenderer(
                         settings,
                         new BlockRangeRegistry(settings),
-                        new EntityDataRegistry(settings));
+                        new EntityDataRegistry(settings),
+                        ServerData.INACTIVE);
         var exposure = overlays.exposure();
         check(!settings.explosionExposure.get(), "Exposure sampling must default to OFF");
         settings.explosionExposure.edit("true");
@@ -455,7 +457,8 @@ public final class ExposureGameTest implements FabricClientGameTest {
                 new OverlayRenderer(
                         settings,
                         new BlockRangeRegistry(settings),
-                        new EntityDataRegistry(settings));
+                        new EntityDataRegistry(settings),
+                        ServerData.INACTIVE);
         var exposure = overlays.exposure();
         settings.explosionExposure.edit("true");
         settings.exposureTypes.edit("pig");
@@ -615,7 +618,8 @@ public final class ExposureGameTest implements FabricClientGameTest {
                 new OverlayRenderer(
                         settings,
                         new BlockRangeRegistry(settings),
-                        new EntityDataRegistry(settings));
+                        new EntityDataRegistry(settings),
+                        ServerData.INACTIVE);
         var exposure = overlays.exposure();
         settings.explosionExposure.edit("true");
         settings.exposureTypes.edit("creeper");

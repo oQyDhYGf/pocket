@@ -22,7 +22,6 @@ import net.minecraft.gizmos.Gizmos;
 import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.util.ARGB;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
@@ -163,10 +162,6 @@ final class ExplosionExposure {
     private int capturePointsRemaining = MAX_CAPTURE_POINTS_PER_TICK;
     private final EntityTypeFilter types = new EntityTypeFilter();
 
-    ExplosionExposure(PocketSettings settings) {
-        this(settings, ServerData.INACTIVE);
-    }
-
     ExplosionExposure(PocketSettings settings, ServerData server) {
         this.settings = settings;
         this.server = server;
@@ -212,28 +207,12 @@ final class ExplosionExposure {
         if (!settings.exposureActive() || !settings.exposureRays.get()) clearObservations();
     }
 
-    private void updateFilter() {
-        types.update(settings.exposureTypes.get());
-    }
-
-    private boolean includes(String type) {
-        return types.includes(type);
-    }
-
-    private static String type(Entity entity) {
-        return EntityTypeFilter.typeId(entity.getType());
-    }
-
-    private static String type(EntityType<?> type) {
-        return EntityTypeFilter.typeId(type);
-    }
-
     private List<Target> select(
             Minecraft client,
             OverlayRenderer.Explosion explosion,
             @Nullable UUID source,
             int pointBudget) {
-        updateFilter();
+        types.update(settings.exposureTypes.get());
         if (client.level == null
                 || client.player == null
                 || !settings.exposureActive()
@@ -247,7 +226,7 @@ final class ExplosionExposure {
         var nearest =
                 new NearestSelection<Entity>(settings.exposureEntityLimit.get().intValue(), order);
         for (Entity entity : client.level.entitiesForRendering()) {
-            if (entity.isRemoved() || entity.getUUID().equals(source) || !includes(type(entity)))
+            if (entity.isRemoved() || entity.getUUID().equals(source) || !types.matches(entity))
                 continue;
             queries.add(entity);
             if (server.distanceToSqr(entity, camera) <= distanceSquared
@@ -263,7 +242,12 @@ final class ExplosionExposure {
             var points = ExposureSamples.points(server.box(entity), pointBudget);
             if (points.isEmpty()) continue;
             pointBudget -= points.size();
-            selected.add(new Target(entity, type(entity), server.position(entity), points));
+            selected.add(
+                    new Target(
+                            entity,
+                            EntityTypeFilter.typeId(entity.getType()),
+                            server.position(entity),
+                            points));
         }
         return List.copyOf(selected);
     }
@@ -304,7 +288,7 @@ final class ExplosionExposure {
             Minecraft client,
             List<SyncPayloads.Exposed> server) {
         if (!settings.exposureActive() || !settings.exposureRays.get()) return;
-        updateFilter();
+        types.update(settings.exposureTypes.get());
         Vec3 camera = client.gameRenderer.mainCamera().position();
         double distanceSquared = Math.pow(settings.exposureDistance.get(), 2);
         var nearest =
@@ -313,7 +297,7 @@ final class ExplosionExposure {
                         Comparator.comparingDouble(
                                 entity -> entity.position().distanceToSqr(camera)));
         for (SyncPayloads.Exposed entity : server)
-            if (includes(type(entity.type()))
+            if (types.includes(EntityTypeFilter.typeId(entity.type()))
                     && entity.position().distanceToSqr(camera) <= distanceSquared)
                 nearest.add(entity);
         var snapshots = new ArrayList<Snapshot>();
@@ -328,7 +312,7 @@ final class ExplosionExposure {
                 samples.add(new Sample(points.get(i), entity.exposed().get(i)));
             snapshots.add(
                     new Snapshot(
-                            type(entity.type()),
+                            EntityTypeFilter.typeId(entity.type()),
                             entity.position(),
                             labelPosition(entity.box()),
                             samples));
@@ -355,11 +339,11 @@ final class ExplosionExposure {
 
     void drawPoints(Vec3 camera, float partialTick) {
         if (!settings.exposureActive()) return;
-        updateFilter();
+        types.update(settings.exposureTypes.get());
         double distanceSquared = Math.pow(settings.exposureDistance.get(), 2);
         for (Target target : targets) {
             if (target.entity().isRemoved()
-                    || !includes(target.type())
+                    || !types.includes(target.type())
                     || server.distanceToSqr(target.entity(), camera) > distanceSquared) continue;
             Vec3 interpolation =
                     server.snapshot(target.entity()) == null
@@ -376,10 +360,10 @@ final class ExplosionExposure {
 
     void drawExplosion(OverlayRenderer.Explosion explosion, Vec3 camera, float alpha) {
         if (!settings.exposureActive() || !settings.exposureRays.get() || alpha <= 0) return;
-        updateFilter();
+        types.update(settings.exposureTypes.get());
         double distanceSquared = Math.pow(settings.exposureDistance.get(), 2);
         for (Snapshot snapshot : snapshots(explosion)) {
-            if (!includes(snapshot.type())
+            if (!types.includes(snapshot.type())
                     || snapshot.entityPosition().distanceToSqr(camera) > distanceSquared) continue;
             style(Gizmos.addGizmo(snapshot.prepare(explosion.center(), settings, alpha)));
         }

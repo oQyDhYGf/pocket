@@ -3,6 +3,7 @@ package io.github.oqydhygf.pocket.client.render;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
 
 import io.github.oqydhygf.pocket.client.data.EntityDataRegistry;
+import io.github.oqydhygf.pocket.client.sync.ServerData;
 import io.github.oqydhygf.pocket.config.ConfigStore;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import java.nio.file.Path;
@@ -44,7 +45,8 @@ public final class RenderingOwnershipGameTest implements FabricClientGameTest {
                                                 ignored -> {}));
                         var ranges = new BlockRangeRegistry(settings);
                         var data = new EntityDataRegistry(settings);
-                        var renderer = new OverlayRenderer(settings, ranges, data);
+                        var renderer =
+                                new OverlayRenderer(settings, ranges, data, ServerData.INACTIVE);
                         settings.explosions.edit("true");
                         settings.explosionHold.edit("120");
                         settings.entityData.edit("true");

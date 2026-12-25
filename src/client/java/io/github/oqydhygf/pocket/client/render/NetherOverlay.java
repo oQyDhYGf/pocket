@@ -1,5 +1,8 @@
 package io.github.oqydhygf.pocket.client.render;
 
+import static io.github.oqydhygf.pocket.client.render.OverlayRenderer.label;
+import static io.github.oqydhygf.pocket.client.render.OverlayRenderer.visibility;
+
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.text.UiText;
 import io.github.oqydhygf.pocket.visualization.PortalLinking;
@@ -17,9 +20,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.gizmos.GizmoProperties;
 import net.minecraft.gizmos.Gizmos;
-import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.ARGB;
@@ -479,10 +480,7 @@ public final class NetherOverlay {
                     line(new Vec3(x1, minY, z), new Vec3(x1, maxY, z), faint, 1, through);
                 });
         for (double y = Math.ceil(minY / 16) * 16; y <= maxY; y += 16) {
-            line(new Vec3(x0, y, z0), new Vec3(x1, y, z0), faint, width, through);
-            line(new Vec3(x0, y, z1), new Vec3(x1, y, z1), faint, width, through);
-            line(new Vec3(x0, y, z0), new Vec3(x0, y, z1), faint, width, through);
-            line(new Vec3(x1, y, z0), new Vec3(x1, y, z1), faint, width, through);
+            square(x0, z0, x1, z1, y, faint, width, through);
         }
     }
 
@@ -504,7 +502,7 @@ public final class NetherOverlay {
         boolean labels = settings.portalLabels.get();
         if (world.dimension() == selected.dimension()) {
             AABB box = selected.box();
-            style(Gizmos.cuboid(box, Strokes.style(target, width, targetFill)), through);
+            visibility(Gizmos.cuboid(box, Strokes.style(target, width, targetFill)), through);
             return;
         }
         Analysis result = analysis;
@@ -529,40 +527,19 @@ public final class NetherOverlay {
                         world.getMaxY() + 1,
                         searchZ.max() + 1);
         int searchColor = settings.portalSearchColor.get();
-        style(Gizmos.cuboid(search, Strokes.style(searchColor, width, 0)), through);
+        visibility(Gizmos.cuboid(search, Strokes.style(searchColor, width, 0)), through);
         // The square again at the target height, where it is easiest to read.
         double y = targetBox.minY + 0.02;
-        line(
-                new Vec3(search.minX, y, search.minZ),
-                new Vec3(search.maxX, y, search.minZ),
-                searchColor,
-                width,
-                through);
-        line(
-                new Vec3(search.minX, y, search.maxZ),
-                new Vec3(search.maxX, y, search.maxZ),
-                searchColor,
-                width,
-                through);
-        line(
-                new Vec3(search.minX, y, search.minZ),
-                new Vec3(search.minX, y, search.maxZ),
-                searchColor,
-                width,
-                through);
-        line(
-                new Vec3(search.maxX, y, search.minZ),
-                new Vec3(search.maxX, y, search.maxZ),
-                searchColor,
-                width,
-                through);
-        style(Gizmos.cuboid(targetBox, Strokes.style(target, width, targetFill)), through);
+        square(search.minX, search.minZ, search.maxX, search.maxZ, y, searchColor, width, through);
+        visibility(Gizmos.cuboid(targetBox, Strokes.style(target, width, targetFill)), through);
         int linkColor = settings.portalLinkColor.get();
         for (AABB linked : result.linked())
-            style(Gizmos.cuboid(linked.inflate(0.05), Strokes.style(linkColor, width, 0)), through);
+            visibility(
+                    Gizmos.cuboid(linked.inflate(0.05), Strokes.style(linkColor, width, 0)),
+                    through);
         int faint = ARGB.multiplyAlpha(searchColor, 0.5F);
         for (AABB other : result.others())
-            style(Gizmos.cuboid(other.inflate(0.05), Strokes.style(faint, width, 0)), through);
+            visibility(Gizmos.cuboid(other.inflate(0.05), Strokes.style(faint, width, 0)), through);
         if (!labels) return;
         List<String> lines = new ArrayList<>();
         lines.add(
@@ -622,18 +599,23 @@ public final class NetherOverlay {
         return (float) Math.clamp(camera.distanceTo(at) * 0.025, 0.35, 4);
     }
 
+    /** The outline of a level square at height {@code y}. */
+    private static void square(
+            double x0,
+            double z0,
+            double x1,
+            double z1,
+            double y,
+            int color,
+            float width,
+            boolean through) {
+        line(new Vec3(x0, y, z0), new Vec3(x1, y, z0), color, width, through);
+        line(new Vec3(x0, y, z1), new Vec3(x1, y, z1), color, width, through);
+        line(new Vec3(x0, y, z0), new Vec3(x0, y, z1), color, width, through);
+        line(new Vec3(x1, y, z0), new Vec3(x1, y, z1), color, width, through);
+    }
+
     private static void line(Vec3 from, Vec3 to, int color, float width, boolean through) {
-        style(Gizmos.line(from, to, color, width), through);
-    }
-
-    private static void label(String text, Vec3 at, int color, float scale, boolean through) {
-        style(
-                Gizmos.billboardText(
-                        text, at, TextGizmo.Style.forColorAndCentered(color).withScale(scale)),
-                through);
-    }
-
-    private static void style(GizmoProperties properties, boolean through) {
-        if (through) properties.setAlwaysOnTop();
+        visibility(Gizmos.line(from, to, color, width), through);
     }
 }

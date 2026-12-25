@@ -14,16 +14,16 @@ class WireSphereGizmoTest {
     void cachedGeometryKeepsStyleChangesAndDifferentOriginsIndependent() {
         Vec3 origin = new Vec3(-2, 7, 3);
         Probe original = new Probe(origin, 4, 1.5F);
-        new WireSphereGizmo(origin, 4, 0xFFFFAA52, 32, 4).emit(original, 1);
+        new WireSphereGizmo(origin, 4, 0xFFFFAA52, 32, 4, 1.5F, 0).emit(original, 1);
         assertEquals(224, original.lines);
         Probe edited = new Probe(origin, 4, 3.75F);
-        new WireSphereGizmo(origin, 4, 0x80112233, 32, 4, 3.75F).emit(edited, 0.5F);
+        new WireSphereGizmo(origin, 4, 0x80112233, 32, 4, 3.75F, 0).emit(edited, 0.5F);
         assertEquals(64, edited.alpha);
         Vec3 moved = origin.add(10, -1, 3);
         Probe translated = new Probe(moved, 9, 2.5F);
-        new WireSphereGizmo(moved, 9, 0xFFFFFFFF, 32, 4, 2.5F).emit(translated, 1);
+        new WireSphereGizmo(moved, 9, 0xFFFFFFFF, 32, 4, 2.5F, 0).emit(translated, 1);
         Probe restored = new Probe(origin, 4, 1.5F);
-        new WireSphereGizmo(origin, 4, 0xFFFFAA52, 32, 4).emit(restored, 1);
+        new WireSphereGizmo(origin, 4, 0xFFFFAA52, 32, 4, 1.5F, 0).emit(restored, 1);
         assertEquals(255, restored.alpha);
         assertEquals(original.lines, restored.lines);
     }
@@ -33,8 +33,8 @@ class WireSphereGizmoTest {
         Vec3 origin = new Vec3(10, -5, 3);
         Probe sparse = new Probe(origin, 8, 1.5F);
         Probe dense = new Probe(origin, 8, 3.25F);
-        new WireSphereGizmo(origin, 8, 0xFFFFAA52, 32, 2).emit(sparse, 0.5F);
-        new WireSphereGizmo(origin, 8, 0xFFFFAA52, 32, 10, 3.25F).emit(dense, 0.5F);
+        new WireSphereGizmo(origin, 8, 0xFFFFAA52, 32, 2, 1.5F, 0).emit(sparse, 0.5F);
+        new WireSphereGizmo(origin, 8, 0xFFFFAA52, 32, 10, 3.25F, 0).emit(dense, 0.5F);
         assertTrue(sparse.lines > 0);
         assertTrue(dense.lines > sparse.lines * 4);
         assertEquals(sparse.alpha, dense.alpha);
@@ -89,7 +89,7 @@ class WireSphereGizmoTest {
         for (int frame = 0; frame < 2_000; frame++) {
             Vec3 center = new Vec3(frame * 0.01, 64, 0);
             Probe probe = new Probe(center, 16, 1.5F);
-            new WireSphereGizmo(center, 16, 0xFFFFAA52, 64, 16).emit(probe, 1);
+            new WireSphereGizmo(center, 16, 0xFFFFAA52, 64, 16, 1.5F, 0).emit(probe, 1);
             assertEquals(64 * 31, probe.lines);
         }
         assertTrue(
@@ -100,7 +100,8 @@ class WireSphereGizmoTest {
         WireSphereGizmo.clearGeometryCache();
         for (int frame = 0; frame < 2_000; frame++) {
             Vec3 center = new Vec3(0, 64, frame * 0.01);
-            new WireSphereGizmo(center, 3, 0xFFFFAA52, 12, 2).emit(new Probe(center, 3, 1.5F), 1);
+            new WireSphereGizmo(center, 3, 0xFFFFAA52, 12, 2, 1.5F, 0)
+                    .emit(new Probe(center, 3, 1.5F), 1);
         }
         assertEquals(WireSphereGizmo.MAX_CACHED_SPHERES, WireSphereGizmo.cachedSpheres());
         assertEquals(WireSphereGizmo.MAX_CACHED_SPHERES * 36, WireSphereGizmo.cachedVertices());

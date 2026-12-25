@@ -126,15 +126,6 @@ public record WireSphereGizmo(
         return geometry;
     }
 
-    public WireSphereGizmo(Vec3 center, double radius, int color, int segments, int density) {
-        this(center, radius, color, segments, density, 1.5F);
-    }
-
-    public WireSphereGizmo(
-            Vec3 center, double radius, int color, int segments, int density, float lineThickness) {
-        this(center, radius, color, segments, density, lineThickness, 0);
-    }
-
     @Override
     public void emit(GizmoPrimitives primitives, float alphaMultiplier) {
         geometry(new WorldKey(center, radius, segments, density, fill != 0))

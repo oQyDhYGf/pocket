@@ -120,7 +120,6 @@ public final class BlockRangeRegistry {
                                                     hopper.getLevelY() - 0.5,
                                                     hopper.getLevelZ() - 0.5));
                         })
-                .inSection("Blocks", 10)
                 .withOption(hopperColor);
         Setting<Boolean> sensors =
                 register(
@@ -138,7 +137,6 @@ public final class BlockRangeRegistry {
                                                         (SculkSensorBlockEntity) block,
                                                         "Sculk sensor",
                                                         sensorColor))
-                        .inSection("Blocks", 10)
                         .summarizedAs("Vibration listeners: regular 8, calibrated 16 blocks.")
                         .withOption(sensorColor)
                         .withOption(calibratedSensorColor);
@@ -180,7 +178,6 @@ public final class BlockRangeRegistry {
                                         pressurePlateColor,
                                         PressurePlateBlockAccessor.pocket$touchAabb()
                                                 .move(position)))
-                .inSection("Blocks", 10)
                 .withOption(pressurePlateColor);
         registerBlocks(
                         "detectorRails",
@@ -194,7 +191,6 @@ public final class BlockRangeRegistry {
                                         detectorRailColor,
                                         ((DetectorRailBlockAccessor) state.getBlock())
                                                 .pocket$searchBox(position)))
-                .inSection("Blocks", 10)
                 .withOption(detectorRailColor);
         registerBlocks(
                         "tripwire",

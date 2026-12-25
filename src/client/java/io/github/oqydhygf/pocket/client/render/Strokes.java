@@ -20,7 +20,6 @@ public final class Strokes {
         return color >>> 24 != 0 ? color : 0;
     }
 
-    /** A fill color that draws nothing becomes 0, which vanilla treats as "no fill". */
     public static int fill(boolean enabled, int color) {
         return enabled ? fill(color) : 0;
     }

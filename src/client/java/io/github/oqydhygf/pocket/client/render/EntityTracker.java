@@ -131,14 +131,10 @@ public final class EntityTracker {
                                             history.record(box.tick(), box.box(), pastTicks);
                                     else if (advancing)
                                         history.record(ticks, entity.getBoundingBox(), pastTicks);
-                                    AABB current = null;
-                                    if (settings.trackerCurrentTick.get()) {
-                                        var snapshot = server.snapshot(entity);
-                                        current =
-                                                snapshot == null
-                                                        ? entity.getBoundingBox()
-                                                        : snapshot.box();
-                                    }
+                                    AABB current =
+                                            settings.trackerCurrentTick.get()
+                                                    ? server.box(entity)
+                                                    : null;
                                     var boxes = history.boxes(ticks, pastTicks, current);
                                     Track track =
                                             new Track(
@@ -159,7 +155,7 @@ public final class EntityTracker {
 
     private boolean matches(Entity entity) {
         return !entity.isRemoved()
-                && (types.isEmpty() ? !(entity instanceof Player) : types.contains(entity));
+                && (types.isEmpty() ? !(entity instanceof Player) : types.matches(entity));
     }
 
     private double distanceToSqr(Entity entity, Vec3 camera) {
@@ -227,10 +223,8 @@ public final class EntityTracker {
             }
             if (!settings.trackerBlockIntersections.get()) continue;
             // Inspect only live bounds. Do not visit the blocks of historical hitboxes.
-            var snapshot = server.snapshot(track.entity());
-            AABB live = snapshot == null ? track.entity().getBoundingBox() : snapshot.box();
             intersections.emit(
-                    live,
+                    server.box(track.entity()),
                     cell -> {
                         var properties =
                                 Gizmos.cuboid(

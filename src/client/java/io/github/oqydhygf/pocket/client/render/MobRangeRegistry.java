@@ -38,16 +38,9 @@ public final class MobRangeRegistry {
             boolean expandedSearch,
             String offsets,
             boolean blockAligned) {
-        static Range box(Vec3 position, Setting<Integer> color, AABB box, boolean expandedSearch) {
+        static Range box(Vec3 position, Setting<Integer> color, AABB box) {
             return new Range(
-                    position,
-                    color.get(),
-                    color.faceColor(),
-                    List.of(box),
-                    0,
-                    expandedSearch,
-                    null,
-                    false);
+                    position, color.get(), color.faceColor(), List.of(box), 0, true, null, false);
         }
 
         static Range blocks(Vec3 position, Setting<Integer> color, AABB box) {
@@ -85,10 +78,6 @@ public final class MobRangeRegistry {
     private final PocketSettings settings;
     private final ServerData server;
 
-    public MobRangeRegistry(PocketSettings settings) {
-        this(settings, ServerData.INACTIVE);
-    }
-
     public MobRangeRegistry(PocketSettings settings, ServerData server) {
         this.settings = settings;
         this.server = server;
@@ -109,8 +98,7 @@ public final class MobRangeRegistry {
                         Range.box(
                                 server.position(entity),
                                 color("breeze.nearby"),
-                                server.box(entity).inflate(follow),
-                                true));
+                                server.box(entity).inflate(follow)));
         register(
                 "breeze.attack",
                 "Breeze",
@@ -141,8 +129,7 @@ public final class MobRangeRegistry {
                         Range.box(
                                 server.position(entity),
                                 color("piglin.nearby"),
-                                server.box(entity).inflate(follow),
-                                true));
+                                server.box(entity).inflate(follow)));
         register(
                 "piglin.items",
                 "Piglin",
@@ -156,8 +143,7 @@ public final class MobRangeRegistry {
                         Range.box(
                                 server.position(entity),
                                 color("piglin.items"),
-                                server.box(entity).inflate(32, 16, 32),
-                                true));
+                                server.box(entity).inflate(32, 16, 32)));
         register(
                 "piglin.throw",
                 "Piglin",
@@ -210,8 +196,7 @@ public final class MobRangeRegistry {
                         Range.box(
                                 server.position(entity),
                                 color("piglin.pickup"),
-                                server.box(entity).inflate(1, 0, 1),
-                                true));
+                                server.box(entity).inflate(1, 0, 1)));
         follow("piglin.follow", "Piglin", 20, 16, 0xFF76B2FF, entity -> entity instanceof Piglin);
 
         follow(
@@ -247,8 +232,7 @@ public final class MobRangeRegistry {
                                 server.position(entity),
                                 color("shulker.retaliation"),
                                 AABB.unitCubeFromLowerCorner(server.position(entity))
-                                        .inflate(follow, 10, follow),
-                                true));
+                                        .inflate(follow, 10, follow)));
         register(
                 "shulker.duplication",
                 "Shulker",
@@ -262,8 +246,7 @@ public final class MobRangeRegistry {
                         Range.box(
                                 server.position(entity),
                                 color("shulker.duplication"),
-                                server.box(entity).inflate(8),
-                                true));
+                                server.box(entity).inflate(8)));
         register(
                 "shulker.attack",
                 "Shulker",
