@@ -59,6 +59,11 @@ final class MapRegionsTest {
                 new long[] {ChunkPos.pack(5, 5), ChunkPos.pack(0, 0)},
                 MapRegions.list(tempDir, 5, 5, 2).regions(),
                 "Capped, nearest to the given center first");
+        Files.createFile(tempDir.resolve("r.-2147483648.-2147483648.mca"));
+        assertArrayEquals(
+                new long[] {ChunkPos.pack(0, 0)},
+                MapRegions.list(tempDir, 0, 0, 1).regions(),
+                "The farthest possible name is not the nearest");
         assertEquals(0, MapRegions.list(tempDir.resolve("missing"), 0, 0, 100).regions().length);
     }
 
@@ -70,7 +75,8 @@ final class MapRegionsTest {
         header.putInt(4096, 1_700_000_000);
         header.putInt(5 * 4, (1 << 8) | 1); // inside the header: vanilla rejects it
         header.putInt(6 * 4, 3 << 8); // no sectors: rejected too
-        header.putInt(1023 * 4, (40 << 8) | 2);
+        header.putInt(7 * 4, (40 << 8) | 2); // beyond the end of the file: rejected too
+        header.putInt(1023 * 4, (2 << 8) | 2);
         header.putInt(4096 + 1023 * 4, 1_700_000_123);
         Path file = tempDir.resolve("r.0.0.mca");
         Files.write(file, header.array());
@@ -82,7 +88,8 @@ final class MapRegionsTest {
         assertEquals(MapStorageAccess.STAMP_ABSENT, stamps[1]);
         assertEquals(MapStorageAccess.STAMP_ABSENT, stamps[5]);
         assertEquals(MapStorageAccess.STAMP_ABSENT, stamps[6]);
-        assertEquals(MapStorageAccess.diskStamp((40 << 8) | 2, 1_700_000_123), stamps[1023]);
+        assertEquals(MapStorageAccess.STAMP_ABSENT, stamps[7]);
+        assertEquals(MapStorageAccess.diskStamp((2 << 8) | 2, 1_700_000_123), stamps[1023]);
     }
 
     @Test
@@ -96,9 +103,7 @@ final class MapRegionsTest {
 
         long[] stamps = new long[MapRegions.CHUNKS];
         assertTrue(MapRegions.readHeaderFile(truncated, stamps));
-        assertEquals(MapStorageAccess.diskStamp((2 << 8) | 1, 77), stamps[0]);
-        assertEquals(MapStorageAccess.diskStamp((3 << 8) | 1, 0), stamps[1], "No save time");
-        assertEquals(MapStorageAccess.STAMP_ABSENT, stamps[2]);
+        for (long stamp : stamps) assertEquals(MapStorageAccess.STAMP_ABSENT, stamp);
 
         Files.write(tempDir.resolve("r.2.2.mca"), new byte[0]);
         assertTrue(MapRegions.readHeaderFile(tempDir.resolve("r.2.2.mca"), stamps));
@@ -261,6 +266,9 @@ final class MapRegionsTest {
             for (int x = 0; x <= 6; x++) {
                 assertFalse(region.readChunk(new ChunkPos(x, 0), null).present(), "Chunk " + x);
             }
+            assertFalse(
+                    region.readChunk(new ChunkPos(6, 0), stamp -> true).present(),
+                    "A stamp the caller knows does not bring back data that is gone");
         }
     }
 

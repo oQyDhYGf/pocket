@@ -75,7 +75,7 @@ public final class MapRegions {
             }
         }
         found.sort(
-                Comparator.comparingLong((Found f) -> distanceSq(f.region, centerX, centerZ))
+                Comparator.comparingDouble((Found f) -> distanceSq(f.region, centerX, centerZ))
                         .thenComparingInt(f -> ChunkPos.getZ(f.region))
                         .thenComparingInt(f -> ChunkPos.getX(f.region)));
         int n = Math.min(found.size(), max);
@@ -97,31 +97,38 @@ public final class MapRegions {
         }
     }
 
-    private static long distanceSq(long region, int centerX, int centerZ) {
-        long dx = (long) ChunkPos.getX(region) - centerX;
-        long dz = (long) ChunkPos.getZ(region) - centerZ;
+    /** A double, since a file name can hold coordinates too far apart to square as a long. */
+    private static double distanceSq(long region, int centerX, int centerZ) {
+        double dx = (double) ChunkPos.getX(region) - centerX;
+        double dz = (double) ChunkPos.getZ(region) - centerZ;
         return dx * dx + dz * dz;
     }
 
     /**
      * Fills {@code out} with the disk stamp of each chunk in a region header ({@link
      * MapStorageAccess#STAMP_ABSENT} where none is saved). Entries a truncated header lacks, and
-     * entries vanilla would reject when opening the file (a sector inside the header, or no
-     * sectors), count as absent.
+     * entries vanilla would reject when opening the file, count as absent.
      */
-    static void readHeader(ByteBuffer header, long[] out) {
+    private static void readHeader(ByteBuffer header, long fileSize, long[] out) {
         Arrays.fill(out, MapStorageAccess.STAMP_ABSENT);
         for (int i = 0; i < CHUNKS; i++) {
             int at = i * 4;
             if (header.limit() < at + 4) break;
             int offset = header.getInt(at);
-            int sector = offset >>> 8;
-            int sectors = offset & 0xFF;
-            if (sector < 2 || sectors == 0) continue;
+            if (!accepted(offset, fileSize)) continue;
             int timestamp =
                     header.limit() >= TIMESTAMPS + at + 4 ? header.getInt(TIMESTAMPS + at) : 0;
             out[i] = MapStorageAccess.diskStamp(offset, timestamp);
         }
+    }
+
+    /**
+     * Whether vanilla keeps a header entry when opening the file: not one with a sector inside the
+     * header or beyond the end of the file, or with no sectors.
+     */
+    private static boolean accepted(int offset, long fileSize) {
+        int sector = offset >>> 8;
+        return sector >= 2 && (offset & 0xFF) != 0 && sector * 4096L <= fileSize;
     }
 
     /**
@@ -132,7 +139,7 @@ public final class MapRegions {
     public static boolean readHeaderFile(Path file, long[] out) throws IOException {
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
             ByteBuffer header = readHeaderBuffer(channel);
-            readHeader(header, out);
+            readHeader(header, channel.size(), out);
             return true;
         } catch (NoSuchFileException missing) {
             Arrays.fill(out, MapStorageAccess.STAMP_ABSENT);
@@ -161,11 +168,13 @@ public final class MapRegions {
         private final Path folder;
         private final FileChannel channel;
         private final ByteBuffer header;
+        private final long fileSize;
 
-        private ReadOnlyRegion(Path folder, FileChannel channel, ByteBuffer header) {
+        private ReadOnlyRegion(Path folder, FileChannel channel) throws IOException {
             this.folder = folder;
             this.channel = channel;
-            this.header = header;
+            this.header = readHeaderBuffer(channel);
+            this.fileSize = channel.size();
         }
 
         /**
@@ -182,7 +191,7 @@ public final class MapRegions {
                 return null;
             }
             try {
-                return new ReadOnlyRegion(folder, channel, readHeaderBuffer(channel));
+                return new ReadOnlyRegion(folder, channel);
             } catch (Throwable failure) {
                 try {
                     channel.close();
@@ -195,7 +204,7 @@ public final class MapRegions {
 
         /** Fills {@code out} with the disk stamps of all {@value MapRegions#CHUNKS} chunks. */
         public void readDiskStamps(long[] out) {
-            readHeader(header, out);
+            readHeader(header, fileSize, out);
         }
 
         /**
@@ -211,7 +220,7 @@ public final class MapRegions {
             int offset = header.getInt(at);
             int sector = offset >>> 8;
             int sectors = offset & 0xFF;
-            if (sector < 2 || sectors == 0) return MapStorageAccess.RawChunk.ABSENT;
+            if (!accepted(offset, fileSize)) return MapStorageAccess.RawChunk.ABSENT;
             int timestamp =
                     header.limit() >= TIMESTAMPS + at + 4 ? header.getInt(TIMESTAMPS + at) : 0;
             long stamp = MapStorageAccess.diskStamp(offset, timestamp);
