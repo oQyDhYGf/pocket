@@ -36,8 +36,10 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -110,6 +112,27 @@ final class EntityForm {
         if (state.noAi && support.mob()) tag.putBoolean("NoAI", true);
         if (state.invulnerable) tag.putBoolean("Invulnerable", true);
         if (state.silent) tag.putBoolean("Silent", true);
+    /** Whether the entity can use a slot once tamed: some only wear a saddle or armor then. */
+    private static boolean canUseSlotTamed(LivingEntity living, EquipmentSlot slot) {
+        if (living instanceof AbstractHorse horse && !horse.isTamed()) {
+            horse.setTamed(true);
+            try {
+                return horse.canUseSlot(slot);
+            } finally {
+                horse.setTamed(false);
+            }
+        }
+        if (living instanceof TamableAnimal animal && !animal.isTame()) {
+            animal.setTame(true, false);
+            try {
+                return animal.canUseSlot(slot);
+            } finally {
+                animal.setTame(false, false);
+            }
+        }
+        return living.canUseSlot(slot);
+    }
+
         if (state.noGravity) tag.putBoolean("NoGravity", true);
         if (state.glowing) tag.putBoolean("Glowing", true);
         if (state.persistent && support.mob()) tag.putBoolean("PersistenceRequired", true);
@@ -410,7 +433,7 @@ final class EntityForm {
         for (EquipmentSlot slot : SLOTS) {
             boolean usable;
             try {
-                usable = living.canUseSlot(slot);
+                usable = canUseSlotTamed(living, slot);
             } catch (RuntimeException exception) {
                 usable = false;
             }
