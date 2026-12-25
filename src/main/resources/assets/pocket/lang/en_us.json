@@ -1371,6 +1371,7 @@
   "pocket.text.save.27359d": "Save",
   "pocket.text.save_preset.8bb7fac2": "Save preset",
   "pocket.text.save_the_chunks_you_see_and_those_the_server_sends_to_this_w.de83f8a7": "Save the chunks you see, and those the server sends, to this world's map. Off, the map still shows what it has saved but adds nothing, and asks the server for nothing.",
+  "pocket.text.s_preview_arrow_keys_rotate.a695fa6": "%s preview. Arrow keys rotate.",
   "pocket.text.save_this_waypoint_on_the_server_so_other_pocket_players_see.fbe94305": "Save this waypoint on the server so other Pocket players see it.",
   "pocket.text.save_your_changes_and_move_this_waypoint_to_the_server.48a9b573": "Save your changes and move this waypoint to the server.",
   "pocket.text.save_your_changes_and_type_this_waypoint_into_chat_other_pla.1a78c1e7": "Save your changes and type this waypoint into chat. Other players with Pocket can click it to add it.",

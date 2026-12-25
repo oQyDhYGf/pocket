@@ -349,8 +349,10 @@ final class ModelPreview extends AbstractWidget {
     protected void updateWidgetNarration(NarrationElementOutput output) {
         output.add(
                 NarratedElementType.TITLE,
-                UiText.component(
-                        "%s preview. Arrow keys rotate; Space shows or hides the hitbox.",
-                        getMessage()));
+                model
+                        ? UiText.component(
+                                "%s preview. Arrow keys rotate; Space shows or hides the hitbox.",
+                                getMessage())
+                        : UiText.component("%s preview. Arrow keys rotate.", getMessage()));
     }
 }
