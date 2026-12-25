@@ -872,6 +872,7 @@ public final class BlockScanner {
         captures.removeIf(task -> task.scan.world == world);
         pendingPreviewDirty = true;
         stopped.forEach(id -> prune(world, id));
+        if (!stopped.isEmpty()) world.persistence.changed();
         world.persistence.requestSave();
         if (!stopped.isEmpty() && world == active && client.player != null)
             client.gui
