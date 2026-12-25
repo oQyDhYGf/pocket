@@ -225,7 +225,7 @@ public final class PocketSettingsScreen extends Screen {
                 addRenderableWidget(
                         new SettingsList(
                                 contentWidth, Math.max(32, bodyBottom - listTop), listTop));
-        list.updateSizeAndPosition(contentWidth - 4, list.getHeight(), contentLeft + 2, listTop);
+        list.updateSizeAndPosition(contentWidth, list.getHeight(), contentLeft, listTop);
         rowBuilder = new SettingsRows(this, minecraft, font);
         refreshList(true);
 
