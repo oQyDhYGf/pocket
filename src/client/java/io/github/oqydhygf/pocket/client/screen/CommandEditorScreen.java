@@ -593,7 +593,7 @@ public final class CommandEditorScreen extends Screen {
                                     label,
                                     button -> {
                                         if (splice.pending) addArgument(argument.getName());
-                                        else editPart(key);
+                                        else editPart(splice.key(key));
                                     })
                             .tooltip(Tooltip.create(editHint(kind, argument, name)))
                             .createNarration(narration -> editHint(kind, argument, name).copy())
@@ -1068,6 +1068,13 @@ public final class CommandEditorScreen extends Screen {
         String text() {
             if (pending || start + length > command.length()) return "";
             return command.substring(start, start + length);
+        }
+
+        /** The key of the part, which changes once text is typed into one that comes next. */
+        String key(String key) {
+            for (var part : structure.parts())
+                if (!part.literal() && part.start() == start) return part.key();
+            return key;
         }
 
         /** The whole command with this part set to {@code value}, without changing anything. */
