@@ -2,10 +2,7 @@ package io.github.oqydhygf.pocket.client.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
-import net.minecraft.gizmos.GizmoPrimitives;
-import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -48,7 +45,7 @@ class WireSphereGizmoTest {
         int[] lines = {0};
         new WireSphereGizmo(origin, 5, 0xFFFFAA52, 32, 4, 2, 0x40FFAA52)
                 .emit(
-                        new GizmoPrimitives() {
+                        new UnexpectedGizmos() {
                             @Override
                             public void addQuad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int color) {
                                 for (Vec3 corner : new Vec3[] {a, b, c, d})
@@ -60,21 +57,6 @@ class WireSphereGizmoTest {
                             @Override
                             public void addLine(Vec3 from, Vec3 to, int color, float width) {
                                 lines[0]++;
-                            }
-
-                            @Override
-                            public void addPoint(Vec3 position, int color, float size) {
-                                fail("Unexpected point");
-                            }
-
-                            @Override
-                            public void addTriangleFan(Vec3[] vertices, int color) {
-                                fail("Unexpected fan");
-                            }
-
-                            @Override
-                            public void addText(Vec3 position, String text, TextGizmo.Style style) {
-                                fail("Unexpected label");
                             }
                         },
                         0.5F);
@@ -109,7 +91,7 @@ class WireSphereGizmoTest {
         assertEquals(0, WireSphereGizmo.cachedVertices());
     }
 
-    private static final class Probe implements GizmoPrimitives {
+    private static final class Probe extends UnexpectedGizmos {
         final Vec3 origin;
         final double radius;
         final float thickness;
@@ -130,26 +112,6 @@ class WireSphereGizmoTest {
             assertEquals(thickness, width);
             lines++;
             alpha = color >>> 24;
-        }
-
-        @Override
-        public void addPoint(Vec3 position, int color, float size) {
-            fail("Unexpected point");
-        }
-
-        @Override
-        public void addTriangleFan(Vec3[] vertices, int color) {
-            fail("Unexpected fill");
-        }
-
-        @Override
-        public void addQuad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int color) {
-            fail("Unexpected fill");
-        }
-
-        @Override
-        public void addText(Vec3 position, String text, TextGizmo.Style style) {
-            fail("Unexpected label");
         }
     }
 }

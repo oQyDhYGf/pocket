@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.gizmos.GizmoPrimitives;
 import net.minecraft.gizmos.LineGizmo;
 import net.minecraft.gizmos.PointGizmo;
 import net.minecraft.gizmos.TextGizmo;
@@ -137,7 +136,7 @@ class PreparedGizmoTest {
         }
     }
 
-    private static class Calls implements GizmoPrimitives {
+    private static class Calls extends UnexpectedGizmos {
         final List<Object> calls = new ArrayList<>();
 
         @Override
@@ -153,16 +152,6 @@ class PreparedGizmoTest {
         @Override
         public void addText(Vec3 position, String text, TextGizmo.Style style) {
             calls.add(new TextGizmo(position, text, style));
-        }
-
-        @Override
-        public void addTriangleFan(Vec3[] vertices, int color) {
-            fail("Unexpected fan");
-        }
-
-        @Override
-        public void addQuad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int color) {
-            fail("Unexpected quad");
         }
     }
 }

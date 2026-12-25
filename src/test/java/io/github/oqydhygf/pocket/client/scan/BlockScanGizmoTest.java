@@ -2,14 +2,12 @@ package io.github.oqydhygf.pocket.client.scan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
+import io.github.oqydhygf.pocket.client.render.UnexpectedGizmos;
 import java.util.BitSet;
 import java.util.HashSet;
 import java.util.Random;
 import java.util.Set;
-import net.minecraft.gizmos.GizmoPrimitives;
-import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -99,7 +97,7 @@ class BlockScanGizmoTest {
                 && marks.get(BlockScanGizmo.index(x, y, z));
     }
 
-    private static final class QuadProbe implements GizmoPrimitives {
+    private static final class QuadProbe extends UnexpectedGizmos {
         final Set<String> unitFaces = new HashSet<>();
         int quads, fillAlpha;
 
@@ -131,21 +129,6 @@ class BlockScanGizmoTest {
         public void addLine(Vec3 from, Vec3 to, int color, float width) {
             assertEquals(2, width);
         }
-
-        @Override
-        public void addPoint(Vec3 p, int c, float s) {
-            fail("Unexpected point");
-        }
-
-        @Override
-        public void addTriangleFan(Vec3[] v, int c) {
-            fail("Unexpected fan");
-        }
-
-        @Override
-        public void addText(Vec3 p, String t, TextGizmo.Style s) {
-            fail("Unexpected label");
-        }
     }
 
     private static Set<String> unitEdges(BitSet marks) {
@@ -162,7 +145,7 @@ class BlockScanGizmoTest {
         return edges;
     }
 
-    private static final class Probe implements GizmoPrimitives {
+    private static final class Probe extends UnexpectedGizmos {
         final Set<String> edges = new HashSet<>();
         int lines, unitEdges, alpha;
 
@@ -186,26 +169,6 @@ class BlockScanGizmoTest {
             }
             lines++;
             alpha = color >>> 24;
-        }
-
-        @Override
-        public void addPoint(Vec3 p, int c, float s) {
-            fail("Unexpected point");
-        }
-
-        @Override
-        public void addTriangleFan(Vec3[] v, int c) {
-            fail("Unexpected fill");
-        }
-
-        @Override
-        public void addQuad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int color) {
-            fail("Unexpected fill");
-        }
-
-        @Override
-        public void addText(Vec3 p, String t, TextGizmo.Style s) {
-            fail("Unexpected label");
         }
     }
 }

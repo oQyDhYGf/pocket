@@ -2,14 +2,11 @@ package io.github.oqydhygf.pocket.client.render;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
-import net.minecraft.gizmos.GizmoPrimitives;
-import net.minecraft.gizmos.TextGizmo;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
@@ -92,7 +89,7 @@ class BlockSphereGizmoTest {
         int[] quads = {0};
         new BlockSphereGizmo(center, 8, 0xFFFFAA52, 2, 0x40FFAA52)
                 .emit(
-                        new GizmoPrimitives() {
+                        new UnexpectedGizmos() {
                             @Override
                             public void addLine(Vec3 from, Vec3 to, int color, float width) {
                                 for (Vec3 end : List.of(from, to)) {
@@ -107,21 +104,6 @@ class BlockSphereGizmoTest {
                             public void addQuad(Vec3 a, Vec3 b, Vec3 c, Vec3 d, int color) {
                                 assertEquals(0x20, color >>> 24);
                                 quads[0]++;
-                            }
-
-                            @Override
-                            public void addPoint(Vec3 position, int color, float size) {
-                                fail("Unexpected point");
-                            }
-
-                            @Override
-                            public void addTriangleFan(Vec3[] vertices, int color) {
-                                fail("Unexpected fan");
-                            }
-
-                            @Override
-                            public void addText(Vec3 position, String text, TextGizmo.Style style) {
-                                fail("Unexpected label");
                             }
                         },
                         0.5F);
