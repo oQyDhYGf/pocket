@@ -1431,12 +1431,7 @@ final class TileFormat {
             int tok = statesStr[pS++] & 0xFF;
             int s;
             if (tok == 255) {
-                if (escIn == null) throw new IOException("Unexpected state escape");
-                int extra = escIn.readVarInt();
-                if (extra < 0 || extra > named - 253) {
-                    throw new IOException("Escaped state index out of range");
-                }
-                s = 253 + extra;
+                s = escaped(escIn, 253, named, "state");
             } else {
                 s = tok == 0 ? wS : (tok == 1 ? cState[c - 16] : tok - 2);
                 if (s > named) throw new IOException("State index out of range: " + s);
@@ -1500,12 +1495,7 @@ final class TileFormat {
                         if (qz == 0) throw new IOException("Invalid north quart biome reference");
                         b = cQBiome[qi - 4];
                     } else if (tok == 255) {
-                        if (escIn == null) throw new IOException("Unexpected biome escape");
-                        int extra = escIn.readVarInt();
-                        if (extra < 0 || extra > biomeCount - 252) {
-                            throw new IOException("Escaped biome index out of range");
-                        }
-                        b = 252 + extra;
+                        b = escaped(escIn, 252, biomeCount, "biome");
                     } else {
                         b = tok - 3;
                         if (b > biomeCount) throw new IOException("Biome index out of range: " + b);
@@ -1534,12 +1524,7 @@ final class TileFormat {
                             } else if (pt == 2) {
                                 throw new IOException("Invalid sub-quart biome token");
                             } else if (pt == 255) {
-                                if (escIn == null) throw new IOException("Unexpected biome escape");
-                                int extra = escIn.readVarInt();
-                                if (extra < 0 || extra > biomeCount - 252) {
-                                    throw new IOException("Escaped biome index out of range");
-                                }
-                                b = 252 + extra;
+                                b = escaped(escIn, 252, biomeCount, "biome");
                             } else {
                                 b = pt - 3;
                                 if (b > biomeCount) {
@@ -1736,12 +1721,7 @@ final class TileFormat {
                     if (pBS >= lenBS) throw new EOFException("Truncated bot state stream");
                     int tok = botStr[pBS++] & 0xFF;
                     if (tok == 255) {
-                        if (escIn == null) throw new IOException("Unexpected bot state escape");
-                        int extra = escIn.readVarInt();
-                        if (extra < 0 || extra > named - 252) {
-                            throw new IOException("Escaped bot state out of range");
-                        }
-                        botState = 252 + extra;
+                        botState = escaped(escIn, 252, named, "bot state");
                     } else {
                         botState =
                                 tok == 0 ? wBot : (tok == 1 ? cBot[c] : (tok == 2 ? mb : tok - 3));
@@ -1768,12 +1748,7 @@ final class TileFormat {
                         int mt = midStr[pMS++] & 0xFF;
                         int ls;
                         if (mt == 255) {
-                            if (escIn == null) throw new IOException("Unexpected mid state escape");
-                            int extra = escIn.readVarInt();
-                            if (extra < 0 || extra > named - 254) {
-                                throw new IOException("Escaped mid state out of range");
-                            }
-                            ls = 254 + extra;
+                            ls = escaped(escIn, 254, named, "mid state");
                         } else {
                             ls = mt == 0 ? wMid : mt - 1;
                             if (ls > named) {
@@ -1934,12 +1909,7 @@ final class TileFormat {
                 if (pBS >= lenBS) throw new EOFException("Truncated bot state stream");
                 int tok = botStr[pBS++] & 0xFF;
                 if (tok == 255) {
-                    if (escIn == null) throw new IOException("Unexpected bot state escape");
-                    int extra = escIn.readVarInt();
-                    if (extra < 0 || extra > named - 252) {
-                        throw new IOException("Escaped bot state out of range");
-                    }
-                    botState = 252 + extra;
+                    botState = escaped(escIn, 252, named, "bot state");
                 } else {
                     botState =
                             tok == 0
@@ -1966,12 +1936,7 @@ final class TileFormat {
                     int mt = midStr[pMS++] & 0xFF;
                     int ls;
                     if (mt == 255) {
-                        if (escIn == null) throw new IOException("Unexpected mid state escape");
-                        int extra = escIn.readVarInt();
-                        if (extra < 0 || extra > named - 254) {
-                            throw new IOException("Escaped mid state out of range");
-                        }
-                        ls = 254 + extra;
+                        ls = escaped(escIn, 254, named, "mid state");
                     } else {
                         ls = mt == 0 ? wMid : mt - 1;
                         if (ls > named) {
@@ -2051,6 +2016,17 @@ final class TileFormat {
         if (index < direct) return (byte) (index + reserved);
         escapes.writeVarInt(index - direct);
         return (byte) 255;
+    }
+
+    /** A palette index too large for a byte: {@code base} and up, from the escape stream. */
+    private static int escaped(@Nullable MapBytes escIn, int base, int last, String what)
+            throws IOException {
+        if (escIn == null) throw new IOException("Unexpected " + what + " escape");
+        int extra = escIn.readVarInt();
+        if (extra < 0 || extra > last - base) {
+            throw new IOException("Escaped " + what + " index out of range");
+        }
+        return base + extra;
     }
 
     /**
