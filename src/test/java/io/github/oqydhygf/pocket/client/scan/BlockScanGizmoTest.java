@@ -23,7 +23,8 @@ class BlockScanGizmoTest {
         marks.set(BlockScanGizmo.index(2, 5, 8));
         Set<String> expected = unitEdges(marks);
         Probe actual = new Probe();
-        new BlockScanGizmo(0, 0, 0, BlockScanGizmo.mesh(marks), 0xFFFF55FF).emit(actual, .5F);
+        new BlockScanGizmo(0, 0, 0, BlockScanGizmo.mesh(marks), 0xFFFF55FF, 1.5F, new int[0], 0)
+                .emit(actual, .5F);
         assertEquals(expected, actual.edges);
         assertEquals(expected.size(), actual.unitEdges);
         assertEquals(127, actual.alpha);
@@ -37,7 +38,7 @@ class BlockScanGizmoTest {
         int[] mesh = BlockScanGizmo.mesh(marks);
         assertEquals(867, mesh.length);
         Probe actual = new Probe();
-        new BlockScanGizmo(0, 0, 0, mesh, 0xFFFF55FF).emit(actual, 1);
+        new BlockScanGizmo(0, 0, 0, mesh, 0xFFFF55FF, 1.5F, new int[0], 0).emit(actual, 1);
         assertEquals(unitEdges(marks), actual.edges);
         assertEquals(actual.edges.size(), actual.unitEdges);
         assertEquals(255, actual.alpha);

@@ -2,7 +2,6 @@ package io.github.oqydhygf.pocket.client.scan;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.oqydhygf.pocket.scan.ScanPresetStore;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -97,11 +96,7 @@ public final class ScanCommand {
             if (parsed.blockIds().equals(remaining)) return formatSelectors(parsed.selectors());
             return reduceSelectors(parsed.selectors(), remaining, resolver);
         } catch (CommandSyntaxException ignored) {
-            List<String> tokens = new ArrayList<>();
-            for (String token : trimmed.split("[,\\s]+")) {
-                if (!token.isEmpty()) tokens.add(token);
-            }
-            return reduceSelectors(tokens, remaining, resolver);
+            return reduceSelectors(List.of(trimmed.split("[,\\s]+")), remaining, resolver);
         }
     }
 

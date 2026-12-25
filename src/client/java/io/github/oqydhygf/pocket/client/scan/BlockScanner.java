@@ -43,6 +43,7 @@ import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongPredicate;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionContext;
 import net.minecraft.client.DeltaTracker;
@@ -150,8 +151,6 @@ public final class BlockScanner {
     }
 
     private record Geometry(ScanWorld world, String scanId, long key) {}
-
-    // A null color follows the global setting; overrides can share a mesh when their colors match.
 
     private record Verification(ScanWorld world, String scanId, long key, ClientLevel level) {}
 
@@ -315,32 +314,26 @@ public final class BlockScanner {
 
     /** Gives a scan's area its own color, or a null one to follow the scan area color setting. */
     public void setAreaColor(Minecraft client, ScanId id, @Nullable Integer color) {
-        synchronize(client);
-        if (active == null || !active.key.equals(id.world)) return;
-        var info = active.scans.get(id.scan);
-        if (info == null || Objects.equals(info.areaColor(), color)) return;
-        active.scans.put(id.scan, info.withAreaColor(color));
-        active.persistence.changed();
-        active.persistence.requestSave();
+        change(client, id, info -> info.withAreaColor(color));
     }
 
     public void setAreaVisible(Minecraft client, ScanId id, boolean visible) {
-        synchronize(client);
-        if (active == null || !active.key.equals(id.world)) return;
-        var info = active.scans.get(id.scan);
-        if (info == null || info.areaVisible() == visible) return;
-        active.scans.put(id.scan, info.withAreaVisible(visible));
-        active.persistence.changed();
-        active.persistence.requestSave();
+        change(client, id, info -> info.withAreaVisible(visible));
     }
 
     /** Whether the scan's area is outlined on the 2D map, apart from its outline in game. */
     public void setMapVisible(Minecraft client, ScanId id, boolean visible) {
+        change(client, id, info -> info.withMapVisible(visible));
+    }
+
+    private void change(Minecraft client, ScanId id, UnaryOperator<ScanStore.ScanInfo> change) {
         synchronize(client);
         if (active == null || !active.key.equals(id.world)) return;
         var info = active.scans.get(id.scan);
-        if (info == null || info.mapVisible() == visible) return;
-        active.scans.put(id.scan, info.withMapVisible(visible));
+        if (info == null) return;
+        var changed = change.apply(info);
+        if (changed.equals(info)) return;
+        active.scans.put(id.scan, changed);
         active.persistence.changed();
         active.persistence.requestSave();
     }
@@ -1646,11 +1639,7 @@ public final class BlockScanner {
     }
 
     public void flush() {
-        worlds.values()
-                .forEach(
-                        world -> {
-                            if (world.persistence.dirty()) save(world);
-                        });
+        worlds.values().forEach(this::save);
         store.flush();
     }
 

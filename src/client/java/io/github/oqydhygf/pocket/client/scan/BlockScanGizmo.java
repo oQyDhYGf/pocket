@@ -20,12 +20,6 @@ import net.minecraft.world.phys.Vec3;
 public record BlockScanGizmo(
         int x, int y, int z, int[] segments, int color, float width, int[] faces, int fill)
         implements Gizmo {
-    private static final int[] NO_FACES = new int[0];
-
-    public BlockScanGizmo(int x, int y, int z, int[] segments, int color) {
-        this(x, y, z, segments, color, 1.5F, NO_FACES, 0);
-    }
-
     public static int index(int x, int y, int z) {
         return x | z << 4 | y << 8;
     }

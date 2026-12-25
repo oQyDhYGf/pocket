@@ -84,14 +84,12 @@ final class ScanWork {
         final ScanWork scan;
         final LevelChunk chunk;
         final ChunkWork work;
-        final ArrayDeque<Section> sections;
         int cursor;
 
         Capture(ScanWork scan, LevelChunk chunk) {
             this.scan = scan;
             this.chunk = chunk;
             work = new ChunkWork(chunk.getPos().pack());
-            sections = work.sections;
             scan.chunks.add(work);
         }
 
@@ -110,7 +108,7 @@ final class ScanWork {
             if (source[index].maybeHas(scan::matches)) {
                 long key = SectionPos.asLong(x, y, z);
                 PalettedContainer<BlockState> snapshot = source[index].getStates().copy();
-                sections.add(new Section(key, snapshot));
+                work.sections.add(new Section(key, snapshot));
                 scan.captured.put(key, snapshot);
             }
             return CaptureResult.CHECKED;
