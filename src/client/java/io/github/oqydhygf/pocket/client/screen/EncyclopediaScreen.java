@@ -562,7 +562,6 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         filtersChanged();
     }
 
-    /** Count text for the editors; the search keeps running while they are open. */
     /** Goes back to names from A to Z if the table is sorted by {@code property}. */
     private void clearSort(EncyclopediaProperty<?> property) {
         if (sort != property) return;
@@ -570,6 +569,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         descending = false;
     }
 
+    /** Count text for the editors; the search keeps running while they are open. */
     String countText() {
         if (!searchComplete()) return UiText.format("Searching… %s%%", searchProgress());
         int count = shown.size();
@@ -1086,7 +1086,9 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     static String cellText(EncyclopediaProperty<?> property, MetricValue value) {
         String shown = display(property, value);
         if (property.kind() != EncyclopediaProperty.Kind.NUMBER || !value.available()) return shown;
-        String[] parts = shown.split("–", -1);
+        // A range, or a few samples.
+        String separator = shown.contains(", ") ? ", " : "–";
+        String[] parts = shown.split(separator, -1);
         var rounded = new ArrayList<String>();
         for (String part : parts) {
             double number;
@@ -1102,7 +1104,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
             text = text.replaceAll("0+$", "").replaceAll("\\.$", "");
             rounded.add(text);
         }
-        return String.join("–", rounded);
+        return String.join(separator, rounded);
     }
 
     private void cell(
@@ -1846,7 +1848,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                         y + SUGGESTION_HEIGHT,
                         PocketStyle.RAISED_HOVER);
             // The tag in use, once the word names it exactly, is amber.
-            boolean exact = tag.name().equals(word);
+            boolean exact = tag.name().equalsIgnoreCase(word);
             String count = grouped(tag.size());
             String shown = PocketStyle.fit(font, tag.name(), box.width() - 16 - font.width(count));
             if (i == hovered && !shown.equals(tag.name()))
