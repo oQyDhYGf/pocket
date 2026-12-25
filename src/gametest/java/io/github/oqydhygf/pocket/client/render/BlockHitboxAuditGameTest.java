@@ -363,7 +363,7 @@ final class BlockHitboxAuditGameTest {
                         + pos);
     }
 
-    private static void aim(Minecraft client, BlockPos pos) {
+    static void aim(Minecraft client, BlockPos pos) {
         client.hitResult = new BlockHitResult(Vec3.atCenterOf(pos), Direction.NORTH, pos, false);
     }
 

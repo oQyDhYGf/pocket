@@ -656,22 +656,11 @@ final class BlockPropertyAuditGameTest {
                                                     + " world="
                                                     + holds.wallTorches());
                             });
-                    mismatches.sort(null);
-                    Pocket.LOGGER.info(
-                            "World support: {} states, {} mismatches",
+                    checkNoMismatches(
+                            "World support",
                             outcomes.size(),
-                            mismatches.size());
-                    mismatches.stream()
-                            .limit(200)
-                            .forEach(line -> Pocket.LOGGER.warn("  {}", line));
-                    check(
-                            mismatches.isEmpty(),
-                            mismatches.size()
-                                    + " states disagree with what vanilla places on them; first: "
-                                    + String.join(
-                                            "; ",
-                                            mismatches.subList(
-                                                    0, Math.min(20, mismatches.size()))));
+                            mismatches,
+                            "states disagree with what vanilla places on them");
                 });
     }
 
@@ -887,22 +876,11 @@ final class BlockPropertyAuditGameTest {
                                     mismatches.add(
                                             "movable " + state + " world=" + outcome.pushed());
                             });
-                    mismatches.sort(null);
-                    Pocket.LOGGER.info(
-                            "World mechanics: {} states, {} mismatches",
+                    checkNoMismatches(
+                            "World mechanics",
                             outcomes.size(),
-                            mismatches.size());
-                    mismatches.stream()
-                            .limit(400)
-                            .forEach(line -> Pocket.LOGGER.warn("  {}", line));
-                    check(
-                            mismatches.isEmpty(),
-                            mismatches.size()
-                                    + " states disagree with real water or piston behavior; first: "
-                                    + String.join(
-                                            "; ",
-                                            mismatches.subList(
-                                                    0, Math.min(20, mismatches.size()))));
+                            mismatches,
+                            "states disagree with real water or piston behavior");
                 });
     }
 
@@ -929,5 +907,20 @@ final class BlockPropertyAuditGameTest {
         check(
                 value.min() == expected && value.max() == expected,
                 metric + " should be " + expected + " for " + state + ", got " + value.display());
+    }
+
+    private static void checkNoMismatches(
+            String name, int states, List<String> mismatches, String message) {
+        mismatches.sort(null);
+        Pocket.LOGGER.info("{}: {} states, {} mismatches", name, states, mismatches.size());
+        mismatches.stream().limit(400).forEach(line -> Pocket.LOGGER.warn("  {}", line));
+        check(
+                mismatches.isEmpty(),
+                mismatches.size()
+                        + " "
+                        + message
+                        + "; first: "
+                        + String.join(
+                                "; ", mismatches.subList(0, Math.min(20, mismatches.size()))));
     }
 }

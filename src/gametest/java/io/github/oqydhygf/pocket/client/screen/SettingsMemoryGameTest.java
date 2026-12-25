@@ -21,9 +21,15 @@ final class SettingsMemoryGameTest {
         Screen settings = context.computeOnClient(client -> client.gui.screen());
         clickButton(context, "Ranges");
         clickButton(context, "▸ Breeze");
-        context.runOnClient(client -> settingsList(client.gui.screen()).setScrollAmount(180));
+        context.runOnClient(
+                client ->
+                        SettingsLayoutGameTest.settingsList(client.gui.screen())
+                                .setScrollAmount(180));
         double scroll =
-                context.computeOnClient(client -> settingsList(client.gui.screen()).scrollAmount());
+                context.computeOnClient(
+                        client ->
+                                SettingsLayoutGameTest.settingsList(client.gui.screen())
+                                        .scrollAmount());
         check(scroll > 0, "The settings memory fixture must be scrolled");
         context.getInput().pressKey(GLFW.GLFW_KEY_ESCAPE);
         context.getInput().pressKey(GLFW.GLFW_KEY_U);
@@ -34,7 +40,7 @@ final class SettingsMemoryGameTest {
                             client.gui.screen() == settings,
                             "The keybind must reopen the same menu session");
                     check(
-                            settingsList(settings).scrollAmount() == scroll,
+                            SettingsLayoutGameTest.settingsList(settings).scrollAmount() == scroll,
                             "Reopening must restore the settings scroll position");
                     check(
                             controls(settings).stream()
@@ -52,7 +58,7 @@ final class SettingsMemoryGameTest {
         context.runOnClient(
                 client -> {
                     check(
-                            settingsList(settings).scrollAmount() == scroll,
+                            SettingsLayoutGameTest.settingsList(settings).scrollAmount() == scroll,
                             "The command must share the keybind's remembered position");
                     search(settings).setValue("Breeze");
                 });
@@ -156,15 +162,5 @@ final class SettingsMemoryGameTest {
                 .<ContainerObjectSelectionList<?>>map(
                         child -> (ContainerObjectSelectionList<?>) child)
                 .toList();
-    }
-
-    private static ContainerObjectSelectionList<?> settingsList(Screen screen) {
-        return lists(screen).stream()
-                .filter(
-                        list ->
-                                list.children().stream()
-                                        .anyMatch(SettingsRows.Row.class::isInstance))
-                .findFirst()
-                .orElseThrow();
     }
 }

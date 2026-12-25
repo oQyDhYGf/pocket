@@ -46,7 +46,6 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -111,19 +110,13 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 testScanAreas(context, game);
                 testVanillaServer2DFallback(context, game);
                 testNetherRoofAndCaverns(context, game);
-                testSharedWaypointInChat(context);
                 testMinimapHud(context);
                 testRecordingOffAndClearingTheMap(context, game);
             } finally {
                 context.setScreen(() -> null);
                 TestProbe.hostIsOperator = true;
-                context.runOnClient(
-                        client -> {
-                            if (PocketClient.map() != null) {
-                                TestProbe.vanillaServer = false;
-                                TestProbe.noLocalBuilds = false;
-                            }
-                        });
+                TestProbe.vanillaServer = false;
+                TestProbe.noLocalBuilds = false;
             }
         }
     }
@@ -886,15 +879,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                     MapScreenAccess.contextMenuRow(
                                             (MapScreen) client.gui.screen(), label);
                             check(gui != null, "The menu must have a row labeled " + label);
-                            var window = client.getWindow();
-                            return new double[] {
-                                gui[0]
-                                        * (double) window.getScreenWidth()
-                                        / window.getGuiScaledWidth(),
-                                gui[1]
-                                        * (double) window.getScreenHeight()
-                                        / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(client, gui[0], gui[1]);
                         });
         context.getInput().setCursorPos(point[0], point[1]);
         context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
@@ -926,31 +911,42 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         return context.computeOnClient(
                 client -> {
                     double[] gui = MapScreenAccess.screenPos((MapScreen) client.gui.screen(), x, z);
-                    var window = client.getWindow();
-                    return new double[] {
-                        gui[0] * window.getScreenWidth() / window.getGuiScaledWidth(),
-                        gui[1] * window.getScreenHeight() / window.getGuiScaledHeight()
-                    };
+                    return windowPoint(client, gui[0], gui[1]);
                 });
     }
 
-    /** How waypoints shared in chat look there. */
-    private static void testSharedWaypointInChat(ClientGameTestContext context) {
-        context.setScreen(() -> null);
+    /** Covers one chunk with a layer of a block, on the server thread. */
+    private static void coverChunk(ServerLevel level, int chunkX, int chunkZ, int y, Block block) {
+        for (int x = 0; x < 16; x++)
+            for (int z = 0; z < 16; z++)
+                level.setBlock(
+                        new BlockPos(chunkX * 16 + x, y, chunkZ * 16 + z),
+                        block.defaultBlockState(),
+                        2);
+    }
+
+    /** Deletes an overworld tile from disk and RAM, then connects to the server's map again. */
+    private static void forgetTile(
+            ClientGameTestContext context, TestSingleplayerContext game, int tileX, int tileZ) {
         context.runOnClient(
-                client ->
-                        client.gui
-                                .hud
-                                .getChat()
-                                .addClientSystemMessage(
-                                        Component.literal(
-                                                "<Alex> meet at [name:\"Cave\", x:31, y:21, z:16,"
-                                                        + " dim:minecraft:the_nether] or here"
-                                                        + " [x:-5, y:70, z:12]")));
-        context.setScreen(() -> new ChatScreen("", false));
-        context.waitTicks(3);
-        context.takeScreenshot("chat-shared-waypoint");
-        context.setScreen(() -> null);
+                client -> {
+                    MapClientService map = PocketClient.map();
+                    map.flush();
+                    try {
+                        Files.deleteIfExists(
+                                map.store().tilePath("minecraft:overworld", tileX, tileZ));
+                    } catch (IOException exception) {
+                        throw new AssertionError(exception);
+                    }
+                    map.worldClosed();
+                });
+        context.waitFor(client -> PocketClient.map().ready(), 200);
+        game.getServer()
+                .runOnServer(
+                        server ->
+                                server.getPlayerList()
+                                        .getPlayers()
+                                        .forEach(MapServerService::sendCapabilities));
     }
 
     /**
@@ -1215,22 +1211,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 .runOnServer(
                         server -> {
                             ServerLevel level = server.overworld();
-                            for (int x = targetCx1 * 16; x < targetCx1 * 16 + 16; x++) {
-                                for (int z = 0; z < 16; z++) {
-                                    level.setBlock(
-                                            new BlockPos(x, 10, z),
-                                            Blocks.DIAMOND_BLOCK.defaultBlockState(),
-                                            2);
-                                }
-                            }
-                            for (int x = targetCx2 * 16; x < targetCx2 * 16 + 16; x++) {
-                                for (int z = 0; z < 16; z++) {
-                                    level.setBlock(
-                                            new BlockPos(x, 10, z),
-                                            Blocks.LAPIS_BLOCK.defaultBlockState(),
-                                            2);
-                                }
-                            }
+                            coverChunk(level, targetCx1, 0, 10, Blocks.DIAMOND_BLOCK);
+                            coverChunk(level, targetCx2, 0, 10, Blocks.LAPIS_BLOCK);
                             server.saveEverything(false, true, true);
                         });
         game.getServer().runCommand("tp @a 8 10 8");
@@ -1270,27 +1252,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             server.saveEverything(false, true, true);
                             server.overworld().getChunkSource().chunkMap.synchronize(true).join();
                         });
-        context.runOnClient(
-                client -> {
-                    MapClientService map = PocketClient.map();
-                    map.flush();
-                    Path tile10 = map.store().tilePath("minecraft:overworld", 1, 0);
-                    try {
-                        Files.deleteIfExists(tile10);
-                    } catch (Exception exception) {
-                        throw new AssertionError(exception);
-                    }
-                    // Reset store so tile (1,0) is cleanly absent from client RAM too.
-                    map.worldClosed();
-                });
-        context.waitFor(client -> PocketClient.map().ready(), 200);
-        game.getServer()
-                .runOnServer(
-                        server -> {
-                            for (var p : server.getPlayerList().getPlayers()) {
-                                MapServerService.sendCapabilities(p);
-                            }
-                        });
+        forgetTile(context, game, 1, 0);
         context.waitFor(client -> PocketClient.map().serverModActive(), 100);
 
         Path ungenRegion =
@@ -1517,14 +1479,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             ServerLevel level = server.overworld();
                             // Temporarily load (40,0) via setBlock to simulate another player
                             // editing it.
-                            for (int x = targetCx1 * 16; x < targetCx1 * 16 + 16; x++) {
-                                for (int z = 0; z < 16; z++) {
-                                    level.setBlock(
-                                            new BlockPos(x, 12, z),
-                                            Blocks.EMERALD_BLOCK.defaultBlockState(),
-                                            2);
-                                }
-                            }
+                            coverChunk(level, targetCx1, 0, 12, Blocks.EMERALD_BLOCK);
                             server.saveEverything(false, true, true);
                         });
         // Forget the check times and let the view settle again so the chunks are checked.
@@ -1573,14 +1528,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                 .runOnServer(
                         server -> {
                             ServerLevel level = server.overworld();
-                            for (int x = cx * 16; x < cx * 16 + 16; x++) {
-                                for (int z = cz * 16; z < cz * 16 + 16; z++) {
-                                    level.setBlock(
-                                            new BlockPos(x, 10, z),
-                                            Blocks.EMERALD_BLOCK.defaultBlockState(),
-                                            2);
-                                }
-                            }
+                            coverChunk(level, cx, cz, 10, Blocks.EMERALD_BLOCK);
                             server.saveEverything(false, true, true);
                         });
         game.getServer().runCommand("tp @a 8 10 8");
@@ -1602,25 +1550,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                             server.saveEverything(false, true, true);
                             server.overworld().getChunkSource().chunkMap.synchronize(true).join();
                         });
-        context.runOnClient(
-                client -> {
-                    MapClientService map = PocketClient.map();
-                    map.flush();
-                    try {
-                        Files.deleteIfExists(map.store().tilePath(overworld, 2, 2));
-                    } catch (Exception exception) {
-                        throw new AssertionError(exception);
-                    }
-                    map.worldClosed();
-                });
-        context.waitFor(client -> PocketClient.map().ready(), 200);
-        game.getServer()
-                .runOnServer(
-                        server -> {
-                            for (var p : server.getPlayerList().getPlayers()) {
-                                MapServerService.sendCapabilities(p);
-                            }
-                        });
+        forgetTile(context, game, 2, 2);
         context.waitFor(client -> PocketClient.map().syncAvailable(), 100);
 
         // 1. With the map closed, a sync brings the forgotten chunk back from storage.
@@ -1717,26 +1647,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
             MapServerConfig slow = before.copy();
             slow.mapFillChunksPerSecond = 1;
             game.getServer().runOnServer(server -> MapServerService.applyConfig(server, slow));
-            context.runOnClient(
-                    client -> {
-                        MapClientService map = PocketClient.map();
-                        PocketClient.settings().mapFastSync.edit("true");
-                        map.flush();
-                        try {
-                            Files.deleteIfExists(map.store().tilePath(overworld, 2, 2));
-                        } catch (Exception exception) {
-                            throw new AssertionError(exception);
-                        }
-                        map.worldClosed();
-                    });
-            context.waitFor(client -> PocketClient.map().ready(), 200);
-            game.getServer()
-                    .runOnServer(
-                            server -> {
-                                for (var p : server.getPlayerList().getPlayers()) {
-                                    MapServerService.sendCapabilities(p);
-                                }
-                            });
+            context.runOnClient(client -> PocketClient.settings().mapFastSync.edit("true"));
+            forgetTile(context, game, 2, 2);
             context.waitFor(
                     client ->
                             PocketClient.map().syncAvailable()
@@ -2735,16 +2647,8 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                             .orElseThrow();
                             check(pond.symbol().equals("P"), "Pond's marker must read P");
                             double[] pos = MapScreenAccess.waypointPos(screen, pond);
-                            var window = client.getWindow();
                             // Beside the marker, not on it.
-                            return new double[] {
-                                (pos[0] + 11)
-                                        * window.getScreenWidth()
-                                        / window.getGuiScaledWidth(),
-                                (pos[1] - 5)
-                                        * window.getScreenHeight()
-                                        / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(client, pos[0] + 11, pos[1] - 5);
                         });
         context.getInput().setCursorPos(near[0], near[1]);
         context.waitTicks(3);
@@ -2760,11 +2664,7 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                             .findFirst()
                                             .orElseThrow();
                             double[] pos = MapScreenAccess.waypointPos(screen, pond);
-                            var window = client.getWindow();
-                            return new double[] {
-                                pos[0] * window.getScreenWidth() / window.getGuiScaledWidth(),
-                                pos[1] * window.getScreenHeight() / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(client, pos[0], pos[1]);
                         });
         context.getInput().setCursorPos(on[0], on[1]);
         context.waitTicks(3);

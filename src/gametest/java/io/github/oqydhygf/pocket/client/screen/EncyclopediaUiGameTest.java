@@ -3,6 +3,8 @@ package io.github.oqydhygf.pocket.client.screen;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.checkLayout;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.fullscreenShots;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.hasControl;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.windowPoint;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
@@ -54,15 +56,10 @@ public final class EncyclopediaUiGameTest {
                                                             new AssertionError(
                                                                     "Missing hover target: "
                                                                             + label));
-                            var window = client.getWindow();
-                            return new double[] {
-                                (button.getX() + button.getWidth() * 0.5)
-                                        * window.getScreenWidth()
-                                        / window.getGuiScaledWidth(),
-                                (button.getY() + button.getHeight() * 0.5)
-                                        * window.getScreenHeight()
-                                        / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(
+                                    client,
+                                    button.getX() + button.getWidth() * 0.5,
+                                    button.getY() + button.getHeight() * 0.5);
                         });
         context.getInput().setCursorPos(point[0], point[1]);
         context.waitTick();
@@ -165,14 +162,7 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                GameTestSupport.controls(client.gui.screen()).stream()
-                                        .noneMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals(
-                                                                        BlockMetric.MOVABLE
-                                                                                .label())),
+                                !hasControl(client.gui.screen(), BlockMetric.MOVABLE.label()),
                                 "Category chips still narrow an active search"));
         context.clickScreenButton("All");
         String toggleMovable = "Show " + BlockMetric.MOVABLE.label() + " column";
@@ -252,11 +242,7 @@ public final class EncyclopediaUiGameTest {
                                         "Every visible column has a focusable filter icon button: "
                                                 + column.label());
                             var point = blocks(client).headerMenu(BlockMetric.MOVABLE);
-                            var window = client.getWindow();
-                            return new double[] {
-                                point[0] * window.getScreenWidth() / window.getGuiScaledWidth(),
-                                point[1] * window.getScreenHeight() / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(client, point[0], point[1]);
                         });
         context.getInput().setCursorPos(menu[0], menu[1]);
         context.waitTick();
@@ -565,12 +551,7 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                GameTestSupport.controls(client.gui.screen()).stream()
-                                        .anyMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("Red Wool")),
+                                hasControl(client.gui.screen(), "Red Wool"),
                                 "Opening a family lists its members"));
         context.runOnClient(
                 client ->

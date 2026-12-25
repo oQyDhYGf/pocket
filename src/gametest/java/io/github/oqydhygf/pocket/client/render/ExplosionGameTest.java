@@ -4,6 +4,7 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.clickButton;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.createWorld;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.prepareGround;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.setting;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
@@ -171,16 +172,7 @@ public final class ExplosionGameTest implements FabricClientGameTest {
                                                         : SoundEvents.GENERIC_EXPLODE,
                                         WeightedList.of());
                         int before = overlays.activeExplosionCount();
-                        var toggle =
-                                settings.store.settings().stream()
-                                        .filter(
-                                                setting ->
-                                                        setting.key()
-                                                                .equals(
-                                                                        "explosions.types."
-                                                                                + kind.key))
-                                        .findFirst()
-                                        .orElseThrow();
+                        var toggle = setting("explosions.types." + kind.key);
                         check(
                                 toggle.displayValue().equals("true"),
                                 "Every kind must default to included");
@@ -367,16 +359,8 @@ public final class ExplosionGameTest implements FabricClientGameTest {
 
     private static void testWindBurstFilters() {
         var overlays = PocketClient.overlays();
-        var other =
-                PocketClient.settings().store.settings().stream()
-                        .filter(setting -> setting.key().equals("explosions.types.other"))
-                        .findFirst()
-                        .orElseThrow();
-        var windCharge =
-                PocketClient.settings().store.settings().stream()
-                        .filter(setting -> setting.key().equals("explosions.types.windCharge"))
-                        .findFirst()
-                        .orElseThrow();
+        var other = setting("explosions.types.other");
+        var windCharge = setting("explosions.types.windCharge");
         var packet =
                 new ClientboundExplodePacket(
                         new Vec3(80, 15, 24),

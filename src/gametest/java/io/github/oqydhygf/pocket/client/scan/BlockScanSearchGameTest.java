@@ -3,7 +3,9 @@ package io.github.oqydhygf.pocket.client.scan;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.checkLayout;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.clickButton;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.command;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.createWorld;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.done;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.fullscreenShots;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.search;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.topField;
@@ -816,8 +818,14 @@ public final class BlockScanSearchGameTest implements FabricClientGameTest {
                                                 .presets()
                                                 .containsKey(NAME + "-renamed"),
                                 "Renaming must move the preset without leaving an old entry"));
+        GameTestSupport.deleteScans(context);
         command(context, "pocket scan " + NAME + "-renamed 0 8 0 3 8 0");
         done(context);
+        context.runOnClient(
+                client ->
+                        check(
+                                PocketClient.scans().markedCount() == 2,
+                                "A renamed preset must scan under its new name"));
         clickButton(context, "Edit");
         context.runOnClient(client -> topField(client.gui.screen(), "Preset name").setValue(NAME));
         context.clickScreenButton("Save preset");
@@ -891,13 +899,5 @@ public final class BlockScanSearchGameTest implements FabricClientGameTest {
                                                         && holders.get(0).value() == block)
                                 .orElse(false),
                 600);
-    }
-
-    private static void command(ClientGameTestContext context, String command) {
-        context.runOnClient(client -> client.player.connection.sendCommand(command));
-    }
-
-    private static void done(ClientGameTestContext context) {
-        context.waitFor(client -> !PocketClient.scans().busy(), 300);
     }
 }

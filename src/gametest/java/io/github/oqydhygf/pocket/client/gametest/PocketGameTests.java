@@ -110,7 +110,7 @@ public final class PocketGameTests implements FabricClientGameTest {
                                         .split(",", -1)));
         if (selected.equals(Set.of("all"))) selected = new LinkedHashSet<>(suites.keySet());
         suites.put("site", new SiteScenes());
-        if (selected.isEmpty() || !suites.keySet().containsAll(selected)) {
+        if (!suites.keySet().containsAll(selected)) {
             throw new IllegalArgumentException(
                     "Unknown client game-test categories: "
                             + selected

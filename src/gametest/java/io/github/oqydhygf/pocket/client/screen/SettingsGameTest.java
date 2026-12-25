@@ -5,21 +5,25 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.checkLay
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.clickButton;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.controls;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.createWorld;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.deleteTree;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.field;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.fullscreenShots;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.hasControl;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.narrationText;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.search;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.setting;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.tempDirectory;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.topField;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.waitUntilUnpaused;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.windowPoint;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
 import io.github.oqydhygf.pocket.config.ConfigStore;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -28,7 +32,6 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.narration.ScreenNarrationCollector;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
@@ -52,12 +55,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
     }
 
     private static void testFailedSave(ClientGameTestContext context) {
-        Path directory;
-        try {
-            directory = Files.createTempDirectory("pocket-settings-failure");
-        } catch (IOException exception) {
-            throw new AssertionError(exception);
-        }
+        Path directory = tempDirectory("pocket-settings-failure");
         var blocked = directory.resolve("blocked");
         try {
             Files.writeString(blocked, "blocked parent");
@@ -135,19 +133,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
         } finally {
             context.setScreen(() -> null);
             context.getInput().resizeWindow(1280, 720);
-            try (var paths = Files.walk(directory)) {
-                paths.sorted(Comparator.reverseOrder())
-                        .forEach(
-                                path -> {
-                                    try {
-                                        Files.deleteIfExists(path);
-                                    } catch (IOException exception) {
-                                        throw new UncheckedIOException(exception);
-                                    }
-                                });
-            } catch (IOException exception) {
-                throw new AssertionError(exception);
-            }
+            deleteTree(directory);
         }
     }
 
@@ -168,12 +154,8 @@ public final class SettingsGameTest implements FabricClientGameTest {
                                                                     && text.visible)
                                             .findFirst()
                                             .orElseThrow();
-                    var narration = new ScreenNarrationCollector();
-                    narration.update(feedback::updateNarration);
                     check(
-                            narration
-                                    .collectNarrationText(false)
-                                    .contains("Settings could not be saved: "),
+                            narrationText(feedback).contains("Settings could not be saved: "),
                             "Save failures must provide a focusable explanation for narration");
                     check(
                             screen.getFocused() == feedback,
@@ -291,11 +273,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                             topField(client.gui.screen(), "Alpha").getValue().equals("128"),
                             "RGBA hex must synchronize the alpha input");
                 });
-        context.getInput().resizeWindow(640, 480);
-        context.waitTicks(2);
-        context.runOnClient(client -> checkLayout(client.gui.screen()));
-        context.takeScreenshot("pocket-color-picker-minimum");
-        context.getInput().resizeWindow(1280, 720);
+        minimumShot(context, "pocket-color-picker-minimum");
         context.takeScreenshot("pocket-color-picker");
         fullscreenShots(context, "pocket-color-picker");
         context.clickScreenButton("Done");
@@ -388,12 +366,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client -> {
                     PocketSettingsScreen screen = (PocketSettingsScreen) client.gui.screen();
-                    EditBox search =
-                            (EditBox)
-                                    screen.children().stream()
-                                            .filter(EditBox.class::isInstance)
-                                            .findFirst()
-                                            .orElseThrow();
+                    EditBox search = search(screen);
                     search.setValue("Projectile interaction range");
                     EditBox range = field(screen, "Projectile interaction range");
                     range.setValue("0");
@@ -491,11 +464,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                     field(client.gui.screen(), "Source hitbox line thickness").setValue("3");
                     PocketClient.settings().explosionSourceHitboxColor.edit("#D46CFF");
                 });
-        context.getInput().resizeWindow(640, 480);
-        context.waitTicks(2);
-        context.runOnClient(client -> checkLayout(client.gui.screen()));
-        context.takeScreenshot("pocket-explosion-thickness-minimum");
-        context.getInput().resizeWindow(1280, 720);
+        minimumShot(context, "pocket-explosion-thickness-minimum");
         context.runOnClient(client -> search(client.gui.screen()).setValue(""));
     }
 
@@ -513,11 +482,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                                     "blocks.woodenButtons",
                                     "blocks.hopperMinecarts",
                                     "ranges.itemMerging")) {
-                        var setting =
-                                settings.store.settings().stream()
-                                        .filter(value -> value.key().equals(key))
-                                        .findFirst()
-                                        .orElseThrow();
+                        var setting = setting(key);
                         check(
                                 setting.category().equals("Ranges")
                                         && setting.label().endsWith(" *"),
@@ -548,46 +513,36 @@ public final class SettingsGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                controls(client.gui.screen()).stream()
-                                        .noneMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("Item merging color")),
+                                !hasControl(client.gui.screen(), "Item merging color"),
                                 "Collapsed sections must hide their controls"));
         clickButton(context, "Rendering");
         clickButton(context, "Ranges");
         context.runOnClient(
                 client ->
                         check(
-                                controls(client.gui.screen()).stream()
-                                        .anyMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("▸ Entities")),
+                                hasControl(client.gui.screen(), "▸ Entities"),
                                 "Section collapse must survive page navigation"));
         context.runOnClient(client -> search(client.gui.screen()).setValue("Item merging bounds"));
         context.runOnClient(
                 client ->
                         check(
-                                controls(client.gui.screen()).stream()
-                                        .anyMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("Item merging color")),
+                                hasControl(client.gui.screen(), "Item merging color"),
                                 "Search must reveal matching controls inside collapsed sections"));
         context.runOnClient(client -> search(client.gui.screen()).setValue(""));
         clickButton(context, "▸ Entities");
         clickButton(context, "▾ Blocks");
         context.takeScreenshot("pocket-settings-collapsed-block-ranges");
+        minimumShot(context, "pocket-settings-sections-minimum");
+        clickButton(context, "▸ Blocks");
+    }
+
+    /** Checks the layout and takes a screenshot at Minecraft's smallest window size. */
+    private static void minimumShot(ClientGameTestContext context, String name) {
         context.getInput().resizeWindow(640, 480);
         context.waitTicks(2);
         context.runOnClient(client -> checkLayout(client.gui.screen()));
-        context.takeScreenshot("pocket-settings-sections-minimum");
+        context.takeScreenshot(name);
         context.getInput().resizeWindow(1280, 720);
-        clickButton(context, "▸ Blocks");
     }
 
     private static void testMobRangeSections(ClientGameTestContext context) {
@@ -602,12 +557,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                                     "Shulker",
                                     "Zombie"))
                         check(
-                                controls(client.gui.screen()).stream()
-                                        .anyMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("▸ " + mob)),
+                                hasControl(client.gui.screen(), "▸ " + mob),
                                 "Mob subsections should start collapsed: " + mob);
                 });
         testMobRenderingSwitch(context);
@@ -643,12 +593,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client -> {
                     check(
-                            controls(client.gui.screen()).stream()
-                                    .anyMatch(
-                                            widget ->
-                                                    widget.getMessage()
-                                                            .getString()
-                                                            .equals("▾ Breeze")),
+                            hasControl(client.gui.screen(), "▾ Breeze"),
                             "Search must reveal a collapsed mob subsection");
                     check(
                             controls(client.gui.screen()).stream()
@@ -663,12 +608,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                             "Searching by mob must find its nearby, attack, and follow controls");
                     search(client.gui.screen()).setValue("");
                     check(
-                            controls(client.gui.screen()).stream()
-                                    .anyMatch(
-                                            widget ->
-                                                    widget.getMessage()
-                                                            .getString()
-                                                            .equals("▸ Breeze")),
+                            hasControl(client.gui.screen(), "▸ Breeze"),
                             "Search must preserve mob collapse state");
                 });
     }
@@ -700,52 +640,26 @@ public final class SettingsGameTest implements FabricClientGameTest {
                                     == 7,
                             "Every collapsed mob heading and the Ranges page switch must be visible");
                     search(client.gui.screen()).setValue("Render Breeze ranges");
-                    PocketClient.settings().store.settings().stream()
-                            .filter(
-                                    setting ->
-                                            setting.key().equals("ranges.entities.breeze.attack"))
-                            .findFirst()
-                            .orElseThrow()
-                            .edit("true");
+                    setting("ranges.entities.breeze.attack").edit("true");
                 });
         clickButton(context, "On");
         context.runOnClient(
                 client -> {
                     var store = PocketClient.settings().store;
                     check(
-                            store.settings().stream()
-                                    .filter(
-                                            setting ->
-                                                    setting.key()
-                                                            .equals(
-                                                                    "ranges.entities.breeze.enabled"))
-                                    .noneMatch(setting -> (Boolean) setting.get()),
+                            !(Boolean) setting("ranges.entities.breeze.enabled").get(),
                             "The heading rendering switch must toggle this mob off");
                     check(
-                            store.settings().stream()
-                                    .filter(
-                                            setting ->
-                                                    setting.key()
-                                                            .equals(
-                                                                    "ranges.entities.breeze.attack"))
-                                    .allMatch(setting -> (Boolean) setting.get()),
+                            (Boolean) setting("ranges.entities.breeze.attack").get(),
                             "The heading switch must preserve its individual range choices");
                 });
         clickButton(context, "Off");
         context.runOnClient(
                 client -> {
-                    PocketClient.settings().store.settings().stream()
-                            .filter(
-                                    setting ->
-                                            setting.key().equals("ranges.entities.breeze.attack"))
-                            .findFirst()
-                            .orElseThrow()
-                            .edit("false");
+                    setting("ranges.entities.breeze.attack").edit("false");
                     search(client.gui.screen()).setValue("Actual item pickup");
                     check(
-                            controls(client.gui.screen()).stream()
-                                    .anyMatch(
-                                            widget -> widget.getMessage().getString().equals("On")),
+                            hasControl(client.gui.screen(), "On"),
                             "Range-specific search must retain the owning mob's rendering switch");
                     checkLayout(client.gui.screen());
                     search(client.gui.screen()).setValue("");
@@ -764,18 +678,14 @@ public final class SettingsGameTest implements FabricClientGameTest {
                     client -> {
                         search(client.gui.screen()).setValue(range[1]);
                         check(
-                                PocketClient.settings().store.settings().stream()
-                                        .filter(setting -> setting.key().equals(range[0]))
-                                        .noneMatch(setting -> (Boolean) setting.get()),
+                                !(Boolean) setting(range[0]).get(),
                                 "New range toggles must default to OFF: " + range[0]);
                     });
             clickButton(context, "Off");
             context.runOnClient(
                     client ->
                             check(
-                                    PocketClient.settings().store.settings().stream()
-                                            .filter(setting -> setting.key().equals(range[0]))
-                                            .allMatch(setting -> (Boolean) setting.get()),
+                                    (Boolean) setting(range[0]).get(),
                                     "The new range control must toggle independently: "
                                             + range[0]));
             clickButton(context, range[2]);
@@ -783,13 +693,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
             context.runOnClient(
                     client -> {
                         topField(client.gui.screen(), "Hex color").setValue("#55AA7780");
-                        var color =
-                                PocketClient.settings().store.settings().stream()
-                                        .filter(
-                                                setting ->
-                                                        setting.key().equals(range[0] + ".color"))
-                                        .findFirst()
-                                        .orElseThrow();
+                        var color = setting(range[0] + ".color");
                         check(
                                 (Integer) color.get() == 0x8055AA77
                                         && topField(client.gui.screen(), "Alpha")
@@ -805,11 +709,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
         }
         context.runOnClient(client -> search(client.gui.screen()).setValue("Wooden button arrow"));
         context.takeScreenshot("pocket-wooden-button-settings");
-        context.getInput().resizeWindow(640, 480);
-        context.waitTicks(2);
-        context.runOnClient(client -> checkLayout(client.gui.screen()));
-        context.takeScreenshot("pocket-wooden-button-settings-minimum");
-        context.getInput().resizeWindow(1280, 720);
+        minimumShot(context, "pocket-wooden-button-settings-minimum");
         context.runOnClient(client -> search(client.gui.screen()).setValue("Sculk catalyst death"));
         context.takeScreenshot("pocket-sculk-catalyst-settings");
         context.runOnClient(client -> search(client.gui.screen()).setValue(""));
@@ -840,11 +740,7 @@ public final class SettingsGameTest implements FabricClientGameTest {
                     field(client.gui.screen(), "Range line thickness").setValue("3");
                 });
         context.takeScreenshot("pocket-range-thickness");
-        context.getInput().resizeWindow(640, 480);
-        context.waitTicks(2);
-        context.runOnClient(client -> checkLayout(client.gui.screen()));
-        context.takeScreenshot("pocket-range-thickness-minimum");
-        context.getInput().resizeWindow(1280, 720);
+        minimumShot(context, "pocket-range-thickness-minimum");
         context.runOnClient(client -> search(client.gui.screen()).setValue(""));
     }
 
@@ -870,16 +766,11 @@ public final class SettingsGameTest implements FabricClientGameTest {
                                         slider.stepX(step) - slider.stepX(step - 1) == spacing,
                                         "Zoom ticks must be evenly spaced");
                             }
-                            var window = client.getWindow();
-                            double sx =
-                                    window.getScreenWidth() / (double) window.getGuiScaledWidth();
-                            double sy =
-                                    window.getScreenHeight() / (double) window.getGuiScaledHeight();
-                            double y = (slider.getY() + slider.getHeight() / 2.0) * sy;
+                            double y = slider.getY() + slider.getHeight() / 2.0;
                             return new double[][] {
-                                {(slider.stepX(first) + 0.5) * sx, y},
-                                {(slider.stepX(0) + 0.5) * sx, y},
-                                {(slider.stepX(last) + 0.5) * sx, y}
+                                windowPoint(client, slider.stepX(first) + 0.5, y),
+                                windowPoint(client, slider.stepX(0) + 0.5, y),
+                                windowPoint(client, slider.stepX(last) + 0.5, y)
                             };
                         });
         var input = context.getInput();

@@ -65,7 +65,7 @@ final class SettingsLayoutGameTest {
         }
     }
 
-    private static ContainerObjectSelectionList<?> settingsList(Screen screen) {
+    static ContainerObjectSelectionList<?> settingsList(Screen screen) {
         return (ContainerObjectSelectionList<?>)
                 screen.children().stream()
                         .filter(ContainerObjectSelectionList.class::isInstance)
@@ -119,15 +119,8 @@ final class SettingsLayoutGameTest {
                 context.computeOnClient(
                         client -> {
                             var row = settingRow(client.gui.screen(), key);
-                            var window = client.getWindow();
-                            return new double[] {
-                                (row.getX() + 10.0)
-                                        * window.getScreenWidth()
-                                        / window.getGuiScaledWidth(),
-                                (row.getY() + row.getHeight() - 2.0)
-                                        * window.getScreenHeight()
-                                        / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(
+                                    client, row.getX() + 10.0, row.getY() + row.getHeight() - 2.0);
                         });
         context.getInput().setCursorPos(point[0], point[1]);
         context.waitTick();

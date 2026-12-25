@@ -1,7 +1,9 @@
 package io.github.oqydhygf.pocket.client.scan;
 
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.command;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.createWorld;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.done;
 
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.oqydhygf.pocket.Pocket;
@@ -334,16 +336,8 @@ public final class ImmovableStateGameTest implements FabricClientGameTest {
                 });
     }
 
-    private static void command(ClientGameTestContext context, String command) {
-        context.runOnClient(client -> client.player.connection.sendCommand(command));
-    }
-
     private static void scan(ClientGameTestContext context, String command) {
         command(context, command);
         done(context);
-    }
-
-    private static void done(ClientGameTestContext context) {
-        context.waitFor(client -> !PocketClient.scans().busy(), 300);
     }
 }

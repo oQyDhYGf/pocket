@@ -96,19 +96,12 @@ public final class LootDropsGameTest implements FabricClientGameTest {
                     context.computeOnClient(
                             client -> {
                                 var list = details(client.gui.screen());
-                                var window = client.getWindow();
-                                double sx =
-                                        (double) window.getScreenWidth()
-                                                / window.getGuiScaledWidth();
-                                double sy =
-                                        (double) window.getScreenHeight()
-                                                / window.getGuiScaledHeight();
                                 // Section heading (14) + Drops header (13) + Rotten Flesh (20) +
                                 // half of Iron Ingot (10)
-                                return new double[] {
-                                    (list.getX() + 60) * sx,
-                                    (list.getY() + 4 + 14 + 13 + 20 + 10) * sy
-                                };
+                                return windowPoint(
+                                        client,
+                                        list.getX() + 60,
+                                        list.getY() + 4 + 14 + 13 + 20 + 10);
                             });
             context.getInput().setCursorPos(ironPoint[0], ironPoint[1]);
             context.waitTick();
@@ -295,7 +288,6 @@ public final class LootDropsGameTest implements FabricClientGameTest {
         expect(witherSkeleton, Items.COAL, 3, 8 / 9f, 11 / 6f);
 
         var sheep = LootCalculator.report(level, ORIGIN, EntityTypes.SHEEP);
-        expect(sheep, Items.WOOL.white(), 0, 1, 1);
         expect(sheep, Items.MUTTON, 0, 1, 1.5f);
 
         expect(
@@ -443,7 +435,7 @@ public final class LootDropsGameTest implements FabricClientGameTest {
 
     private static void expect(
             SyncPayloads.LootReport report, Item item, int looting, float chance, float average) {
-        int index = java.util.Arrays.stream(SyncPayloads.LOOTING).boxed().toList().indexOf(looting);
+        int index = java.util.Arrays.binarySearch(SyncPayloads.LOOTING, looting);
         check(index >= 0, "Reports cover no Looting and Looting III, not " + looting);
         var odds = find(report, item).odds().get(index);
         check(

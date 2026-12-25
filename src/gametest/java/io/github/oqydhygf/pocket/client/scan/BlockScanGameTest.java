@@ -1,6 +1,9 @@
 package io.github.oqydhygf.pocket.client.scan;
 
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.command;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.deleteTree;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.tempDirectory;
 
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.PocketClient;
@@ -10,11 +13,8 @@ import io.github.oqydhygf.pocket.client.screen.SavedScansGameTest;
 import io.github.oqydhygf.pocket.config.PocketSettings;
 import io.github.oqydhygf.pocket.scan.ScanStore;
 import it.unimi.dsi.fastutil.longs.LongSet;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.BitSet;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -763,10 +763,6 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                                 message));
     }
 
-    private static void command(ClientGameTestContext context, String command) {
-        context.runOnClient(client -> client.player.connection.sendCommand(command));
-    }
-
     private static void done(ClientGameTestContext context) {
         context.waitFor(
                 client -> {
@@ -792,12 +788,7 @@ public final class BlockScanGameTest implements FabricClientGameTest {
     }
 
     private static void testPendingLoadAndColorInvalidation(ClientGameTestContext context) {
-        Path directory;
-        try {
-            directory = Files.createTempDirectory("pocket-scan-review");
-        } catch (IOException exception) {
-            throw new AssertionError(exception);
-        }
+        Path directory = tempDirectory("pocket-scan-review");
         var loading = new CompletableFuture<ScanStore.State>();
         var store = new ScanStore(directory, message -> {});
         var scanner = new BlockScanner(store, PocketClient.settings(), key -> loading);
@@ -896,12 +887,7 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                     });
         } finally {
             context.runOnClient(client -> scanner.close());
-            try (var paths = Files.walk(directory)) {
-                for (var path : paths.sorted(Comparator.reverseOrder()).toList())
-                    Files.delete(path);
-            } catch (IOException exception) {
-                throw new AssertionError(exception);
-            }
+            deleteTree(directory);
         }
     }
 
@@ -910,12 +896,7 @@ public final class BlockScanGameTest implements FabricClientGameTest {
      * count as checked from the start, also once the scan is saved and loaded again.
      */
     private static void testChunkFilter(ClientGameTestContext context) {
-        Path directory;
-        try {
-            directory = Files.createTempDirectory("pocket-scan-chunks");
-        } catch (IOException exception) {
-            throw new AssertionError(exception);
-        }
+        Path directory = tempDirectory("pocket-scan-chunks");
         // The stone floor at y=4 spans chunks x -1 to 0 and z -1 to 1; two of the six are searched:
         // 9 by 16 blocks of it in chunk (0, 0) and 8 by 1 in chunk (-1, 1).
         var floor = new BlockScanner.Bounds(-8, 4, -4, 8, 4, 16);
@@ -995,12 +976,7 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                     });
         } finally {
             context.runOnClient(client -> reopened.close());
-            try (var paths = Files.walk(directory)) {
-                for (var path : paths.sorted(Comparator.reverseOrder()).toList())
-                    Files.delete(path);
-            } catch (IOException exception) {
-                throw new AssertionError(exception);
-            }
+            deleteTree(directory);
         }
     }
 
@@ -1014,22 +990,13 @@ public final class BlockScanGameTest implements FabricClientGameTest {
 
     /** Scans pause before a save could exceed the file limits, keep marks, then resume. */
     private static void testStorageLimit(ClientGameTestContext context) {
-        Path directory;
-        try {
-            directory = Files.createTempDirectory("pocket-scan-storage");
-        } catch (IOException exception) {
-            throw new AssertionError(exception);
-        }
+        Path directory = tempDirectory("pocket-scan-storage");
         var scanner =
                 new BlockScanner(new ScanStore(directory, message -> {}), PocketClient.settings());
         // The stone floor at y=4 spans six chunks, one section each.
         var floor = new BlockScanner.Bounds(-8, 4, -4, 8, 4, 16);
         try {
-            context.waitFor(
-                    client -> {
-                        scanner.tick(client);
-                        return scanner.available(client);
-                    });
+            waitAvailable(context, scanner);
             context.runOnClient(
                     client -> {
                         long[] empty = scanner.storageUsage();
@@ -1131,11 +1098,7 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                     new BlockScanner(
                             new ScanStore(directory, message -> {}), PocketClient.settings());
             try {
-                context.waitFor(
-                        client -> {
-                            reopened.tick(client);
-                            return reopened.available(client);
-                        });
+                waitAvailable(context, reopened);
                 context.runOnClient(
                         client ->
                                 check(
@@ -1150,12 +1113,7 @@ public final class BlockScanGameTest implements FabricClientGameTest {
             }
         } finally {
             context.runOnClient(client -> scanner.close());
-            try (var paths = Files.walk(directory)) {
-                for (var path : paths.sorted(Comparator.reverseOrder()).toList())
-                    Files.delete(path);
-            } catch (IOException exception) {
-                throw new AssertionError(exception);
-            }
+            deleteTree(directory);
         }
     }
 }

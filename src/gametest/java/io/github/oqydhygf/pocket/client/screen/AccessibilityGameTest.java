@@ -8,7 +8,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.NarratorStatus;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.narration.ScreenNarrationCollector;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.MouseButtonInfo;
@@ -228,9 +227,7 @@ final class AccessibilityGameTest {
                     list.setFocused(row);
                     row.setFocused(row.children().getFirst());
                     var reading = (AbstractWidget) row.children().getFirst();
-                    var collector = new ScreenNarrationCollector();
-                    collector.update(reading::updateNarration);
-                    String narration = collector.collectNarrationText(false);
+                    String narration = narrationText(reading);
                     check(
                             narration.contains("Piston reaction")
                                     && narration.contains("Normal")
@@ -341,12 +338,6 @@ final class AccessibilityGameTest {
         }
         context.setScreen(() -> null);
         context.getInput().resizeWindow(1280, 720);
-    }
-
-    private static String narrationText(AbstractWidget widget) {
-        var collector = new ScreenNarrationCollector();
-        collector.update(widget::updateNarration);
-        return collector.collectNarrationText(false);
     }
 
     private static void checkFilterDraft(ClientGameTestContext context) {

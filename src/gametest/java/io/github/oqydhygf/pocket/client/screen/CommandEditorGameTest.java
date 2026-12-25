@@ -30,9 +30,6 @@ import org.lwjgl.glfw.GLFW;
 /** Builds, previews and runs commands through the real editor screens and chat shortcut. */
 @SuppressWarnings("UnstableApiUsage")
 public final class CommandEditorGameTest implements FabricClientGameTest {
-    private static final String SWORD =
-            "minecraft:diamond_sword[minecraft:enchantments={\"minecraft:sharpness\":5},minecraft:custom_name=\"Excalibur\"]";
-
     @Override
     public void runTest(ClientGameTestContext context) {
         try (TestSingleplayerContext game =
@@ -164,12 +161,7 @@ public final class CommandEditorGameTest implements FabricClientGameTest {
                             selector.matches().exact() && selector.matches().total() == 1,
                             "Singleplayer previews are exact: @p finds the player");
                     check(
-                            controls(selector).stream()
-                                    .noneMatch(
-                                            widget ->
-                                                    widget.getMessage()
-                                                            .getString()
-                                                            .equals("Entity type")),
+                            !hasControl(selector, "Entity type"),
                             "give only takes players, so entity targets are not offered");
                 });
         clickButton(context, "All");

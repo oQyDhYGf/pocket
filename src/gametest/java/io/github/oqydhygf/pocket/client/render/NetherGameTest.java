@@ -56,7 +56,7 @@ public final class NetherGameTest implements FabricClientGameTest {
                     GameTestSupport.search(screen).setValue("zombie");
                     var zombie = screen.shownRows().getFirst();
                     check(
-                            zombie != null && zombie.id().equals("minecraft:zombie"),
+                            zombie.id().equals("minecraft:zombie"),
                             "An exact name match must come first: " + zombie);
                     check(
                             zombie.value(EntityMetric.WIDTH).display().equals("0.6")
@@ -67,9 +67,7 @@ public final class NetherGameTest implements FabricClientGameTest {
                     GameTestSupport.search(screen).setValue("arrow");
                     var arrow = screen.shownRows().getFirst();
                     check(
-                            arrow != null
-                                    && !arrow.living()
-                                    && !arrow.value(EntityMetric.MAX_HEALTH).available(),
+                            !arrow.living() && !arrow.value(EntityMetric.MAX_HEALTH).available(),
                             "Projectiles have no attributes");
                     GameTestSupport.search(screen).setValue("zombie");
                 });

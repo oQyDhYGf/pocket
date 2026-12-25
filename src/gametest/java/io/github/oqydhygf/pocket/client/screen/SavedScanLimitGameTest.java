@@ -7,29 +7,19 @@ import io.github.oqydhygf.pocket.client.scan.BlockScanner;
 import io.github.oqydhygf.pocket.client.scan.BlockScanner.ScanId;
 import io.github.oqydhygf.pocket.scan.ScanPersistence;
 import io.github.oqydhygf.pocket.scan.ScanStore;
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.BitSet;
-import java.util.Comparator;
 import java.util.Map;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.narration.ScreenNarrationCollector;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.world.level.block.Blocks;
 
 /** Library capacity includes queued scans and becomes available immediately after deletion. */
 @SuppressWarnings("UnstableApiUsage")
 final class SavedScanLimitGameTest {
     static void verify(ClientGameTestContext context) {
-        Path directory;
-        try {
-            directory = Files.createTempDirectory("pocket-scan-capacity");
-        } catch (IOException exception) {
-            throw new AssertionError(exception);
-        }
+        Path directory = tempDirectory("pocket-scan-capacity");
         String world = context.computeOnClient(BlockScanner::worldKey);
         String dimension =
                 context.computeOnClient(client -> client.level.dimension().identifier().toString());
@@ -157,32 +147,16 @@ final class SavedScanLimitGameTest {
                 context.runOnClient(client -> scanner.close());
             }
         } finally {
-            try (var paths = Files.walk(directory)) {
-                for (var path : paths.sorted(Comparator.reverseOrder()).toList())
-                    Files.delete(path);
-            } catch (IOException exception) {
-                throw new AssertionError(exception);
-            }
+            deleteTree(directory);
         }
     }
 
     private static void checkFull(Button button) {
         check(!button.active, "Creation must be disabled when the saved library is full");
-        var narration = new ScreenNarrationCollector();
-        narration.update(button::updateNarration);
-        String text = narration.collectNarrationText(false);
+        String text = narrationText(button);
         check(
                 text.contains("Saved scan limit reached (" + ScanStore.MAX_SAVED_SCANS + ")")
                         && text.contains("Delete a saved scan"),
                 "Disabled creation must explain the limit and how to make room");
-    }
-
-    private static Button button(Screen screen, String label) {
-        return screen.children().stream()
-                .filter(Button.class::isInstance)
-                .map(Button.class::cast)
-                .filter(button -> button.getMessage().getString().equals(label))
-                .findFirst()
-                .orElseThrow();
     }
 }

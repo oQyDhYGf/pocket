@@ -100,7 +100,7 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
                 new PocketSettings(new ConfigStore(Path.of("unused-hitboxes.json"), ignored -> {}));
         var renderer = new BlockHitboxRenderer(settings);
         var slab = new BlockPos(0, 5, 4);
-        aim(client, slab);
+        BlockHitboxAuditGameTest.aim(client, slab);
         renderer.tick(client);
         check(
                 draw(renderer, client, box -> true).isEmpty(),
@@ -116,7 +116,7 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
                         new BlockPos(2, 5, 4),
                         new BlockPos(4, 5, 4),
                         new BlockPos(6, 5, 4))) {
-            aim(client, position);
+            BlockHitboxAuditGameTest.aim(client, position);
             var drawn = draw(renderer, client, box -> true);
             check(
                     drawn.size() == 1 && drawn.getFirst().isAlwaysOnTop(),
@@ -143,7 +143,7 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
                         gizmo.boxes.stream().anyMatch(box -> box.maxY > 1),
                         "Fence hitboxes must retain their overhang above one block");
         }
-        aim(client, slab);
+        BlockHitboxAuditGameTest.aim(client, slab);
         var old =
                 ((InternalHitboxGizmo) draw(renderer, client, box -> true).getFirst().gizmo())
                         .boxes;
@@ -171,7 +171,7 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
                             .setValue(BlockStateProperties.STABILITY_DISTANCE, 0)
                             .setValue(BlockStateProperties.BOTTOM, false),
                     18);
-            aim(client, scaffold);
+            BlockHitboxAuditGameTest.aim(client, scaffold);
             client.player.setPos(feet.x, 8, feet.z);
             check(
                     draw(renderer, client, box -> true).size() == 1,
@@ -195,13 +195,13 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
             client.level.setBlock(scaffold, oldScaffold, 18);
             settings.blockHitboxContext.edit("Inspection");
         }
-        aim(client, slab);
+        BlockHitboxAuditGameTest.aim(client, slab);
         settings.blockHitboxThroughWalls.edit("false");
         check(
                 !draw(renderer, client, box -> true).getFirst().isAlwaysOnTop(),
                 "Hitbox occlusion is independently configurable");
         check(draw(renderer, client, box -> false).isEmpty(), "Offscreen shapes must be culled");
-        aim(client, new BlockPos(8, 5, 4));
+        BlockHitboxAuditGameTest.aim(client, new BlockPos(8, 5, 4));
         check(
                 draw(renderer, client, box -> true).isEmpty(),
                 "An empty collision shape must produce no boxes");
@@ -210,7 +210,7 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
                 draw(renderer, client, box -> true).isEmpty(),
                 "A crosshair miss must not outline the reported cell");
         var unloaded = new BlockPos(30000, 5, 30000);
-        aim(client, unloaded);
+        BlockHitboxAuditGameTest.aim(client, unloaded);
         check(
                 draw(renderer, client, box -> true).isEmpty()
                         && client.level
@@ -245,6 +245,8 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
                     "Nearby shapes must be ordered nearest first within the radius");
             previous = distance;
         }
+        renderer.reset(null);
+        check(renderer.targets().isEmpty(), "Changing worlds must release selected blocks");
         settings.blockHitboxRadius.edit("1");
         renderer.tick(client);
         check(
@@ -265,8 +267,6 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
         check(
                 renderer.targets().isEmpty() && draw(renderer, client, box -> true).isEmpty(),
                 "All overlays must gate discovery and rendering");
-        renderer.reset(null);
-        check(renderer.targets().isEmpty(), "Changing worlds must release selected blocks");
     }
 
     private static void settingsUi(ClientGameTestContext context) {
@@ -277,12 +277,7 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                controls(client.gui.screen()).stream()
-                                        .noneMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("Targeted block")),
+                                !hasControl(client.gui.screen(), "Targeted block"),
                                 "Rendering must not contain the hitbox targeting controls"));
         clickButton(context, "Block hitboxes");
         context.runOnClient(client -> search(client.gui.screen()).setValue(""));
@@ -294,11 +289,6 @@ public final class BlockHitboxGameTest implements FabricClientGameTest {
         context.runOnClient(client -> checkLayout(client.gui.screen()));
         context.takeScreenshot("pocket-internal-hitboxes-settings-compact");
         context.clickScreenButton("Done");
-    }
-
-    private static void aim(Minecraft client, BlockPos position) {
-        client.hitResult =
-                new BlockHitResult(Vec3.atCenterOf(position), Direction.NORTH, position, false);
     }
 
     private static List<SimpleGizmoCollector.GizmoInstance> draw(

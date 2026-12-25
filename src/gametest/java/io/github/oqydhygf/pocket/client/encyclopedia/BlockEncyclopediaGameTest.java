@@ -17,8 +17,6 @@ import java.util.function.Function;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -247,92 +245,87 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
     }
 
     private static void familyData() {
-        {
-            {
-                BlockEncyclopedia index = BlockEncyclopedia.instance();
-                BlockPropertyAuditGameTest.familyProperties(index);
-                Function<Block, String> family =
-                        block ->
-                                index.families()
-                                        .of(
-                                                index.entries().stream()
-                                                        .filter(entry -> entry.block() == block)
-                                                        .findFirst()
-                                                        .orElseThrow())
-                                        .key();
-                for (String[] pair :
-                        new String[][] {
-                            {"white_wool", "red_wool"},
-                            {"candle", "red_candle"},
-                            {"flower_pot", "potted_dandelion"},
-                            {"dandelion", "poppy"},
-                            {"sunflower", "lilac"},
-                            {"water_cauldron", "powder_snow_cauldron"},
-                            {"stone_stairs", "andesite_stairs"},
-                            {"sandstone_stairs", "red_sandstone_stairs"},
-                            {"oak_planks", "birch_planks"},
-                            {"crimson_planks", "warped_planks"},
-                            {"oak_door", "birch_door"},
-                            {"crimson_door", "warped_door"},
-                            {"copper_block", "weathered_copper"},
-                            {"waxed_copper_block", "waxed_oxidized_copper"},
-                            {"tube_coral_fan", "brain_coral_fan"},
-                            {"dead_tube_coral_fan", "dead_brain_coral_fan"},
-                            {"oak_fence", "spruce_fence"},
-                            {"oak_fence_gate", "spruce_fence_gate"},
-                            {"oak_button", "warped_button"},
-                            {"oak_shelf", "birch_shelf"},
-                            {"iron_ore", "lapis_ore"},
-                            {"deepslate_iron_ore", "deepslate_lapis_ore"},
-                            {"creeper_head", "zombie_head"},
-                            {"furnace", "smoker"},
-                            {"infested_stone", "infested_stone_bricks"},
-                            {"ochre_froglight", "verdant_froglight"},
-                            {"crimson_stem", "stripped_warped_stem"},
-                            {"wheat", "carrots"}
-                        })
-                    check(
-                            family.apply(block(pair[0])).equals(family.apply(block(pair[1]))),
-                            "Matching blocks must share a family: " + String.join(", ", pair));
-                for (String[] pair :
-                        new String[][] {
-                            {"white_wool", "white_concrete"},
-                            // Lava can set an oak door alight but not a crimson one.
-                            {"oak_door", "crimson_door"},
-                            {"flower_pot", "decorated_pot"},
-                            {"dandelion", "sunflower"},
-                            {"stone_stairs", "oak_stairs"},
-                            {"oak_planks", "crimson_planks"},
-                            {"oak_door", "copper_door"},
-                            {"copper_block", "waxed_copper_block"},
-                            {"tube_coral_fan", "dead_tube_coral_fan"},
-                            {"tube_coral", "tube_coral_fan"},
-                            {"oak_button", "stone_button"},
-                            {"oak_pressure_plate", "stone_pressure_plate"},
-                            {"torch", "redstone_torch"},
-                            {"coal_ore", "deepslate_coal_ore"},
-                            {"oak_fence", "nether_brick_fence"}
-                        })
-                    check(
-                            !family.apply(block(pair[0])).equals(family.apply(block(pair[1]))),
-                            "Different blocks must keep separate families: "
-                                    + String.join(", ", pair));
-                for (String id :
-                        List.of(
-                                "iron_door",
-                                "iron_trapdoor",
-                                "lava_cauldron",
-                                "oxidized_copper",
-                                "blue_ice",
-                                "bamboo_sapling",
-                                "redstone_ore",
-                                "light_weighted_pressure_plate",
-                                "heavy_weighted_pressure_plate"))
-                    check(
-                            family.apply(block(id)).startsWith("block/"),
-                            "Blocks unlike their candidates must stay ungrouped: " + id);
-            }
-        }
+        BlockEncyclopedia index = BlockEncyclopedia.instance();
+        BlockPropertyAuditGameTest.familyProperties(index);
+        Function<Block, String> family =
+                block ->
+                        index.families()
+                                .of(
+                                        index.entries().stream()
+                                                .filter(entry -> entry.block() == block)
+                                                .findFirst()
+                                                .orElseThrow())
+                                .key();
+        for (String[] pair :
+                new String[][] {
+                    {"white_wool", "red_wool"},
+                    {"candle", "red_candle"},
+                    {"flower_pot", "potted_dandelion"},
+                    {"dandelion", "poppy"},
+                    {"sunflower", "lilac"},
+                    {"water_cauldron", "powder_snow_cauldron"},
+                    {"stone_stairs", "andesite_stairs"},
+                    {"sandstone_stairs", "red_sandstone_stairs"},
+                    {"oak_planks", "birch_planks"},
+                    {"crimson_planks", "warped_planks"},
+                    {"oak_door", "birch_door"},
+                    {"crimson_door", "warped_door"},
+                    {"copper_block", "weathered_copper"},
+                    {"waxed_copper_block", "waxed_oxidized_copper"},
+                    {"tube_coral_fan", "brain_coral_fan"},
+                    {"dead_tube_coral_fan", "dead_brain_coral_fan"},
+                    {"oak_fence", "spruce_fence"},
+                    {"oak_fence_gate", "spruce_fence_gate"},
+                    {"oak_button", "warped_button"},
+                    {"oak_shelf", "birch_shelf"},
+                    {"iron_ore", "lapis_ore"},
+                    {"deepslate_iron_ore", "deepslate_lapis_ore"},
+                    {"creeper_head", "zombie_head"},
+                    {"furnace", "smoker"},
+                    {"infested_stone", "infested_stone_bricks"},
+                    {"ochre_froglight", "verdant_froglight"},
+                    {"crimson_stem", "stripped_warped_stem"},
+                    {"wheat", "carrots"}
+                })
+            check(
+                    family.apply(block(pair[0])).equals(family.apply(block(pair[1]))),
+                    "Matching blocks must share a family: " + String.join(", ", pair));
+        for (String[] pair :
+                new String[][] {
+                    {"white_wool", "white_concrete"},
+                    // Lava can set an oak door alight but not a crimson one.
+                    {"oak_door", "crimson_door"},
+                    {"flower_pot", "decorated_pot"},
+                    {"dandelion", "sunflower"},
+                    {"stone_stairs", "oak_stairs"},
+                    {"oak_planks", "crimson_planks"},
+                    {"oak_door", "copper_door"},
+                    {"copper_block", "waxed_copper_block"},
+                    {"tube_coral_fan", "dead_tube_coral_fan"},
+                    {"tube_coral", "tube_coral_fan"},
+                    {"oak_button", "stone_button"},
+                    {"oak_pressure_plate", "stone_pressure_plate"},
+                    {"torch", "redstone_torch"},
+                    {"coal_ore", "deepslate_coal_ore"},
+                    {"oak_fence", "nether_brick_fence"}
+                })
+            check(
+                    !family.apply(block(pair[0])).equals(family.apply(block(pair[1]))),
+                    "Different blocks must keep separate families: " + String.join(", ", pair));
+        for (String id :
+                List.of(
+                        "iron_door",
+                        "iron_trapdoor",
+                        "lava_cauldron",
+                        "oxidized_copper",
+                        "blue_ice",
+                        "bamboo_sapling",
+                        "redstone_ore",
+                        "light_weighted_pressure_plate",
+                        "heavy_weighted_pressure_plate"))
+            check(
+                    family.apply(block(id)).startsWith("block/"),
+                    "Blocks unlike their candidates must stay ungrouped: " + id);
     }
 
     static void inWorld(ClientGameTestContext context) {
@@ -431,7 +424,10 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
         context.waitForScreen(BlockEncyclopediaScreen.class);
         context.waitFor(
                 client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
-        context.runOnClient(client -> query(client.gui.screen()).setValue("minecraft:oak_stairs"));
+        context.runOnClient(
+                client ->
+                        GameTestSupport.search(client.gui.screen())
+                                .setValue("minecraft:oak_stairs"));
         context.waitFor(
                 client -> ((BlockEncyclopediaScreen) client.gui.screen()).indexingComplete());
         context.runOnClient(
@@ -461,13 +457,5 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
 
     private static Block block(String path) {
         return BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(path));
-    }
-
-    static EditBox query(Screen screen) {
-        return (EditBox)
-                screen.children().stream()
-                        .filter(EditBox.class::isInstance)
-                        .findFirst()
-                        .orElseThrow();
     }
 }

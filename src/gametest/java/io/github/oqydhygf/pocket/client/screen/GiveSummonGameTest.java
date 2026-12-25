@@ -221,14 +221,7 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
                         check(
                                 !menu(client).entityFormOpen(),
                                 "Back returns to the egg's own attributes"));
-        if (!context.computeOnClient(
-                client ->
-                        controls(client.gui.screen()).stream()
-                                .anyMatch(
-                                        widget ->
-                                                widget.getMessage()
-                                                        .getString()
-                                                        .equals("Zombie Spawn Egg"))))
+        if (!context.computeOnClient(client -> hasControl(client.gui.screen(), "Zombie Spawn Egg")))
             clickButton(context, "Look");
         clickButton(context, "Zombie Spawn Egg");
         context.waitForScreen(EntryPickerScreen.class);

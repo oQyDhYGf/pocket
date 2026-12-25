@@ -1,8 +1,13 @@
 package io.github.oqydhygf.pocket.client.gametest;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
+import io.github.oqydhygf.pocket.config.Setting;
 import io.github.oqydhygf.pocket.text.UiText;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +18,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.narration.ScreenNarrationCollector;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.FormattedBidiReorder;
 import net.minecraft.locale.Language;
@@ -102,14 +108,65 @@ public final class GameTestSupport {
         game.getConnection().waitForClientboundPackets();
     }
 
+    public static Setting<?> setting(String key) {
+        return PocketClient.settings().store.settings().stream()
+                .filter(setting -> setting.key().equals(key))
+                .findFirst()
+                .orElseThrow();
+    }
+
     public static void setToggle(ClientGameTestContext context, String key, boolean enabled) {
-        context.runOnClient(
-                client ->
-                        PocketClient.settings().store.settings().stream()
-                                .filter(setting -> setting.key().equals(key))
-                                .findFirst()
-                                .orElseThrow()
-                                .edit(Boolean.toString(enabled)));
+        context.runOnClient(client -> setting(key).edit(Boolean.toString(enabled)));
+    }
+
+    /** Sends a command as the player, without its slash. */
+    public static void command(ClientGameTestContext context, String command) {
+        context.runOnClient(client -> client.player.connection.sendCommand(command));
+    }
+
+    /** Waits for the running scans to finish. */
+    public static void done(ClientGameTestContext context) {
+        context.waitFor(client -> !PocketClient.scans().busy(), 300);
+    }
+
+    public static Path tempDirectory(String prefix) {
+        try {
+            return Files.createTempDirectory(prefix);
+        } catch (IOException exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    public static void deleteTree(Path directory) {
+        try (var paths = Files.walk(directory)) {
+            for (var path : paths.sorted(Comparator.reverseOrder()).toList())
+                Files.deleteIfExists(path);
+        } catch (IOException exception) {
+            throw new AssertionError(exception);
+        }
+    }
+
+    /** A GUI position in window pixels, as the mouse takes it. */
+    public static double[] windowPoint(Minecraft client, double x, double y) {
+        var window = client.getWindow();
+        return new double[] {
+            x * window.getScreenWidth() / window.getGuiScaledWidth(),
+            y * window.getScreenHeight() / window.getGuiScaledHeight()
+        };
+    }
+
+    /** Clicks a position from {@link #windowPoint}, then moves the mouse out of the way. */
+    public static void click(ClientGameTestContext context, double[] point) {
+        context.getInput().setCursorPos(point[0], point[1]);
+        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
+        context.waitTick();
+        context.getInput().setCursorPos(0, 0);
+    }
+
+    public static String narrationText(AbstractWidget widget) {
+        var collector = new ScreenNarrationCollector();
+        collector.update(widget::updateNarration);
+        return collector.collectNarrationText(false);
     }
 
     /** Turns faces on or off for every range color, each of which has its own switch. */
@@ -132,6 +189,21 @@ public final class GameTestSupport {
         return widgets;
     }
 
+    public static boolean hasControl(Screen screen, String label) {
+        return controls(screen).stream()
+                .anyMatch(widget -> widget.getMessage().getString().equals(label));
+    }
+
+    /** One of the screen's own buttons, not one inside a list. */
+    public static Button button(Screen screen, String label) {
+        return screen.children().stream()
+                .filter(Button.class::isInstance)
+                .map(Button.class::cast)
+                .filter(button -> button.getMessage().getString().equals(label))
+                .findFirst()
+                .orElseThrow();
+    }
+
     /**
      * Shows a section of the encyclopedia details: its tab, or the section menu that stands in for
      * tabs too wide to fit.
@@ -148,15 +220,7 @@ public final class GameTestSupport {
                                                     screen)
                                     || screen.sectionMenu() == null) return null;
                             var button = screen.sectionMenu();
-                            var window = client.getWindow();
-                            return new double[] {
-                                (button.getX() + 10.0)
-                                        * window.getScreenWidth()
-                                        / window.getGuiScaledWidth(),
-                                (button.getY() + 9.0)
-                                        * window.getScreenHeight()
-                                        / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(client, button.getX() + 10.0, button.getY() + 9.0);
                         });
         if (menu == null) {
             context.clickScreenButton(title);
@@ -222,20 +286,12 @@ public final class GameTestSupport {
                                                     () ->
                                                             new AssertionError(
                                                                     "No button labeled " + label));
-                            var window = client.getWindow();
-                            return new double[] {
-                                (button.getX() + button.getWidth() / 2.0)
-                                        * window.getScreenWidth()
-                                        / window.getGuiScaledWidth(),
-                                (button.getY() + button.getHeight() / 2.0)
-                                        * window.getScreenHeight()
-                                        / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(
+                                    client,
+                                    button.getX() + button.getWidth() / 2.0,
+                                    button.getY() + button.getHeight() / 2.0);
                         });
-        context.getInput().setCursorPos(point[0], point[1]);
-        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.waitTick();
-        context.getInput().setCursorPos(0, 0);
+        click(context, point);
     }
 
     /**
@@ -262,20 +318,12 @@ public final class GameTestSupport {
                                                     () ->
                                                             new AssertionError(
                                                                     "No button labeled " + label));
-                            var window = client.getWindow();
-                            return new double[] {
-                                (button.getX() + button.getWidth() / 2.0)
-                                        * window.getScreenWidth()
-                                        / window.getGuiScaledWidth(),
-                                (button.getY() + button.getHeight() / 2.0)
-                                        * window.getScreenHeight()
-                                        / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(
+                                    client,
+                                    button.getX() + button.getWidth() / 2.0,
+                                    button.getY() + button.getHeight() / 2.0);
                         });
-        context.getInput().setCursorPos(point[0], point[1]);
-        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.waitTick();
-        context.getInput().setCursorPos(0, 0);
+        click(context, point);
     }
 
     public static void checkLayout(Screen screen) {

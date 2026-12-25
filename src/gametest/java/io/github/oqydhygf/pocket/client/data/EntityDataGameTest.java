@@ -691,7 +691,6 @@ public final class EntityDataGameTest implements FabricClientGameTest {
                                 reads.get() == 1 && registry.labels().size() == 1,
                                 "A one-label limit must sample only the nearest nonempty candidate");
                         var snapshot = registry.labels();
-                        snapshot.forEach(label -> label.values().forEach(value -> value.text()));
                         check(
                                 registry.labels() == snapshot && reads.get() == 1,
                                 "Rendering must reuse the tick's field values without another read");

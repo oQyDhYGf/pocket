@@ -4,6 +4,7 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.createWorld;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.prepareGround;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.setToggle;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.setting;
 
 import io.github.oqydhygf.pocket.Pocket;
 import io.github.oqydhygf.pocket.client.PocketClient;
@@ -280,13 +281,7 @@ public final class BlockRangeGameTest implements FabricClientGameTest {
                 client -> {
                     var settings = PocketClient.settings();
                     var overlays = PocketClient.overlays();
-                    var hopperToggle =
-                            settings.store.settings().stream()
-                                    .filter(
-                                            setting ->
-                                                    setting.key().equals("blocks.hopperMinecarts"))
-                                    .findFirst()
-                                    .orElseThrow();
+                    var hopperToggle = setting("blocks.hopperMinecarts");
                     boolean expandedSearch = settings.expandedSearch.get();
                     boolean rangeLabels = settings.rangeLabels.get();
                     boolean entityData = settings.entityData.get();
@@ -302,18 +297,7 @@ public final class BlockRangeGameTest implements FabricClientGameTest {
                                             "blocks.hopperMinecarts.suction.color",
                                             "blocks.hopperMinecarts.pickup.color")
                                     .stream()
-                                    .map(
-                                            key ->
-                                                    (Integer)
-                                                            settings.store.settings().stream()
-                                                                    .filter(
-                                                                            setting ->
-                                                                                    setting.key()
-                                                                                            .equals(
-                                                                                                    key))
-                                                                    .findFirst()
-                                                                    .orElseThrow()
-                                                                    .get())
+                                    .map(key -> (Integer) setting(key).get())
                                     .toList();
                     try {
                         settings.rangeLabels.edit("true");
@@ -659,11 +643,7 @@ public final class BlockRangeGameTest implements FabricClientGameTest {
                                     "Pressure plates must use vanilla's exact 14/16-wide, 1/4-high search box");
                         }
                     }
-                    var hopperColor =
-                            PocketClient.settings().store.settings().stream()
-                                    .filter(setting -> setting.key().equals("blocks.hoppers.color"))
-                                    .findFirst()
-                                    .orElseThrow();
+                    var hopperColor = setting("blocks.hoppers.color");
                     hopperColor.edit("#88CCFF");
                     check(
                             PocketClient.overlays().trackedBlockRanges().stream()

@@ -14,7 +14,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.narration.ScreenNarrationCollector;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
@@ -383,15 +382,5 @@ final class ScanCreationGameTest implements FabricClientGameTest {
                 .filter(button -> button.getMessage().getString().equals("Create scan"))
                 .findFirst()
                 .orElseThrow();
-    }
-
-    private static void done(ClientGameTestContext context) {
-        context.waitFor(client -> !PocketClient.scans().busy(), 300);
-    }
-
-    private static String narrationText(Button button) {
-        var collector = new ScreenNarrationCollector();
-        collector.update(button::updateNarration);
-        return collector.collectNarrationText(false);
     }
 }

@@ -8,7 +8,6 @@ import java.util.Map;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.narration.ScreenNarrationCollector;
 import org.lwjgl.glfw.GLFW;
 
 /** Sidebar navigation, context help, and translated/RTL validation layouts. */
@@ -150,11 +149,8 @@ final class NavigationAndLocaleGameTest {
                                                             .findFirst()
                                                             .orElseThrow();
                                     client.gui.screen().setFocused(feedback);
-                                    var narration = new ScreenNarrationCollector();
-                                    narration.update(feedback::updateNarration);
                                     check(
-                                            narration
-                                                    .collectNarrationText(false)
+                                            narrationText(feedback)
                                                     .contains(
                                                             rtl
                                                                     ? "الأحمر"

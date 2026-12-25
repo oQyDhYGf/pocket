@@ -10,10 +10,8 @@ import io.github.oqydhygf.pocket.client.scan.ScanSelection;
 import io.github.oqydhygf.pocket.scan.ScanPersistence;
 import io.github.oqydhygf.pocket.scan.ScanStore;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.Set;
 import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -417,12 +415,7 @@ public final class SavedScansGameTest implements FabricClientGameTest {
                                     .equals("/pocket scan diamond_ore,emerald_ore 0 8 0 1 8 0"),
                             "Copy command must include the scan's positions and filtered blocks");
                     check(
-                            controls(client.gui.screen()).stream()
-                                    .anyMatch(
-                                            widget ->
-                                                    widget.getMessage()
-                                                            .getString()
-                                                            .equals("Copied")),
+                            hasControl(client.gui.screen(), "Copied"),
                             "Copying must confirm on the button");
                 });
         // Clear diamond_ore (first alphabetically of two equally sized groups) and copy again.
@@ -431,12 +424,7 @@ public final class SavedScansGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                controls(client.gui.screen()).stream()
-                                        .anyMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals("Copy command")),
+                                hasControl(client.gui.screen(), "Copy command"),
                                 "Clearing a block type must reset the copied confirmation"));
         clickButton(context, "Copy command");
         String filteredCommand =
@@ -577,10 +565,6 @@ public final class SavedScansGameTest implements FabricClientGameTest {
         context.getInput().resizeWindow(1280, 720);
     }
 
-    private static void done(ClientGameTestContext context) {
-        context.waitFor(client -> !PocketClient.scans().busy(), 300);
-    }
-
     private static ContainerObjectSelectionList<?> detailList(Screen screen) {
         return (ContainerObjectSelectionList<?>)
                 screen.children().stream()
@@ -602,22 +586,8 @@ public final class SavedScansGameTest implements FabricClientGameTest {
         return text.toString();
     }
 
-    private static Button button(Screen screen, String label) {
-        return screen.children().stream()
-                .filter(Button.class::isInstance)
-                .map(Button.class::cast)
-                .filter(button -> button.getMessage().getString().equals(label))
-                .findFirst()
-                .orElseThrow();
-    }
-
     private static void testFailedSave(ClientGameTestContext context) {
-        Path directory;
-        try {
-            directory = Files.createTempDirectory("pocket-scan-ui-failure");
-        } catch (IOException exception) {
-            throw new AssertionError(exception);
-        }
+        Path directory = tempDirectory("pocket-scan-ui-failure");
         Path blocked = directory.resolve("scans");
         BlockScanner[] local = new BlockScanner[1];
         try {
@@ -739,19 +709,7 @@ public final class SavedScansGameTest implements FabricClientGameTest {
             throw new AssertionError(exception);
         } finally {
             context.setScreen(() -> null);
-            try (var paths = Files.walk(directory)) {
-                paths.sorted(Comparator.reverseOrder())
-                        .forEach(
-                                path -> {
-                                    try {
-                                        Files.deleteIfExists(path);
-                                    } catch (IOException exception) {
-                                        throw new UncheckedIOException(exception);
-                                    }
-                                });
-            } catch (IOException exception) {
-                throw new AssertionError(exception);
-            }
+            deleteTree(directory);
         }
     }
 }

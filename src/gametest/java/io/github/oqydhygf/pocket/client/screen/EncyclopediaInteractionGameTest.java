@@ -1,6 +1,8 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.click;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.windowPoint;
 
 import io.github.oqydhygf.pocket.client.encyclopedia.BlockMetric;
 import io.github.oqydhygf.pocket.client.encyclopedia.PropertyFilter;
@@ -136,20 +138,12 @@ public final class EncyclopediaInteractionGameTest {
                                                             widget.property() == BlockMetric.LIGHT)
                                             .findFirst()
                                             .orElseThrow();
-                            var window = client.getWindow();
-                            return new double[] {
-                                (button.getX() + button.getWidth() / 2.0)
-                                        * window.getScreenWidth()
-                                        / window.getGuiScaledWidth(),
-                                (button.getY() + button.getHeight() / 2.0)
-                                        * window.getScreenHeight()
-                                        / window.getGuiScaledHeight()
-                            };
+                            return windowPoint(
+                                    client,
+                                    button.getX() + button.getWidth() / 2.0,
+                                    button.getY() + button.getHeight() / 2.0);
                         });
-        context.getInput().setCursorPos(remove[0], remove[1]);
-        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.waitTick();
-        context.getInput().setCursorPos(0, 0);
+        click(context, remove);
         waitIndexed(context);
         context.runOnClient(
                 client -> {
@@ -230,22 +224,12 @@ public final class EncyclopediaInteractionGameTest {
                                     if (widget instanceof ReadableText text
                                             && text.getY() >= details.getY()
                                             && text.getBottom() <= details.getBottom()) {
-                                        var window = client.getWindow();
-                                        return new double[] {
-                                            (text.getX() + 2.0)
-                                                    * window.getScreenWidth()
-                                                    / window.getGuiScaledWidth(),
-                                            (text.getY() + 2.0)
-                                                    * window.getScreenHeight()
-                                                    / window.getGuiScaledHeight()
-                                        };
+                                        return windowPoint(
+                                                client, text.getX() + 2.0, text.getY() + 2.0);
                                     }
                             throw new AssertionError("Missing plain text in the block details");
                         });
-        context.getInput().setCursorPos(point[0], point[1]);
-        context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);
-        context.waitTick();
-        context.getInput().setCursorPos(0, 0);
+        click(context, point);
         context.runOnClient(
                 client -> {
                     var list = (PocketList) client.gui.screen().getFocused();

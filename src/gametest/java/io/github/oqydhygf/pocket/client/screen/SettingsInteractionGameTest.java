@@ -4,11 +4,7 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
 
 import io.github.oqydhygf.pocket.config.ConfigStore;
 import io.github.oqydhygf.pocket.config.PocketSettings;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Comparator;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.gui.components.Button;
 
@@ -16,12 +12,7 @@ import net.minecraft.client.gui.components.Button;
 @SuppressWarnings("UnstableApiUsage")
 final class SettingsInteractionGameTest {
     static void verify(ClientGameTestContext context) {
-        Path directory;
-        try {
-            directory = Files.createTempDirectory("pocket-ui-interactions");
-        } catch (IOException failure) {
-            throw new AssertionError(failure);
-        }
+        Path directory = tempDirectory("pocket-ui-interactions");
         var settings =
                 new PocketSettings(
                         new ConfigStore(directory.resolve("config.json"), ignored -> {}));
@@ -61,13 +52,7 @@ final class SettingsInteractionGameTest {
                     client -> {
                         search(client.gui.screen()).setValue("Projectile interaction range");
                         check(
-                                controls(client.gui.screen()).stream()
-                                        .noneMatch(
-                                                widget ->
-                                                        widget.getMessage()
-                                                                .getString()
-                                                                .equals(
-                                                                        "Projectile interaction range")),
+                                !hasControl(client.gui.screen(), "Projectile interaction range"),
                                 "Tab search must respect its category");
                     });
             context.clickScreenButton("This tab");
@@ -111,13 +96,8 @@ final class SettingsInteractionGameTest {
                         var labels =
                                 client.gui.screen().children().stream()
                                         .filter(Button.class::isInstance)
-                                        .map(
-                                                child ->
-                                                        ((net.minecraft.client.gui.components
-                                                                                .Button)
-                                                                        child)
-                                                                .getMessage()
-                                                                .getString())
+                                        .map(Button.class::cast)
+                                        .map(button -> button.getMessage().getString())
                                         .toList();
                         check(
                                 labels.contains("Reset tab") && !labels.contains("Undo reset"),
@@ -129,19 +109,7 @@ final class SettingsInteractionGameTest {
         } finally {
             context.setScreen(() -> null);
             context.getInput().resizeWindow(1280, 720);
-            try (var paths = Files.walk(directory)) {
-                paths.sorted(Comparator.reverseOrder())
-                        .forEach(
-                                path -> {
-                                    try {
-                                        Files.deleteIfExists(path);
-                                    } catch (IOException failure) {
-                                        throw new UncheckedIOException(failure);
-                                    }
-                                });
-            } catch (IOException failure) {
-                throw new AssertionError(failure);
-            }
+            deleteTree(directory);
         }
     }
 }
