@@ -9,14 +9,23 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import net.minecraft.SharedConstants;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 final class Map3DStreamTest {
     private static final String OVERWORLD = "minecraft:overworld";
     private static final Identifier OW = Identifier.parse(OVERWORLD);
+
+    @BeforeAll
+    static void bootstrap() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
 
     /** No loaded chunks and no 2D surfaces: nothing but voxel responses feeds the stream. */
     private static final Map3DStream.LocalSource NO_SOURCE =
