@@ -9,7 +9,8 @@ import org.junit.jupiter.api.Test;
 
 class ExpandedSearchBoundsTest {
     private static List<AABB> sections(AABB bounds) {
-        return StreamSupport.stream(ExpandedSearchBounds.sections(bounds).spliterator(), false)
+        return StreamSupport.stream(
+                        ExpandedSearchBounds.sections(bounds, bounds).spliterator(), false)
                 .toList();
     }
 
@@ -18,8 +19,6 @@ class ExpandedSearchBoundsTest {
         AABB input = new AABB(10, 5.6875, -4, 11, 7, -3);
         AABB expanded = ExpandedSearchBounds.of(input);
         assertEquals(new AABB(8, 1.6875, -6, 13, 7, -1), expanded);
-        assertEquals(7, input.maxY);
-        assertEquals(5.6875, input.minY);
     }
 
     @Test

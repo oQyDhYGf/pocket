@@ -462,7 +462,8 @@ public final class BlockRangeGameTest implements FabricClientGameTest {
         Set<AABB> expectedSections = new HashSet<>();
         if (expanded)
             for (AABB query : queries)
-                ExpandedSearchBounds.sections(ExpandedSearchBounds.of(query))
+                ExpandedSearchBounds.sections(
+                                ExpandedSearchBounds.of(query), ExpandedSearchBounds.of(query))
                         .forEach(expectedSections::add);
         int expectedBoxes = queries.size() * (expanded ? 2 : 1) + expectedSections.size();
         check(
@@ -497,7 +498,7 @@ public final class BlockRangeGameTest implements FabricClientGameTest {
                                         == ARGB.multiplyAlpha(colors.get(i), 0.5F),
                         description
                                 + " must add fainter padding on X/Z and below without expanding the top");
-                for (AABB section : ExpandedSearchBounds.sections(expected)) {
+                for (AABB section : ExpandedSearchBounds.sections(expected, expected)) {
                     if (!seen.add(section)) continue;
                     var marker = boxes.get(index++);
                     check(

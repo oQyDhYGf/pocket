@@ -519,7 +519,9 @@ public final class ExposureGameTest implements FabricClientGameTest {
             near.setBoundingBox(new AABB(-6.5, 0, -6.5, 6.5, 2, 6.5).move(near.position()));
             far.setBoundingBox(new AABB(-6.5, 0, -6.5, 6.5, 2, 6.5).move(far.position()));
             overlays.tick(client);
-            int gridSize = ExposureSamples.points(near.getBoundingBox()).size();
+            int gridSize =
+                    ExposureSamples.points(near.getBoundingBox(), ExposureSamples.MAX_POINTS)
+                            .size();
             check(
                     gridSize * 2 > ExplosionExposure.MAX_LIVE_POINTS
                             && gridSize <= ExplosionExposure.MAX_LIVE_POINTS,

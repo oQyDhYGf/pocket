@@ -24,11 +24,6 @@ public final class ExpandedSearchBounds {
                 query.maxZ + horizontal);
     }
 
-    /** Full 16-block sections covered by expanded bounds, including vanilla's maximum section. */
-    public static Iterable<AABB> sections(AABB expanded) {
-        return sections(expanded, expanded);
-    }
-
     /**
      * Clip coordinates before enumeration; no list proportional to the query volume is allocated.
      */

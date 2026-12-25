@@ -65,14 +65,6 @@ public final class PortalLinking {
      * scaled; it is the feet block, from the portal's floor up to where the head meets its top.
      */
     public record Targets(Range x, Range y, Range z) {
-        public BlockPos min() {
-            return new BlockPos(x.min(), y.min(), z.min());
-        }
-
-        public BlockPos max() {
-            return new BlockPos(x.max(), y.max(), z.max());
-        }
-
         /** Horizontal square that can hold a linked portal for at least one entry position. */
         public Range searchX(int radius) {
             return new Range(x.min() - radius, x.max() + radius);

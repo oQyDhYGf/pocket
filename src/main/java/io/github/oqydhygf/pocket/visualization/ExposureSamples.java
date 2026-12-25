@@ -13,10 +13,6 @@ public final class ExposureSamples {
 
     private ExposureSamples() {}
 
-    public static List<Vec3> points(AABB box) {
-        return points(box, MAX_POINTS);
-    }
-
     /** Omit the entire grid if it cannot fit; partial grids would distort exposure percentages. */
     public static List<Vec3> points(AABB box, int budget) {
         int limit = Math.clamp(budget, 0, MAX_POINTS);

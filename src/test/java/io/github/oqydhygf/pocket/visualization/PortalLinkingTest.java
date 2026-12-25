@@ -155,8 +155,12 @@ class PortalLinkingTest {
         var targets = targets(new BlockPos(0, 0, 0), new BlockPos(20, 20, 0), 8);
         var samples = PortalLinking.samples(targets);
         assertTrue(samples.size() <= PortalLinking.MAX_SAMPLES, "samples: " + samples.size());
-        assertTrue(samples.contains(targets.min()));
-        assertTrue(samples.contains(targets.max()));
+        assertTrue(
+                samples.contains(
+                        new BlockPos(targets.x().min(), targets.y().min(), targets.z().min())));
+        assertTrue(
+                samples.contains(
+                        new BlockPos(targets.x().max(), targets.y().max(), targets.z().max())));
     }
 
     @Test
@@ -168,7 +172,11 @@ class PortalLinkingTest {
                         new PortalLinking.Range(0, 1));
         var samples = PortalLinking.samples(targets);
         assertTrue(samples.size() <= PortalLinking.MAX_SAMPLES, "samples: " + samples.size());
-        assertTrue(samples.contains(targets.min()));
-        assertTrue(samples.contains(targets.max()));
+        assertTrue(
+                samples.contains(
+                        new BlockPos(targets.x().min(), targets.y().min(), targets.z().min())));
+        assertTrue(
+                samples.contains(
+                        new BlockPos(targets.x().max(), targets.y().max(), targets.z().max())));
     }
 }
