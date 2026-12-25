@@ -37,7 +37,7 @@ public final class MapTile {
      * unreadable: tiles sampled with another one are read with no server stamp, so a server checks
      * their chunks by hash and sends those that sample differently now.
      *
-     * <p>Tiles are written in nine rANS-compressed column streams with a CRC-32 trailer ({@link
+     * <p>Tiles are written in ten rANS-compressed column streams with a CRC-32 trailer ({@link
      * TileFormat}, layout 9). Older GZIP-wrapped layouts, still read: 1 (Pocket 1.0.0, format 1),
      * with no light beside the floor depths, read as unlit; 5 (format 5), layout 6 without the
      * format field; 6 (Pocket 1.1.0, format 5), with one floor under each column instead of its
