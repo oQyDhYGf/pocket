@@ -44,6 +44,7 @@ public abstract class EditBoxMixin extends AbstractWidget implements WrapsLines 
     @Shadow private int textColor;
     @Shadow private int textColorUneditable;
     @Shadow private long focusedTime;
+    @Shadow private String suggestion;
 
     @Unique private boolean pocket$wrapped;
     @Unique private int pocket$firstLine;
@@ -219,6 +220,17 @@ public abstract class EditBoxMixin extends AbstractWidget implements WrapsLines 
                         x + font.width(value.substring(start, selEnd)),
                         y + 10,
                         invertHighlightedTextColor);
+            // What a completion would add, as the field shows it on one line.
+            if (i == caretLine && !insert && suggestion != null) {
+                int endX = x + font.width(value.substring(start, end));
+                graphics.text(
+                        font,
+                        font.plainSubstrByWidth(suggestion, getRight() - 4 - endX),
+                        endX - 1,
+                        y,
+                        0xFF808080,
+                        textShadow);
+            }
             if (i == caretLine
                     && isFocused()
                     && TextCursorUtils.isCursorVisible(Util.getMillis() - focusedTime)) {
