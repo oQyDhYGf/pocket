@@ -103,7 +103,7 @@ final class EntryPickerScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if (search.isFocused() && event.isConfirmation() && !query.isBlank() && !shown.isEmpty()) {
+        if (search.isFocused() && event.isConfirmation() && !shown.isEmpty()) {
             // Enter takes the best match, like other pickers.
             pick(shown.getFirst());
             return true;
