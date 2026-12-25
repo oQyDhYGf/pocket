@@ -4,9 +4,11 @@ import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
 
 import io.github.oqydhygf.pocket.client.command.CommandCoordinates;
 import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
+import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -15,6 +17,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Unit;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.pig.Pig;
@@ -23,6 +26,7 @@ import net.minecraft.world.entity.monster.spider.Spider;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
 import net.minecraft.world.phys.AABB;
@@ -44,6 +48,7 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
             game.getConnection().waitForClientboundPackets();
             entityIcons(context);
             giveItem(context, game);
+            itemFormReadsTheItem(context);
             countFollowsStackSize(context);
             summonEntities(context, game);
             commandBlockCoordinates(context, game);
@@ -239,6 +244,59 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
                                 "Icon sets the item's model: " + menu(client).command()));
         context.clickScreenButton("Reset");
     }
+    /** The item form shows what a command already gave its item, and keeps what it cannot show. */
+    private static void itemFormReadsTheItem(ClientGameTestContext context) {
+        context.runOnClient(
+                client -> {
+                    var registries = client.level.registryAccess();
+                    var base = new ItemStack(Items.STONE);
+                    base.set(DataComponents.GLIDER, Unit.INSTANCE);
+                    base.set(DataComponents.CUSTOM_NAME, Component.literal("Rock"));
+                    base.set(
+                            DataComponents.LORE, new ItemLore(List.of(Component.literal("Heavy"))));
+                    base.set(DataComponents.REPAIR_COST, 3);
+                    var state = new ItemForm.State(base);
+                    check(
+                            state.glider
+                                    && state.name.equals("Rock")
+                                    && state.lore.equals(List.of("Heavy"))
+                                    && state.repairCost == 3,
+                            "The form must show the item's own components");
+                    check(
+                            ItemStack.isSameItemSameComponents(
+                                    base, ItemForm.apply(base, state, registries)),
+                            "An untouched form must leave the item as it was");
+                    state.glider = false;
+                    state.name = "";
+                    state.lore.clear();
+                    state.repairCost = 0;
+                    check(
+                            ItemStack.isSameItemSameComponents(
+                                    new ItemStack(Items.STONE),
+                                    ItemForm.apply(base, state, registries)),
+                            "Components taken off in the form must leave the item");
+
+                    var styled = Component.literal("Rock").withStyle(ChatFormatting.RED);
+                    base = new ItemStack(Items.STONE);
+                    base.set(DataComponents.CUSTOM_NAME, styled);
+                    state = new ItemForm.State(base);
+                    check(
+                            state.name.isEmpty()
+                                    && styled.equals(
+                                            ItemForm.apply(base, state, registries)
+                                                    .get(DataComponents.CUSTOM_NAME)),
+                            "A styled name must stay, as the form cannot show it");
+
+                    var elytra = new ItemStack(Items.ELYTRA);
+                    state = new ItemForm.State(elytra);
+                    check(
+                            !state.glider
+                                    && ItemStack.isSameItemSameComponents(
+                                            elytra, ItemForm.apply(elytra, state, registries)),
+                            "What an item has by itself must not be turned off");
+                });
+    }
+
 
     /** /give allows 100 stacks of the item as configured, so its stack size sets the limit. */
     private static void countFollowsStackSize(ClientGameTestContext context) {

@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
@@ -48,6 +49,7 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.item.equipment.trim.ArmorTrim;
 import net.minecraft.world.item.equipment.trim.TrimMaterial;
 import net.minecraft.world.item.equipment.trim.TrimPattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Every attribute the give menu can set on an item, grouped into sections. The state is kept per
@@ -110,6 +112,20 @@ final class ItemForm {
             var existing = base.getOrDefault(storedType(base), ItemEnchantments.EMPTY);
             for (var entry : existing.entrySet())
                 enchantments.put(entry.getKey(), entry.getIntValue());
+            name = plainText(own(base, DataComponents.CUSTOM_NAME));
+            ItemLore ownLore = own(base, DataComponents.LORE);
+            if (ownLore != null && ownLore.lines().stream().allMatch(ItemForm::plain))
+                for (Component line : ownLore.lines()) lore.add(line.getString());
+            unbreakable = own(base, DataComponents.UNBREAKABLE) != null;
+            Boolean ownGlint = own(base, DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
+            if (ownGlint != null) glint = ownGlint ? 1 : 2;
+            TooltipDisplay display = own(base, DataComponents.TOOLTIP_DISPLAY);
+            hideTooltip = display != null && display.hideTooltip();
+            glider = own(base, DataComponents.GLIDER) != null;
+            maxStack = Objects.requireNonNullElse(own(base, DataComponents.MAX_STACK_SIZE), 0);
+            repairCost = Objects.requireNonNullElse(own(base, DataComponents.REPAIR_COST), 0);
+            Identifier ownModel = own(base, DataComponents.ITEM_MODEL);
+            if (ownModel != null) model = ownModel.toString();
         }
 
         /** Chooses what a spawn egg spawns, null for its own entity. */
@@ -122,6 +138,47 @@ final class ItemForm {
 
     private ItemForm() {}
 
+    /** A component given to this very stack, such as in a command, or null for the item's own. */
+    private static <T> @Nullable T own(ItemStack stack, DataComponentType<T> type) {
+        return stack.hasNonDefault(type) ? stack.get(type) : null;
+    }
+
+    /** Text the form can show and write back as it is: no style, translation or extra parts. */
+    private static boolean plain(Component text) {
+        return text.equals(Component.literal(text.getString()));
+    }
+
+    private static String plainText(@Nullable Component text) {
+        return text != null && plain(text) ? text.getString() : "";
+    }
+
+    /**
+     * Takes off what {@link State} read from the stack, back to the item's own values, so what was
+     * turned off or cleared in the form is not left on.
+     */
+    private static void clearRead(ItemStack stack) {
+        Component name = own(stack, DataComponents.CUSTOM_NAME);
+        if (name != null && plain(name)) reset(stack, DataComponents.CUSTOM_NAME);
+        ItemLore lore = own(stack, DataComponents.LORE);
+        if (lore != null && lore.lines().stream().allMatch(ItemForm::plain))
+            reset(stack, DataComponents.LORE);
+        TooltipDisplay display = own(stack, DataComponents.TOOLTIP_DISPLAY);
+        if (display != null)
+            stack.set(
+                    DataComponents.TOOLTIP_DISPLAY,
+                    new TooltipDisplay(false, display.hiddenComponents()));
+        reset(stack, DataComponents.UNBREAKABLE);
+        reset(stack, DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
+        reset(stack, DataComponents.GLIDER);
+        reset(stack, DataComponents.MAX_STACK_SIZE);
+        reset(stack, DataComponents.REPAIR_COST);
+        reset(stack, DataComponents.ITEM_MODEL);
+    }
+
+    private static <T> void reset(ItemStack stack, DataComponentType<T> type) {
+        if (stack.hasNonDefault(type)) stack.set(type, stack.getPrototype().get(type));
+    }
+
     private static DataComponentType<ItemEnchantments> storedType(ItemStack base) {
         return base.has(DataComponents.STORED_ENCHANTMENTS) || base.is(Items.ENCHANTED_BOOK)
                 ? DataComponents.STORED_ENCHANTMENTS
@@ -132,6 +189,7 @@ final class ItemForm {
 
     static ItemStack apply(ItemStack base, State state, HolderLookup.Provider registries) {
         ItemStack stack = base.copyWithCount(1);
+        clearRead(stack);
         String name = state.name.strip();
         if (!name.isEmpty()) stack.set(DataComponents.CUSTOM_NAME, Component.literal(name));
         List<Component> lore = new ArrayList<>();
