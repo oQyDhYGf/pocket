@@ -990,35 +990,41 @@ public final class MapServerService {
             }
             ps.surfaceTokens.take(cost);
             ps.headersRunning.set(true);
-            try {
-                regionStorage(level)
-                        .pocket$readRegionStampsBackground(headers.regions())
-                        .whenComplete(
-                                (stamps, error) -> {
-                                    ps.headersRunning.set(false);
-                                    if (error != null) {
-                                        Pocket.LOGGER.debug(
-                                                "Could not read region headers of {}: {}",
-                                                headers.dimension(),
-                                                error.toString());
-                                    }
-                                    readyPackets.add(
-                                            new ReadyPacket(
-                                                    ps.conn,
-                                                    new MapPayloads.SyncHeaders(
+            MapStorageAccess storage = regionStorage(level);
+            IoReadLimiter limiter = ioLimiter;
+            Runnable read =
+                    () ->
+                            storage.pocket$readRegionStampsBackground(headers.regions())
+                                    .whenComplete(
+                                            (stamps, error) -> {
+                                                limiter.completed();
+                                                ps.headersRunning.set(false);
+                                                if (error != null) {
+                                                    Pocket.LOGGER.debug(
+                                                            "Could not read region headers of {}: {}",
                                                             headers.dimension(),
-                                                            headers.requestId(),
-                                                            headers.regions(),
-                                                            stamps != null
-                                                                    ? stamps
-                                                                    : new long
-                                                                            [headers.regions()
-                                                                                    .length]
-                                                                            [])));
-                                });
-            } catch (RuntimeException exception) {
-                ps.headersRunning.set(false);
-            }
+                                                            error.toString());
+                                                }
+                                                readyPackets.add(
+                                                        new ReadyPacket(
+                                                                ps.conn,
+                                                                new MapPayloads.SyncHeaders(
+                                                                        headers.dimension(),
+                                                                        headers.requestId(),
+                                                                        headers.regions(),
+                                                                        stamps != null
+                                                                                ? stamps
+                                                                                : new long
+                                                                                        [headers
+                                                                                                .regions()
+                                                                                                .length]
+                                                                                        [])));
+                                            });
+            Runnable abandoned = () -> ps.headersRunning.set(false);
+            limiter.enqueue(
+                    true,
+                    new IoReadLimiter.QueuedRead(
+                            () -> ps.disconnected, abandoned, read, failure -> abandoned.run()));
         }
     }
 
