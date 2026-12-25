@@ -112,6 +112,9 @@ public final class MapScreen extends Screen {
 
     private static final int CANVAS_BG = Map2DTiles.CANVAS_BG;
 
+    /** Screen pixels this far off are cut off here, well within an int. */
+    private static final int FAR_PIXELS = 1 << 29;
+
     private static final int CLICK_SLOP = 4;
 
     // A right press in 3D pans only once it is clearly a drag: held this long or moved this far
@@ -2667,8 +2670,10 @@ public final class MapScreen extends Screen {
         private final GpuTextureView pattern = hatch.view();
         private final GpuSampler repeat =
                 RenderSystem.getSamplerCache().getRepeat(FilterMode.NEAREST);
-        private final float originX = Math.floorMod(screenPixelX(0.0), MapHatch.PERIOD);
-        private final float originZ = Math.floorMod(screenPixelZ(0.0), MapHatch.PERIOD);
+        private final float originX =
+                Math.floorMod(Math.round(worldToScreenX(0.0) * guiScale()), MapHatch.PERIOD);
+        private final float originZ =
+                Math.floorMod(Math.round(worldToScreenZ(0.0) * guiScale()), MapHatch.PERIOD);
 
         Stripes(GuiGraphicsExtractor graphics, int color) {
             this.graphics = graphics;
@@ -2805,12 +2810,12 @@ public final class MapScreen extends Screen {
 
     /** The screen pixel column nearest a world x (see beginScreenPixels). */
     private int screenPixelX(double wx) {
-        return (int) Math.round(worldToScreenX(wx) * guiScale());
+        return Math.clamp(Math.round(worldToScreenX(wx) * guiScale()), -FAR_PIXELS, FAR_PIXELS);
     }
 
     /** The screen pixel row nearest a world z (see beginScreenPixels). */
     private int screenPixelZ(double wz) {
-        return (int) Math.round(worldToScreenZ(wz) * guiScale());
+        return Math.clamp(Math.round(worldToScreenZ(wz) * guiScale()), -FAR_PIXELS, FAR_PIXELS);
     }
 
     /** Screen pixels per GUI pixel. */
