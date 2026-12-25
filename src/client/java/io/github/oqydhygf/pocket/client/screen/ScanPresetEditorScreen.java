@@ -161,12 +161,7 @@ public final class ScanPresetEditorScreen extends Screen {
                     error = Component.literal(exception.getRawMessage().getString());
             }
         }
-        save.active =
-                validName
-                        && conflict == ScanPresetNames.Conflict.NONE
-                        && !duplicate
-                        && presets.canUseName(nameDraft)
-                        && validatedQuery != null;
+        save.active = !duplicate && presets.canUseName(nameDraft) && validatedQuery != null;
         save.setTooltip(
                 Tooltip.create(
                         save.active

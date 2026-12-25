@@ -210,8 +210,7 @@ public final class SavedScansScreen extends Screen {
                                         select.setX(row.getX());
                                         select.setY(row.getY() + 1);
                                         select.setWidth(row.getWidth());
-                                    },
-                                    (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                    })
                             .withFocusKey(scan.id()));
         }
         list.populate(rows);
@@ -242,13 +241,7 @@ public final class SavedScansScreen extends Screen {
                     },
                     DEFAULT_NARRATION);
             this.scan = scan;
-            icon =
-                    scan.blocks().keySet().stream()
-                            .sorted()
-                            .map(SavedScansScreen::icon)
-                            .filter(stack -> !stack.isEmpty())
-                            .findFirst()
-                            .orElse(ItemStack.EMPTY);
+            icon = scanIcon(scan);
             setTooltip(
                     Tooltip.create(
                             Component.literal(
@@ -355,13 +348,7 @@ public final class SavedScansScreen extends Screen {
             int rowWidth = Math.max(80, details.getRowWidth());
             Component showAreaText = UiText.component("Show area");
             Component hideAreaText = UiText.component("Hide area");
-            int areaWidth =
-                    Math.min(
-                            rowWidth,
-                            Math.max(
-                                    76,
-                                    Math.max(font.width(showAreaText), font.width(hideAreaText))
-                                            + 14));
+            int areaWidth = widthFor(rowWidth, 76, showAreaText, hideAreaText);
             Button area =
                     PocketStyle.button(
                                     scan.areaVisible() ? hideAreaText : showAreaText,
@@ -383,13 +370,7 @@ public final class SavedScansScreen extends Screen {
             PocketStyle.selected(area, scan::areaVisible);
             Component showMapText = UiText.component("Show on map");
             Component hideMapText = UiText.component("Hide on map");
-            int mapWidth =
-                    Math.min(
-                            rowWidth,
-                            Math.max(
-                                    76,
-                                    Math.max(font.width(showMapText), font.width(hideMapText))
-                                            + 14));
+            int mapWidth = widthFor(rowWidth, 76, showMapText, hideMapText);
             Button map =
                     PocketStyle.button(
                                     scan.mapVisible() ? hideMapText : showMapText,
@@ -423,12 +404,7 @@ public final class SavedScansScreen extends Screen {
                                     .copy()
                                     .withStyle(style -> style.withColor(PocketStyle.GREEN))
                             : copyText;
-            int copyWidth =
-                    Math.min(
-                            rowWidth,
-                            Math.max(
-                                    84,
-                                    Math.max(font.width(copyText), font.width(copiedText)) + 14));
+            int copyWidth = widthFor(rowWidth, 84, copyText, copiedText);
             Component copyTooltip;
             if (command == null) {
                 copyTooltip =
@@ -470,13 +446,7 @@ public final class SavedScansScreen extends Screen {
             Component confirmDeleteText = UiText.component("Confirm delete");
             Component deleteLabel = confirmDelete ? confirmDeleteText : deleteText;
             int deleteWidth = Math.min(rowWidth, Math.max(84, font.width(deleteLabel) + 14));
-            int deleteMaxWidth =
-                    Math.min(
-                            rowWidth,
-                            Math.max(
-                                    84,
-                                    Math.max(font.width(deleteText), font.width(confirmDeleteText))
-                                            + 14));
+            int deleteMaxWidth = widthFor(rowWidth, 84, deleteText, confirmDeleteText);
             Button delete =
                     PocketStyle.button(
                                     deleteLabel,
@@ -553,8 +523,7 @@ public final class SavedScansScreen extends Screen {
                                             }
                                             button.setY(row.getY() + 3);
                                         }
-                                    },
-                                    (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                    })
                             .withFocusKey(i == 0 ? "scan-actions" : "scan-actions-" + i));
         }
         if (!deleteFits) rows.add(actionRow(delete, "scan-actions-delete"));
@@ -567,8 +536,7 @@ public final class SavedScansScreen extends Screen {
                         row -> {
                             button.setX(row.getX());
                             button.setY(row.getY() + 2);
-                        },
-                        (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                        })
                 .withFocusKey(focusKey);
     }
 
@@ -763,15 +731,24 @@ public final class SavedScansScreen extends Screen {
                         }));
     }
 
+    /** The first of its blocks, by ID, with an item to show. */
+    private static ItemStack scanIcon(SavedScan scan) {
+        return scan.blocks().keySet().stream()
+                .sorted()
+                .map(SavedScansScreen::icon)
+                .filter(stack -> !stack.isEmpty())
+                .findFirst()
+                .orElse(ItemStack.EMPTY);
+    }
+
+    /** A width that fits either label, so a button does not resize when its label changes. */
+    private int widthFor(int rowWidth, int min, Component a, Component b) {
+        return Math.min(rowWidth, Math.max(min, Math.max(font.width(a), font.width(b)) + 14));
+    }
+
     /** Icon, name, progress and dimension, so the essentials read at a glance. */
     private PocketList.Row header(SavedScan scan) {
-        ItemStack icon =
-                scan.blocks().keySet().stream()
-                        .sorted()
-                        .map(SavedScansScreen::icon)
-                        .filter(stack -> !stack.isEmpty())
-                        .findFirst()
-                        .orElse(ItemStack.EMPTY);
+        ItemStack icon = scanIcon(scan);
         String title = name(scan).getString();
         String progress = status(scan);
         String dimension = MapScreen.dimensionName(scan.dimension());

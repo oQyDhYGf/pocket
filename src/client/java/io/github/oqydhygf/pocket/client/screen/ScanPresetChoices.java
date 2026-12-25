@@ -72,14 +72,9 @@ final class ScanPresetChoices {
                                             id,
                                             tagName(tag.key().location()),
                                             tag.stream()
-                                                    .map(holder -> holder.value())
-                                                    .filter(
-                                                            block ->
-                                                                    !block.asItem()
-                                                                            .getDefaultInstance()
-                                                                            .isEmpty())
+                                                    .map(holder -> icon(holder.value()))
+                                                    .filter(icon -> !icon.isEmpty())
                                                     .findFirst()
-                                                    .map(ScanPresetChoices::icon)
                                                     .orElse(ItemStack.EMPTY),
                                             tag.size(),
                                             true));

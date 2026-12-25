@@ -156,7 +156,6 @@ final class ScanBlockPicker {
     }
 
     private void populate(boolean preserveScroll) {
-        if (choices == null || catalog == null) return;
         double scroll = preserveScroll ? choices.scrollAmount() : 0;
         visibleChoices =
                 catalog.stream()
@@ -190,8 +189,7 @@ final class ScanBlockPicker {
                                         button.setX(row.getX());
                                         button.setY(row.getY());
                                         button.setWidth(row.getWidth());
-                                    },
-                                    (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                    })
                             .withFocusKey(choice.selector()));
         }
         choices.populate(rows);

@@ -22,7 +22,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec2;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 /** Direct scan creation with target selection and optional inclusive start/end positions. */
 public final class CreateScanScreen extends Screen {
@@ -33,8 +32,7 @@ public final class CreateScanScreen extends Screen {
     private final ScanPresetStore presets;
     private List<String> selected = List.of();
     private ScanBlockPicker picker;
-    private int formX, formWidth, pickerWidth, top, bottom;
-    private boolean wide;
+    private int bottom;
     private List<String> shownSelection = List.of();
     private String preset = UiText.mark("Use a preset");
     private final String[][] coordinates = new String[2][3];
@@ -104,12 +102,12 @@ public final class CreateScanScreen extends Screen {
     protected void init() {
         panelWidth = Math.min(width - 16, 900);
         left = (width - panelWidth) / 2;
-        wide = panelWidth >= 520;
-        top = 24;
+        boolean wide = panelWidth >= 520;
+        int top = 24;
         bottom = height - 30;
-        pickerWidth = wide ? panelWidth * 3 / 5 : panelWidth;
-        formX = wide ? left + pickerWidth + PocketStyle.GROUP : left;
-        formWidth = wide ? panelWidth - pickerWidth - PocketStyle.GROUP : panelWidth;
+        int pickerWidth = wide ? panelWidth * 3 / 5 : panelWidth;
+        int formX = wide ? left + pickerWidth + PocketStyle.GROUP : left;
+        int formWidth = wide ? panelWidth - pickerWidth - PocketStyle.GROUP : panelWidth;
         if (!positionsInitialized && minecraft.player != null) {
             BlockPos pos = minecraft.player.blockPosition();
             setCoordinates(0, pos.offset(-16, -8, -16));
@@ -228,8 +226,7 @@ public final class CreateScanScreen extends Screen {
                                             PocketStyle.CONTROL_HEIGHT,
                                             row.getX() + w - 1,
                                             row.getY() + 2);
-                                },
-                                (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                })
                         .withFocusKey("scope"));
         if (area) {
             if (onlyChunks != null)
@@ -414,7 +411,7 @@ public final class CreateScanScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if ((event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)
+        if (event.isConfirmation()
                 && create.active
                 && getFocused() == form
                 && form.getFocused() != null
@@ -422,8 +419,7 @@ public final class CreateScanScreen extends Screen {
             create();
             return true;
         }
-        if ((event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)
-                && picker.toggleFirst()) return true;
+        if (event.isConfirmation() && picker.toggleFirst()) return true;
         return super.keyPressed(event);
     }
 
