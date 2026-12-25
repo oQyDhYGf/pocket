@@ -141,6 +141,37 @@ class ScanCommandTest {
     }
 
     @Test
+    void neverWidensAStateFilteredBlockToAllItsStates() {
+        FakeResolver resolver = new FakeResolver();
+        resolver.blocks.addAll(
+                Set.of("minecraft:obsidian", "minecraft:crying_obsidian", "minecraft:piston"));
+        resolver.tags.put("#pocket:immovable", Set.copyOf(resolver.blocks));
+        resolver.stateFiltered.add("minecraft:piston");
+
+        assertNull(
+                ScanCommand.build(
+                        "#pocket:immovable",
+                        Set.of("minecraft:crying_obsidian", "minecraft:piston"),
+                        BOUNDS,
+                        resolver),
+                "Listing piston would also find retracted ones");
+        assertEquals(
+                "/pocket scan crying_obsidian,obsidian -12 8 4 24 64 90",
+                ScanCommand.build(
+                        "#pocket:immovable",
+                        Set.of("minecraft:obsidian", "minecraft:crying_obsidian"),
+                        BOUNDS,
+                        resolver));
+        assertEquals(
+                "/pocket scan piston,crying_obsidian -12 8 4 24 64 90",
+                ScanCommand.build(
+                        "#pocket:immovable,minecraft:piston",
+                        Set.of("minecraft:crying_obsidian", "minecraft:piston"),
+                        BOUNDS,
+                        resolver));
+    }
+
+    @Test
     void handlesMatchingEditedDeletedAndPartiallyClearedPresets() {
         FakeResolver resolver = new FakeResolver();
         resolver.blocks.addAll(
@@ -221,6 +252,10 @@ class ScanCommandTest {
     private static final class FakeResolver implements ScanCommand.Resolver {
         final Set<String> blocks = new LinkedHashSet<>();
         final Map<String, Set<String>> tags = new HashMap<>();
+
+        /** Blocks a tag matches only in some of their states. */
+        final Set<String> stateFiltered = new LinkedHashSet<>();
+
         final Map<String, String> presets = new HashMap<>();
 
         @Override
@@ -252,7 +287,10 @@ class ScanCommandTest {
                 if (!selectors.contains(canonical)) selectors.add(canonical);
             }
             if (selectors.isEmpty()) throw INVALID.create();
-            return new ScanCommand.Parsed(Set.copyOf(resolved), List.copyOf(selectors));
+            Set<String> filtered = new LinkedHashSet<>(stateFiltered);
+            filtered.retainAll(resolved);
+            filtered.removeAll(selectors);
+            return new ScanCommand.Parsed(Set.copyOf(resolved), List.copyOf(selectors), filtered);
         }
 
         private static String canonical(String raw) {

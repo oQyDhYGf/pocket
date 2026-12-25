@@ -3,11 +3,13 @@ package io.github.oqydhygf.pocket.client.scan;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.oqydhygf.pocket.scan.ScanPresetStore;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -27,11 +29,16 @@ public final class ScanCommand {
         Parsed parse(String query) throws CommandSyntaxException;
     }
 
-    record Parsed(Set<String> blockIds, List<String> selectors) {}
+    /**
+     * {@code stateFiltered} are the blocks the selectors match only in some states, which listing
+     * them by ID would not.
+     */
+    record Parsed(Set<String> blockIds, List<String> selectors, Set<String> stateFiltered) {}
 
     /**
      * Returns a {@code /pocket scan} command reproducing this scan's inclusive bounds and currently
-     * remaining block filters, or {@code null} if no known block IDs remain.
+     * remaining block filters, or {@code null} if no known block IDs remain or no selector matches
+     * them the way the scan did.
      */
     public static String forScan(
             BlockScanner.SavedScan scan,
@@ -102,9 +109,11 @@ public final class ScanCommand {
             List<String> selectors, Set<String> remaining, Resolver resolver) {
         Set<String> kept = new LinkedHashSet<>();
         Set<String> covered = new LinkedHashSet<>();
+        Set<String> stateFiltered = new HashSet<>();
         for (String selector : selectors) {
             try {
                 Parsed parsed = resolver.parse(selector);
+                stateFiltered.addAll(parsed.stateFiltered());
                 if (!parsed.blockIds().isEmpty() && remaining.containsAll(parsed.blockIds())) {
                     for (String canonical : parsed.selectors()) kept.add(formatSelector(canonical));
                     covered.addAll(parsed.blockIds());
@@ -114,7 +123,9 @@ public final class ScanCommand {
             }
         }
         for (String id : remaining) {
-            if (!covered.contains(id)) kept.add(formatSelector(id));
+            if (covered.contains(id)) continue;
+            if (stateFiltered.contains(id)) return "";
+            kept.add(formatSelector(id));
         }
         return String.join(",", kept);
     }
@@ -170,11 +181,15 @@ public final class ScanCommand {
         @Override
         public Parsed parse(String query) throws CommandSyntaxException {
             BlockListArgument.Blocks blocks = argument.parseQuery(query);
-            Set<String> ids =
-                    blocks.values().stream()
-                            .map(block -> BuiltInRegistries.BLOCK.getKey(block).toString())
-                            .collect(Collectors.toSet());
-            return new Parsed(ids, blocks.selectors());
+            return new Parsed(
+                    ids(blocks.values().stream()),
+                    blocks.selectors(),
+                    ids(blocks.immovableOnly().stream().filter(ScanBlockTags::sometimesMovable)));
+        }
+
+        private static Set<String> ids(Stream<Block> blocks) {
+            return blocks.map(block -> BuiltInRegistries.BLOCK.getKey(block).toString())
+                    .collect(Collectors.toSet());
         }
     }
 }

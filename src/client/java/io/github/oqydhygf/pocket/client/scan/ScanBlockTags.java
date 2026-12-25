@@ -31,6 +31,11 @@ final class ScanBlockTags {
         return states(state.getBlock()).contains(state);
     }
 
+    /** Whether pistons can move the block in some of its states. */
+    static boolean sometimesMovable(Block block) {
+        return states(block).size() < block.getStateDefinition().getPossibleStates().size();
+    }
+
     /**
      * A candidate is included if any of its states blocks a piston. Matches still check the state.
      */

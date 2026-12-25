@@ -429,7 +429,9 @@ public final class SavedScansScreen extends Screen {
                                     Math.max(font.width(copyText), font.width(copiedText)) + 14));
             Component copyTooltip;
             if (command == null) {
-                copyTooltip = UiText.component("This scan has no known block IDs to copy.");
+                copyTooltip =
+                        UiText.component(
+                                "No command can match exactly the blocks left in this scan.");
             } else {
                 var tip =
                         UiText.component(
