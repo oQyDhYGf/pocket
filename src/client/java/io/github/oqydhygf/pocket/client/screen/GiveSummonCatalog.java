@@ -359,11 +359,14 @@ final class GiveSummonCatalog {
         // Rendering looks entities up by ID; negative IDs never clash with real ones.
         sample.setId(-1_000_000 - INFO.size());
         SummonOptions.Baby baby = SummonOptions.Baby.NONE;
-        if (sample instanceof AgeableMob) baby = SummonOptions.Baby.AGE;
-        else if (sample instanceof Mob mob) {
+        if (sample instanceof Mob mob) {
             try {
                 mob.setBaby(true);
-                if (mob.isBaby()) baby = SummonOptions.Baby.FLAG;
+                if (mob.isBaby())
+                    baby =
+                            mob instanceof AgeableMob
+                                    ? SummonOptions.Baby.AGE
+                                    : SummonOptions.Baby.FLAG;
                 mob.setBaby(false);
             } catch (RuntimeException ignored) {
                 // Some mobs cannot be babies at all.
