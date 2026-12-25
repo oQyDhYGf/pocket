@@ -908,10 +908,10 @@ public final class SavedScansScreen extends Screen {
     public String saveStatusText() {
         return UiText.text(
                 switch (scanner.saveStatus()) {
-                    case SAVED -> "Saved";
-                    case UNSAVED -> "Unsaved changes";
-                    case SAVING -> "Saving…";
-                    case FAILED -> "Save failed — retry";
+                    case SAVED -> UiText.mark("Saved");
+                    case UNSAVED -> UiText.mark("Unsaved changes");
+                    case SAVING -> UiText.mark("Saving…");
+                    case FAILED -> UiText.mark("Save failed — retry");
                 });
     }
 
