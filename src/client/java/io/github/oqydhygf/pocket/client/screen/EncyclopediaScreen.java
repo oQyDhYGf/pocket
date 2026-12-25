@@ -522,15 +522,17 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     /** Swaps a chosen property for another in the same place; the old filter goes with it. */
     void replaceProperty(EncyclopediaProperty<?> old, EncyclopediaProperty<?> replacement) {
         if (old == replacement) return;
-        var entries = new ArrayList<>(chosen.entrySet());
-        chosen.clear();
-        for (var entry : entries) {
-            if (entry.getKey() == replacement) continue;
-            if (entry.getKey() == old) chosen.put(replacement, entry.getValue());
-            else chosen.put(entry.getKey(), entry.getValue());
+        if (chosen.containsKey(old)) {
+            var entries = new ArrayList<>(chosen.entrySet());
+            chosen.clear();
+            for (var entry : entries) {
+                if (entry.getKey() == replacement) continue;
+                if (entry.getKey() == old) chosen.put(replacement, entry.getValue());
+                else chosen.put(entry.getKey(), entry.getValue());
+            }
         }
         filters.remove(old);
-        if (sort == old) sort = null;
+        clearSort(old);
         filtersChanged();
     }
 
@@ -560,6 +562,13 @@ public abstract class EncyclopediaScreen<R> extends Screen {
     }
 
     /** Count text for the editors; the search keeps running while they are open. */
+    /** Goes back to names from A to Z if the table is sorted by {@code property}. */
+    private void clearSort(EncyclopediaProperty<?> property) {
+        if (sort != property) return;
+        sort = null;
+        descending = false;
+    }
+
     String countText() {
         if (!searchComplete()) return UiText.format("Searching… %s%%", searchProgress());
         int count = shown.size();
