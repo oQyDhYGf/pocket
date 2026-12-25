@@ -205,9 +205,9 @@ class ScanSnapshotTest {
         assertTrue(checked.contains(0L));
         assertThrows(UnsupportedOperationException.class, checked::clear);
         assertEquals(Map.of("new", 1000L), index.counts(Map.of()).get("world"));
-        assertEquals(1000L, index.total());
+        assertEquals(1000L, index.total("world"));
         index.section("world", 1000L, null, Map.of(), new BitSet());
-        assertEquals(999L, index.total());
+        assertEquals(999L, index.total("world"));
         assertEquals(999L, index.counts(Map.of()).get("world").get("new"));
     }
 }

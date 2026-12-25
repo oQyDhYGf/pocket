@@ -28,7 +28,6 @@ public final class ScanSnapshot {
 
         private SnapshotMap<Key, Section> sections = new SnapshotMap<>();
         private final Map<String, Map<String, Long>> counts = new HashMap<>();
-        private long total;
         private long storedEntries, storedBytes;
         private final Map<String, Long> dimensionTotals = new HashMap<>();
         private final Map<String, Map<String, Set<Long>>> typeSections = new HashMap<>();
@@ -58,10 +57,6 @@ public final class ScanSnapshot {
             return dimensionTotals.getOrDefault(dimension, 0L);
         }
 
-        public long total() {
-            return total;
-        }
-
         /** File-format entries used by every section, as counted by the scan file budget. */
         public long storedEntries() {
             return storedEntries;
@@ -88,7 +83,6 @@ public final class ScanSnapshot {
             Map<String, Long> values =
                     counts.computeIfAbsent(dimension, ignored -> new HashMap<>());
             long marks = section.marks().cardinality();
-            total += sign * marks;
             storedEntries += sign * (1L + section.types().size());
             long bytes = 8 + storedBits(section.marks()) + 4 + storedBits(section.immovable());
             for (var group : section.types().entrySet())
