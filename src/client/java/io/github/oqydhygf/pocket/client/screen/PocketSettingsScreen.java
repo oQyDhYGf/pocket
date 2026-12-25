@@ -279,7 +279,11 @@ public final class PocketSettingsScreen extends Screen {
                         PocketStyle.button(
                                         Component.translatable(
                                                 "pocket.settings.close_without_saving"),
-                                        button -> minecraft.gui.setScreen(parent))
+                                        button -> {
+                                            // A later save may work; this screen is reused.
+                                            error = "";
+                                            minecraft.gui.setScreen(parent);
+                                        })
                                 .tooltip(
                                         Tooltip.create(
                                                 Component.translatable(
