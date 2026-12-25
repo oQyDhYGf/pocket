@@ -36,16 +36,10 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
     private static final int WATER = Block.getId(Blocks.WATER.defaultBlockState());
 
     private static final int[] WATER_SHADE_LEVEL = new int[SurfaceData.MAX_WATER_DEPTH + 1];
-    private static final float[] WATER_COVER_LUT = new float[SurfaceData.MAX_WATER_DEPTH + 1];
-    // Matches resolve()'s 1.0f - (1.0f - total) / 1.0f when above == 0.0f bit-for-bit.
-    private static final float[] WATER_COVER_TOP = new float[SurfaceData.MAX_WATER_DEPTH + 1];
 
     static {
         for (int d = 0; d <= SurfaceData.MAX_WATER_DEPTH; d++) {
             WATER_SHADE_LEVEL[d] = Math.clamp(Math.round(SurfaceData.waterShade(d) * 255), 0, 255);
-            float cov = d == 0 ? 0.0f : SurfaceData.waterCover(d);
-            WATER_COVER_LUT[d] = cov;
-            WATER_COVER_TOP[d] = d == 0 ? 0.0f : 1.0f - (1.0f - cov);
         }
     }
 
@@ -437,14 +431,11 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                     int floorState = SurfaceData.layerState(layerWord);
                     int floorFlags = floorState > 0 && floorState < sc ? sf[floorState] : 0;
                     if ((floorFlags & (F_OPAQUE_TOP | F_ENDS)) == (F_OPAQUE_TOP | F_ENDS)) {
-                        int depth =
-                                Math.min(
-                                        SurfaceData.layerDepth(layerWord),
-                                        SurfaceData.MAX_WATER_DEPTH);
+                        int depth = SurfaceData.layerDepth(layerWord);
                         int flrSh = Math.max(0, Math.min(255, floorShade[i]));
                         // Under water: a seabed without a hitbox shows its accent color.
                         int bed = ownColor(s, floorState, wetCol[floorState], flrSh, i);
-                        out[i] = mix(bed, waterColor(s, depth, i), WATER_COVER_TOP[depth]);
+                        out[i] = mix(bed, waterColor(s, depth, i), 1.0f - (1.0f - coverOf(depth)));
                         continue;
                     }
                 }
@@ -501,13 +492,8 @@ public final class TexturedColorizer implements SurfaceData.Colorizer {
                 color = mix(color, own, s.stepWeight[j]);
                 int wDepth = s.stepWater[j];
                 if (wDepth > 0) {
-                    float total = WATER_COVER_LUT[Math.min(wDepth, SurfaceData.MAX_WATER_DEPTH)];
-                    int aboveDepth = j > 0 ? s.stepWater[j - 1] : 0;
-                    float above =
-                            aboveDepth > 0
-                                    ? WATER_COVER_LUT[
-                                            Math.min(aboveDepth, SurfaceData.MAX_WATER_DEPTH)]
-                                    : 0.0f;
+                    float total = coverOf(wDepth);
+                    float above = j > 0 ? coverOf(s.stepWater[j - 1]) : 0.0f;
                     if (total > above) {
                         float w = 1.0f - (1.0f - total) / (1.0f - above);
                         color = mix(color, waterColor, w);
