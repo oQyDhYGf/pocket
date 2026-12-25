@@ -3903,6 +3903,7 @@ public final class MapScreen extends Screen {
         return new Target(bx, y, bz);
     }
 
+                && !showCaverns()
     /**
      * View-projection of the 3D camera, relative to the focus point (matches the renderer). Shared
      * and only rebuilt when the camera moves, since every waypoint is projected with it each frame:
@@ -4019,7 +4020,7 @@ public final class MapScreen extends Screen {
     /** The first open block above a hit block, where a player could stand. */
     private Target standOn(Map3DStream stream, int bx, int by, int bz) {
         int y = by + 1;
-        for (int i = 0; i < 64 && stream.stateAt(dimension, bx, y, bz) > 0; i++) y++;
+        while (stream.stateAt(dimension, bx, y, bz) > 0) y++;
         return new Target(bx, y, bz);
     }
 
