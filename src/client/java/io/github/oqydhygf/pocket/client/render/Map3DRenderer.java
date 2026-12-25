@@ -203,8 +203,6 @@ public final class Map3DRenderer extends PictureInPictureRenderer<Map3DRenderSta
             Map3DRenderState state, PoseStack poseStack, SubmitNodeCollector collector) {
         lastRenderedState = state;
         lastPlayersStamp = playersStamp;
-        translucentDraws.clear();
-        translucentTransforms.clear();
         GpuTextureView colorTarget = RenderSystem.outputColorTextureOverride;
         GpuTextureView depthTarget = RenderSystem.outputDepthTextureOverride;
         pictureView = colorTarget;
@@ -360,11 +358,7 @@ public final class Map3DRenderer extends PictureInPictureRenderer<Map3DRenderSta
 
     @Override
     protected void blitTexture(Map3DRenderState state, GuiRenderState guiRenderState) {
-        if (!translucentDraws.isEmpty()) {
-            drawTranslucent();
-            translucentDraws.clear();
-            translucentTransforms.clear();
-        }
+        if (!translucentDraws.isEmpty()) drawTranslucent();
         if (state.alpha() >= 0.999F || pictureView == null) {
             super.blitTexture(state, guiRenderState);
             return;
@@ -567,10 +561,6 @@ public final class Map3DRenderer extends PictureInPictureRenderer<Map3DRenderSta
 
     @Override
     public void close() {
-        lastRenderedState = null;
-        pictureView = null;
-        translucentDraws.clear();
-        translucentTransforms.clear();
         perspectiveBuffer.close();
         super.close();
     }
