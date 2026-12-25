@@ -159,9 +159,15 @@ public final class GiveSummonScreen extends Screen {
                             .parse(new StringReader(current.strip()));
             ItemStack stack = input.createItemStack(1);
             String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
-            GiveSummonCatalog.items(client).getFirst().entries().stream()
-                    .filter(entry -> entry.id().equals(id))
+            List<GiveSummonCatalog.Entry> entries =
+                    GiveSummonCatalog.items(client).getFirst().entries().stream()
+                            .filter(entry -> entry.id().equals(id))
+                            .toList();
+            // Its own variant, such as which potion, else the first one.
+            entries.stream()
+                    .filter(entry -> ItemStack.isSameItemSameComponents(entry.stack(), stack))
                     .findFirst()
+                    .or(() -> entries.stream().findFirst())
                     .ifPresent(
                             entry -> {
                                 screen.s.itemKey = entry.key();
