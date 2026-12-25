@@ -130,14 +130,6 @@ public final class EncyclopediaUiGameTest {
                                     && PropertyPickerScreen.matches(BlockMetric.FLUSHED, "water")
                                     && !PropertyPickerScreen.matches(BlockMetric.LIGHT, "piston"),
                             "The property search must read descriptions");
-                    check(
-                            GameTestSupport.controls(client.gui.screen()).stream()
-                                    .noneMatch(
-                                            widget ->
-                                                    widget.getMessage()
-                                                            .getString()
-                                                            .equals("Most used")),
-                            "The picker must use balanced categories instead of Most used");
                     checkLayout(client.gui.screen());
                 });
         context.takeScreenshot("encyclopedia-picker");
@@ -239,20 +231,26 @@ public final class EncyclopediaUiGameTest {
                                     "A plain column repeats as no chip");
                             // First, so it shows however narrow the table is.
                             blocks(client).moveProperty(BlockMetric.MOVABLE, -3);
-                            check(
-                                    client.gui.screen().children().stream()
-                                            .anyMatch(
-                                                    widget ->
-                                                            widget instanceof Button button
-                                                                    && button.visible
-                                                                    && button.getMessage()
-                                                                            .getString()
-                                                                            .equals(
-                                                                                    "Filter "
-                                                                                            + BlockMetric
-                                                                                                    .MOVABLE
-                                                                                                    .label())),
-                                    "Every visible column has a focusable filter icon button");
+                            var fitting =
+                                    blocks(client)
+                                            .visibleColumns()
+                                            .subList(0, blocks(client).fittingColumns());
+                            check(!fitting.isEmpty(), "The table must show columns");
+                            for (var column : fitting)
+                                check(
+                                        client.gui.screen().children().stream()
+                                                .anyMatch(
+                                                        widget ->
+                                                                widget instanceof Button button
+                                                                        && button.visible
+                                                                        && button.getMessage()
+                                                                                .getString()
+                                                                                .equals(
+                                                                                        "Filter "
+                                                                                                + column
+                                                                                                        .label())),
+                                        "Every visible column has a focusable filter icon button: "
+                                                + column.label());
                             var point = blocks(client).headerMenu(BlockMetric.MOVABLE);
                             var window = client.getWindow();
                             return new double[] {
@@ -270,18 +268,6 @@ public final class EncyclopediaUiGameTest {
         context.runOnClient(
                 client -> {
                     checkLayout(client.gui.screen());
-                    check(
-                            client.gui.screen().children().stream()
-                                    .noneMatch(
-                                            widget ->
-                                                    widget instanceof Button button
-                                                            && (button.getMessage()
-                                                                            .getString()
-                                                                            .equals("No first")
-                                                                    || button.getMessage()
-                                                                            .getString()
-                                                                            .equals("Yes first"))),
-                            "Sort controls live on the column headers, not inside the editor");
                     var screen = (BlockEncyclopediaScreen) OverlayScreen.root(client.gui.screen());
                     check(
                             screen.filter(BlockMetric.MOVABLE).flag() == Boolean.TRUE

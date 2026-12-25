@@ -492,7 +492,9 @@ final class BlockPropertyAuditGameTest {
         var exact = index.search("#logs", Map.of(), false);
         while (!exact.complete()) exact.advance();
         check(
-                exact.matches().stream().allMatch(match -> match.report().tags().contains("#logs")),
+                exact.matches().stream().anyMatch(match -> match.entry().block() == Blocks.OAK_LOG)
+                        && exact.matches().stream()
+                                .allMatch(match -> match.report().tags().contains("#logs")),
                 "#logs matches the tag named exactly that");
         // Every state reads every new value, and every block that needs a tool has one.
         var missing = new ArrayList<String>();

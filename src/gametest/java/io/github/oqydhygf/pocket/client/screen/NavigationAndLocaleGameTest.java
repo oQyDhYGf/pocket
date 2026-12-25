@@ -100,7 +100,8 @@ final class NavigationAndLocaleGameTest {
                                         .screen()
                                         .getNarrationMessage()
                                         .getString()
-                                        .contains("Isolated block"),
+                                        .contains(
+                                                "Isolated block with air neighbors, no block entity or entity context. Live-world values may differ. One block = 16 px."),
                                 "Activating context help must open its complete narrated explanation"));
         context.clickScreenButton("Done");
         context.runOnClient(
