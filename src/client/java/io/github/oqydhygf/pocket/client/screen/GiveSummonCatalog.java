@@ -30,7 +30,6 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
-import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -374,7 +373,7 @@ final class GiveSummonCatalog {
         }
         return new MobInfo(
                 sample,
-                new SummonOptions.Support(sample instanceof Mob, baby, sample instanceof Creeper),
+                new SummonOptions.Support(sample instanceof Mob, baby),
                 saved(level, sample));
     }
 

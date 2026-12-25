@@ -12,8 +12,8 @@ public final class SummonOptions {
     }
 
     /** What the chosen entity supports, so unsupported data is never written. */
-    public record Support(boolean mob, Baby baby, boolean chargeable) {
-        public static final Support NONE = new Support(false, Baby.NONE, false);
+    public record Support(boolean mob, Baby baby) {
+        public static final Support NONE = new Support(false, Baby.NONE);
     }
 
     private SummonOptions() {}

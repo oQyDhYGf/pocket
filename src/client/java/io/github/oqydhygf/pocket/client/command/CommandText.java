@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.client.command;
 
+import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -57,20 +58,10 @@ public final class CommandText {
         return parts;
     }
 
-    /** Brigadier's unquoted-string alphabet. */
-    public static boolean unquotedAllowed(char c) {
-        return c >= '0' && c <= '9'
-                || c >= 'A' && c <= 'Z'
-                || c >= 'a' && c <= 'z'
-                || c == '_'
-                || c == '-'
-                || c == '.'
-                || c == '+';
-    }
-
     /** Leaves simple words alone and double-quotes everything else, as Brigadier reads strings. */
     public static String quoteIfNeeded(String value) {
-        if (!value.isEmpty() && value.chars().allMatch(c -> unquotedAllowed((char) c)))
+        if (!value.isEmpty()
+                && value.chars().allMatch(c -> StringReader.isAllowedInUnquotedString((char) c)))
             return value;
         return quote(value);
     }

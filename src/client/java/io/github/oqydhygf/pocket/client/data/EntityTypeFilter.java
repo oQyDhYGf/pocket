@@ -33,10 +33,6 @@ public final class EntityTypeFilter {
         return types.isEmpty() || types.contains(typeId);
     }
 
-    public boolean contains(Entity entity) {
-        return types.contains(typeId(entity.getType()));
-    }
-
     public boolean matches(Entity entity) {
         return includes(typeId(entity.getType()));
     }

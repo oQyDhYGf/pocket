@@ -925,7 +925,7 @@ final class SelectorEditorScreen extends Screen {
         if (pending == null && !text.equals(previewed)) {
             previewed = text;
             if (draft != null && SelectorDraft.parse(text).isPresent() && !text.isEmpty()) {
-                pending = SelectorMatches.find(minecraft, draft.copy());
+                pending = SelectorMatches.find(minecraft, draft);
             } else {
                 matches = null;
                 updatePreviewText();

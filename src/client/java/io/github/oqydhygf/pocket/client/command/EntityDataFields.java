@@ -165,12 +165,7 @@ public final class EntityDataFields {
                     Map.entry("life", UiText.mark("Age (ticks)")),
                     Map.entry("crit", UiText.mark("Critical")),
                     Map.entry("pickup", UiText.mark("Pickup rule (0–2)")),
-                    Map.entry("ShowBottom", UiText.mark("Show base")),
-                    Map.entry("Saddle", UiText.mark("Saddled")),
-                    Map.entry("BoundX", UiText.mark("Bound X")),
-                    Map.entry("BoundY", UiText.mark("Bound Y")),
-                    Map.entry("BoundZ", UiText.mark("Bound Z")),
-                    Map.entry("LifeTicks", UiText.mark("Lifetime (ticks)")));
+                    Map.entry("ShowBottom", UiText.mark("Show base")));
 
     private EntityDataFields() {}
 

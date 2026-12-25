@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.client.command;
 
+import com.mojang.brigadier.StringReader;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -10,8 +11,6 @@ import java.util.Optional;
  * Option values keep their command syntax so unfamiliar values survive a round trip.
  */
 public final class SelectorDraft {
-    public static final List<String> HEADS = List.of("@p", "@a", "@r", "@s", "@e", "@n");
-
     public record Option(String key, boolean negated, String value) {
         String text() {
             return key + "=" + (negated ? "!" : "") + value;
@@ -47,7 +46,8 @@ public final class SelectorDraft {
             String value = piece.substring(equals + 1).strip();
             boolean negated = value.startsWith("!");
             if (negated) value = value.substring(1).strip();
-            if (key.isEmpty() || !key.chars().allMatch(c -> CommandText.unquotedAllowed((char) c)))
+            if (key.isEmpty()
+                    || !key.chars().allMatch(c -> StringReader.isAllowedInUnquotedString((char) c)))
                 return Optional.empty();
             draft.options.add(new Option(key, negated, value));
         }
@@ -97,12 +97,6 @@ public final class SelectorDraft {
         options.add(new Option(key, false, value));
     }
 
-    public SelectorDraft copy() {
-        SelectorDraft copy = new SelectorDraft(head);
-        copy.options.addAll(options);
-        return copy;
-    }
-
     /** A copy without options of these keys. */
     public SelectorDraft without(Collection<String> keys) {
         SelectorDraft copy = new SelectorDraft(head);
@@ -113,10 +107,5 @@ public final class SelectorDraft {
     public String text() {
         if (!usesSelector() || options.isEmpty()) return head;
         return head + "[" + String.join(",", options.stream().map(Option::text).toList()) + "]";
-    }
-
-    @Override
-    public String toString() {
-        return text();
     }
 }
