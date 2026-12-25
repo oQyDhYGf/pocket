@@ -112,7 +112,7 @@ The site in `site/` is static HTML, CSS and JavaScript. The Pages workflow publi
 To refresh the screenshots, use a graphical session and Pillow with WebP support. Export each run before starting the next one, since the client tests replace the screenshot folder.
 
 ```bash
-./gradlew runClientGameTest -PgameTests=encyclopedia,commands
+./gradlew runClientGameTest -PgameTests=settings,encyclopedia,commands,map
 python3 scripts/update_site_images.py
 ./gradlew runClientGameTest -PgameTests=site
 python3 scripts/update_site_images.py --lake
