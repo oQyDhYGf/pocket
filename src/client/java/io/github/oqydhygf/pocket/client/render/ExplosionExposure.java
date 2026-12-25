@@ -14,7 +14,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.gizmos.GizmoProperties;
@@ -50,6 +49,7 @@ final class ExplosionExposure {
         private String percentage;
         private String labelTemplate, labelText;
         private Appearance appearance;
+        private PreparedGizmo prepared;
 
         private record Appearance(
                 Vec3 origin,
@@ -59,8 +59,7 @@ final class ExplosionExposure {
                 float width,
                 String label,
                 int labelColor,
-                float labelScale,
-                PreparedGizmo gizmo) {}
+                float labelScale) {}
 
         Snapshot(String type, Vec3 entityPosition, Vec3 labelPosition, List<Sample> samples) {
             this.type = type;
@@ -105,16 +104,18 @@ final class ExplosionExposure {
             }
             int labelColor = ARGB.multiplyAlpha(settings.exposureLabelColor.get(), alpha);
             float labelScale = settings.exposureLabelScale.get().floatValue();
-            Appearance previous = appearance;
-            if (previous != null
-                    && previous.origin().equals(origin)
-                    && previous.exposedColor() == exposedColor
-                    && previous.blockedColor() == blockedColor
-                    && previous.size() == size
-                    && previous.width() == width
-                    && Objects.equals(previous.label(), label)
-                    && previous.labelColor() == labelColor
-                    && previous.labelScale() == labelScale) return previous.gizmo();
+            var current =
+                    new Appearance(
+                            origin,
+                            exposedColor,
+                            blockedColor,
+                            size,
+                            width,
+                            label,
+                            labelColor,
+                            labelScale);
+            if (current.equals(appearance)) return prepared;
+            appearance = current;
             var text =
                     label == null
                             ? null
@@ -123,7 +124,7 @@ final class ExplosionExposure {
                                     label,
                                     TextGizmo.Style.forColorAndCentered(labelColor)
                                             .withScale(labelScale));
-            var prepared =
+            prepared =
                     new PreparedGizmo(
                             List.of(
                                     new ExposureGizmo(
@@ -134,17 +135,6 @@ final class ExplosionExposure {
                                             width,
                                             size,
                                             text)));
-            appearance =
-                    new Appearance(
-                            origin,
-                            exposedColor,
-                            blockedColor,
-                            size,
-                            width,
-                            label,
-                            labelColor,
-                            labelScale,
-                            prepared);
             return prepared;
         }
     }
