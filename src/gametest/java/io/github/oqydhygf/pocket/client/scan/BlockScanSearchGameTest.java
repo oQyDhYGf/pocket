@@ -175,6 +175,8 @@ public final class BlockScanSearchGameTest implements FabricClientGameTest {
         } finally {
             context.runOnClient(
                     client -> {
+                        // Left behind when the test fails before renaming it back.
+                        PocketClient.scanPresets().delete(NAME + "-renamed");
                         if (original != null)
                             check(
                                     PocketClient.scanPresets().save(NAME, original),

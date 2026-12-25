@@ -141,17 +141,19 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                                     PocketClient.scans().markedCount() == 5
                                             && PocketClient.scans().contains(OUTSIDE),
                                     "A second scan must add marks and keep existing marks"));
+            var wool = new BlockPos(0, 15, 15);
             command(context, "pocket scan lime_wool ~ ~10 ~15 ~ ~10 ~15");
             done(context);
+            checkScansOf(context, wool, 1, "Relative coordinates must resolve");
             command(context, "pocket scan minecraft:lime_wool ^ ^10 ^15 ^ ^10 ^15");
             done(context);
+            checkScansOf(context, wool, 2, "Local coordinates must resolve");
             context.runOnClient(
                     client ->
                             check(
                                     PocketClient.scans().markedCount() == 6
-                                            && PocketClient.scans()
-                                                    .contains(new BlockPos(0, 15, 15)),
-                                    "Relative/local coordinates must resolve correctly without duplicating marks"));
+                                            && PocketClient.scans().contains(wool),
+                                    "A block found by two scans must be counted once"));
             for (String invalid :
                     new String[] {
                         "pocket scan missing_block",
@@ -739,6 +741,26 @@ public final class BlockScanGameTest implements FabricClientGameTest {
                     PocketClient.settings().scanColor.reset();
                 });
         new SavedScansGameTest().runTest(context);
+    }
+
+    /** Requires {@code count} scans of only {@code pos}, each with its block marked. */
+    private static void checkScansOf(
+            ClientGameTestContext context, BlockPos pos, int count, String message) {
+        context.runOnClient(
+                client ->
+                        check(
+                                PocketClient.scans().savedScans(client).stream()
+                                                .filter(
+                                                        scan ->
+                                                                BlockScanner.Bounds.between(
+                                                                                        pos, pos)
+                                                                                .equals(
+                                                                                        scan
+                                                                                                .bounds())
+                                                                        && scan.marks() == 1)
+                                                .count()
+                                        == count,
+                                message));
     }
 
     private static void command(ClientGameTestContext context, String command) {
