@@ -1120,6 +1120,7 @@ public final class MapClientService {
     /** Whether the server reported a chunk as not generated and it is not asked about yet. */
     public boolean reportedNotGenerated(String dim, int chunkX, int chunkZ) {
         return inBackoff(
+        voxelStream.forgetBackoffs();
                 notGeneratedUntilMillis.get(dim),
                 ChunkPos.pack(chunkX, chunkZ),
                 System.currentTimeMillis());

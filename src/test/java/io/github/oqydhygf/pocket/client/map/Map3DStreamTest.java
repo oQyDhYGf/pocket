@@ -139,6 +139,51 @@ final class Map3DStreamTest {
     }
 
     @Test
+    void chunksTheServerCouldNotAnswerAreAskedForAgain() throws Exception {
+        Map3DStream stream = new Map3DStream();
+        try {
+            long changed = ChunkPos.pack(0, 0);
+            long unexplored = ChunkPos.pack(1, 0);
+            int first =
+                    stream.registerInFlight(
+                            OVERWORLD, new long[] {changed, unexplored}, System.nanoTime());
+            stream.onVoxelResponse(
+                    response(
+                            OW,
+                            first,
+                            present(changed, singleBlock().encodeDeflated()),
+                            notGenerated(unexplored)));
+            awaitTrue(
+                    () -> {
+                        stream.prepareFrame(OVERWORLD, 0, 1, 0, 0, 1.0, 0.5, false, NO_SOURCE);
+                        return stream.stateAt(OVERWORLD, 0, 0, 0) == 1;
+                    });
+
+            // The first chunk changes out of view, and the server cannot read it just now.
+            stream.markStale(OVERWORLD, 0, 0);
+            int second = stream.registerInFlight(OVERWORLD, new long[] {changed}, 0L);
+            stream.onVoxelResponse(
+                    response(
+                            OW,
+                            second,
+                            new MapPayloads.VoxelEntry(
+                                    changed, SurfaceData.STATUS_UNAVAILABLE, new byte[0])));
+            stream.prepareFrame(OVERWORLD, 8, 8, 8, 8, 8.5, 8.5, false, NO_SOURCE);
+            stream.prepareFrame(OVERWORLD, 8, 8, 8, 8, 8.5, 8.5, false, NO_SOURCE);
+            stream.prepareFrame(OVERWORLD, 0, 1, 0, 0, 1.0, 0.5, true, NO_SOURCE);
+            assertEquals(0, stream.pendingVisibleCount(), "Neither is asked for yet");
+
+            // Reopening the map asks again; awaited already, so nothing is sent outside a game.
+            stream.forgetBackoffs();
+            stream.registerInFlight(OVERWORLD, new long[] {changed, unexplored}, System.nanoTime());
+            stream.prepareFrame(OVERWORLD, 0, 1, 0, 0, 1.0, 0.5, true, NO_SOURCE);
+            assertEquals(2, stream.pendingVisibleCount(), "Each chunk counts once");
+        } finally {
+            stream.close();
+        }
+    }
+
+    @Test
     void failingDecodesAndMeshBuildsDoNotLeaveChunksBusy() throws Exception {
         Map3DStream stream = new Map3DStream();
         try {

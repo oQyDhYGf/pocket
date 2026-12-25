@@ -315,7 +315,7 @@ public final class Map3DStream {
 
     /** Number of chunks in the current 3D view still awaiting voxels or meshes. */
     public int pendingVisibleCount() {
-        return lastMissingCount + inFlightChunks.size();
+        return lastMissingCount;
     }
 
     /**
@@ -466,10 +466,10 @@ public final class Map3DStream {
             }
             if (item.status() != SurfaceData.STATUS_PRESENT || item.compressedData().length == 0) {
                 // Unavailable on the server: back off instead of re-requesting every frame, and
-                // keep whatever (preview or stale mesh) is currently drawn.
+                // keep whatever (preview or stale mesh) is currently drawn. A stale chunk stays
+                // stale, so it is asked for again after the wait.
                 Entry entry = obtainEntry(key);
                 entry.retryAfterNanos = now + UNAVAILABLE_RETRY_NANOS;
-                clearStaleIfAnswered(entry);
                 continue;
             }
             // Inflate and unpack voxel data off the render thread to avoid frame stalls.
@@ -502,6 +502,16 @@ public final class Map3DStream {
             inFlightRequests.remove(payload.requestId());
         }
         evictIfNeeded();
+    }
+
+    /** Asks again about the chunks {@link MapClientService#forgetBackoffs} does. */
+    void forgetBackoffs() {
+        for (Entry entry : cache.values()) {
+            entry.retryAfterNanos = 0L;
+            if (!entry.notGenerated) continue;
+            entry.notGenerated = false;
+            entry.previewTried = false;
+        }
     }
 
     private void clearStaleIfAnswered(Entry entry) {
