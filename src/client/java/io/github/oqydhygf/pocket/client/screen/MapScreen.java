@@ -3388,7 +3388,7 @@ public final class MapScreen extends Screen {
     }
 
     private Waypoint waypointAt(List<Waypoint> here, double mx, double my) {
-        if (my < mapTop()) return null;
+        if (my < mapTop() || !markersShown()) return null;
         Waypoint best = null;
         double bestDist = Double.MAX_VALUE;
         for (Waypoint waypoint : here) {
@@ -3407,6 +3407,16 @@ public final class MapScreen extends Screen {
             }
         }
         return best;
+    }
+
+    /** Whether waypoints are drawn: not while the camera moves between the flat map and 3D. */
+    private boolean markersShown() {
+        return tilt3D <= RISE_START || markersAppear3D() > 0;
+    }
+
+    /** How opaque the 3D view's markers are: they appear once the camera has nearly settled. */
+    private float markersAppear3D() {
+        return (float) smoothstep(0.8, 1.0, rise());
     }
 
     /** Whether waypoint tiles float above their spots (the 3D view) or sit on them (2D). */
@@ -3528,8 +3538,7 @@ public final class MapScreen extends Screen {
             GuiGraphicsExtractor graphics, int top, List<Waypoint> here, Waypoint hovered) {
         if (here.isEmpty()) return;
         graphics.enableScissor(0, top, width, height);
-        // Tags appear once the camera has nearly settled into the 3D view.
-        float appear = (float) smoothstep(0.8, 1.0, rise());
+        float appear = markersAppear3D();
         for (Waypoint waypoint : here) {
             double[] pos = waypointScreenPos(waypoint);
             if (pos == null) continue;
@@ -3892,7 +3901,9 @@ public final class MapScreen extends Screen {
         keepTileAt(bx, bz);
         short surface = lookupSurfaceHeight(bx, bz);
         Integer y = surface == SurfaceData.NO_HEIGHT ? null : surface + 1;
+        // Under a roof, the level only knows the height of the roof itself.
         if (y == null
+                && !showCaverns()
                 && minecraft != null
                 && minecraft.player != null
                 && minecraft.level != null
@@ -3903,7 +3914,6 @@ public final class MapScreen extends Screen {
         return new Target(bx, y, bz);
     }
 
-                && !showCaverns()
     /**
      * View-projection of the 3D camera, relative to the focus point (matches the renderer). Shared
      * and only rebuilt when the camera moves, since every waypoint is projected with it each frame:
