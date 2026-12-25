@@ -239,11 +239,11 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
         context.runOnClient(
                 client ->
                         check(
-                                menu(client).command().contains("item_model=\"diamond\"")
-                                        || menu(client).command().contains("item_model"),
+                                menu(client).command().contains("item_model=\"diamond\""),
                                 "Icon sets the item's model: " + menu(client).command()));
         context.clickScreenButton("Reset");
     }
+
     /** The item form shows what a command already gave its item, and keeps what it cannot show. */
     private static void itemFormReadsTheItem(ClientGameTestContext context) {
         context.runOnClient(
@@ -296,7 +296,6 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
                             "What an item has by itself must not be turned off");
                 });
     }
-
 
     /** /give allows 100 stacks of the item as configured, so its stack size sets the limit. */
     private static void countFollowsStackSize(ClientGameTestContext context) {
@@ -418,9 +417,7 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
         context.getInput().resizeWindow(1280, 720);
         context.runOnClient(
                 client -> {
-                    check(
-                            EntityTypes.CREEPER != null && menu(client).canRun(),
-                            "The menu still works after resizing");
+                    check(menu(client).canRun(), "The menu still works after resizing");
                     client.gui.setScreen(null);
                 });
     }
