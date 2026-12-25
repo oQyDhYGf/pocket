@@ -84,7 +84,7 @@ final class ExplosionSources {
 
     void clear() {
         sources.clear();
-        indexed = false;
+        forgetIndex();
         expiredAt = rescannedAt = Long.MIN_VALUE;
     }
 
@@ -97,8 +97,14 @@ final class ExplosionSources {
     private void expire(long tick) {
         if (tick == expiredAt) return;
         expiredAt = tick;
-        if (sources.values().removeIf(source -> tick - source.tick() > RETAIN_TICKS))
-            indexed = false;
+        if (sources.values().removeIf(source -> tick - source.tick() > RETAIN_TICKS)) forgetIndex();
+    }
+
+    /** Empties the index, so it does not keep forgotten sources in memory. */
+    private void forgetIndex() {
+        indexed = false;
+        cells.clear();
+        wide.clear();
     }
 
     void remember(Entity entity, long tick) {
