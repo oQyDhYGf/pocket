@@ -49,6 +49,8 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -517,9 +519,10 @@ public final class Map3DRenderer extends PictureInPictureRenderer<Map3DRenderSta
     }
 
     /**
-     * Changes whenever a drawn player's position, rotation or pose does, or one enters or leaves
-     * the view, so the view redraws. Players out of view (anywhere else on a server) never cause a
-     * redraw. Only meaningful for an unchanged state, whose frustum is the last rendered one.
+     * Changes whenever a drawn player's position, rotation, pose or equipment does, or one enters
+     * or leaves the view, so the view redraws. Players out of view (anywhere else on a server)
+     * never cause a redraw. Only meaningful for an unchanged state, whose frustum is the last
+     * rendered one.
      */
     private long playersStamp(Map3DRenderState state) {
         ClientLevel level = Minecraft.getInstance().level;
@@ -538,6 +541,10 @@ public final class Map3DRenderer extends PictureInPictureRenderer<Map3DRenderSta
             h = h * 31 + Float.floatToIntBits(player.walkAnimation.position());
             h = h * 31 + Float.floatToIntBits(player.getAttackAnim(1.0F));
             h = h * 31 + player.getPose().ordinal();
+            h = h * 31 + player.getTicksUsingItem();
+            for (EquipmentSlot slot : EquipmentSlot.VALUES) {
+                h = h * 31 + ItemStack.hashItemAndComponents(player.getItemBySlot(slot));
+            }
         }
         return h;
     }
