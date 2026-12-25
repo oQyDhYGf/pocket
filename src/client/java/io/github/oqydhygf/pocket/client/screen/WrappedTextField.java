@@ -541,7 +541,13 @@ class WrappedTextField extends AbstractWidget {
     private void accept(Suggestion suggestion) {
         var range = suggestion.getRange();
         int end = Math.min(range.getEnd(), value.length());
-        value = value.substring(0, range.getStart()) + suggestion.getText() + value.substring(end);
+        String completed =
+                value.substring(0, range.getStart()) + suggestion.getText() + value.substring(end);
+        if (completed.length() > maxLength) {
+            popupOpen = false;
+            return;
+        }
+        value = completed;
         cursor = anchor = range.getStart() + suggestion.getText().length();
         invalidate();
         reveal();
