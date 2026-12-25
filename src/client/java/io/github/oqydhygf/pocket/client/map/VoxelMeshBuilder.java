@@ -834,10 +834,8 @@ public final class VoxelMeshBuilder {
                 int nz = z + (face == SOUTH ? 1 : face == NORTH ? -1 : 0);
                 int nb = face == NORTH ? north : face == SOUTH ? south : face == WEST ? west : east;
                 float distance = flowDistance(s, look, fluid, nb, nx, y, nz);
-                if (distance != 0.0f) {
-                    flowX += (nx - x) * distance;
-                    flowZ += (nz - z) * distance;
-                }
+                flowX += (nx - x) * distance;
+                flowZ += (nz - z) * distance;
             }
             if (flowX == 0.0f && flowZ == 0.0f) {
                 float[] still = fluid.still();
@@ -925,12 +923,8 @@ public final class VoxelMeshBuilder {
                 }
             }
             if (!render || look.fluidFaceOccluded(nb, face, Math.max(hh0, hh1))) continue;
-            float[] sprite = fluid.flowing();
-            boolean overlay = false;
-            if (fluid.overlay() != null && look.fluidOverlay(nb)) {
-                sprite = fluid.overlay();
-                overlay = true;
-            }
+            boolean overlay = fluid.overlay() != null && look.fluidOverlay(nb);
+            float[] sprite = overlay ? fluid.overlay() : fluid.flowing();
             float u0 = u(sprite, 0.0f);
             float u1 = u(sprite, 0.5f);
             float v01 = v(sprite, (1.0f - hh0) * 0.5f);
@@ -979,7 +973,7 @@ public final class VoxelMeshBuilder {
     // Coarse previews from the 2D surface
     // ---------------------------------------------------------------------------------------
 
-    /** Emits one axis-aligned box face with the full {@code uv} rectangle, CCW from outside. */
+    /** Emits one side of a box with the full {@code uv} rectangle, CCW from outside. */
     private static void emitBoxFace(
             Scratch s,
             Batch b,
@@ -994,18 +988,6 @@ public final class VoxelMeshBuilder {
             int rgba) {
         float u0 = uv[0], v0 = uv[1], u1 = uv[2], v1 = uv[3];
         switch (face) {
-            case UP -> {
-                s.putVertex(b, x0, y1, z0, u0, v0, rgba);
-                s.putVertex(b, x0, y1, z1, u0, v1, rgba);
-                s.putVertex(b, x1, y1, z1, u1, v1, rgba);
-                s.putVertex(b, x1, y1, z0, u1, v0, rgba);
-            }
-            case DOWN -> {
-                s.putVertex(b, x0, y0, z1, u0, v1, rgba);
-                s.putVertex(b, x0, y0, z0, u0, v0, rgba);
-                s.putVertex(b, x1, y0, z0, u1, v0, rgba);
-                s.putVertex(b, x1, y0, z1, u1, v1, rgba);
-            }
             case NORTH -> {
                 s.putVertex(b, x1, y1, z0, u0, v0, rgba);
                 s.putVertex(b, x1, y0, z0, u0, v1, rgba);
@@ -1104,17 +1086,13 @@ public final class VoxelMeshBuilder {
                                                 originZ + z)
                                         : 0xFFFFFFFF;
                     }
-                    int rgba = vertexColor(argb, FACE_SHADE[face]);
                     if (face == UP) {
                         int mask =
                                 previewOcclusion(
                                         packedColors, colorOff, heights, heightOff, x, z, h);
-                        if (mask == 0) {
-                            emitBoxFace(s, batch, UP, x, top - 1, z, x + 1, top, z + 1, uv, rgba);
-                        } else {
-                            emitPreviewTop(s, batch, x, top, z, uv, argb, mask);
-                        }
+                        emitPreviewTop(s, batch, x, top, z, uv, argb, mask);
                     } else {
+                        int rgba = vertexColor(argb, FACE_SHADE[face]);
                         // One block-tall segment at a time so textures are never stretched.
                         for (float segTop = top; segTop > bottom; segTop -= 1.0f) {
                             float segBottom = Math.max(bottom, segTop - 1.0f);
@@ -1166,7 +1144,7 @@ public final class VoxelMeshBuilder {
         float a11 = aoCorner(mask, 1, 1);
         float a10 = aoCorner(mask, 1, -1);
         float u0 = uv[0], v0 = uv[1], u1 = uv[2], v1 = uv[3];
-        // Same corners as emitBoxFace's top, split along the brighter diagonal.
+        // Split along the brighter diagonal.
         float[] xs = {x, x, x + 1, x + 1};
         float[] zs = {z, z + 1, z + 1, z};
         float[] us = {u0, u0, u1, u1};
