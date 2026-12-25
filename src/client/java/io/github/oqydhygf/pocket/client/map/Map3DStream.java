@@ -13,10 +13,12 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -544,35 +546,26 @@ public final class Map3DStream {
      * Meshes a batch of newly arrived chunks and their existing cached external neighbors once each
      * (never bumping dataVersion on siblings that arrived in the same batch).
      */
-    private void scheduleBatchWithNeighbors(
-            String dim, LongOpenHashSet arrived, LongOpenHashSet bordersChanged) {
-        LongOpenHashSet externalNeighbors = new LongOpenHashSet();
-        var it = bordersChanged.iterator();
-        while (it.hasNext()) {
-            long packed = it.nextLong();
-            int cx = ChunkPos.getX(packed);
-            int cz = ChunkPos.getZ(packed);
-            long[] dirs = {
+    private void scheduleBatchWithNeighbors(Set<ChunkKey> arrived, Set<ChunkKey> bordersChanged) {
+        Set<ChunkKey> externalNeighbors = new HashSet<>();
+        for (ChunkKey key : bordersChanged) {
+            int cx = ChunkPos.getX(key.chunkPos);
+            int cz = ChunkPos.getZ(key.chunkPos);
+            long[] around = {
                 ChunkPos.pack(cx - 1, cz),
                 ChunkPos.pack(cx + 1, cz),
                 ChunkPos.pack(cx, cz - 1),
                 ChunkPos.pack(cx, cz + 1)
             };
-            for (long nb : dirs) {
-                if (!arrived.contains(nb)) externalNeighbors.add(nb);
-            }
+            for (long pos : around) externalNeighbors.add(new ChunkKey(key.dimension, pos));
         }
-        var ait = arrived.iterator();
-        while (ait.hasNext()) {
-            scheduleMesh(dim, ait.nextLong());
-        }
-        var nit = externalNeighbors.iterator();
-        while (nit.hasNext()) {
-            long nb = nit.nextLong();
-            Entry entry = cache.get(new ChunkKey(dim, nb));
+        externalNeighbors.removeAll(arrived);
+        for (ChunkKey key : arrived) scheduleMesh(key.dimension, key.chunkPos);
+        for (ChunkKey key : externalNeighbors) {
+            Entry entry = cache.get(key);
             if (entry != null && entry.voxels != null) {
                 entry.dataVersion++;
-                scheduleMesh(dim, nb);
+                scheduleMesh(key.dimension, key.chunkPos);
             }
         }
     }
@@ -919,8 +912,8 @@ public final class Map3DStream {
     }
 
     private void applyReadyVoxels(long now) {
-        Map<String, LongOpenHashSet> arrivedByDim = null;
-        Map<String, LongOpenHashSet> bordersByDim = null;
+        Set<ChunkKey> arrived = new HashSet<>();
+        Set<ChunkKey> bordersChanged = new HashSet<>();
         ReadyVoxels ready;
         while ((ready = readyVoxels.poll()) != null) {
             Entry entry = ready.entry;
@@ -943,24 +936,12 @@ public final class Map3DStream {
                 entry.staleSinceNanos = now;
             }
             if (change == 0) continue;
-            if (arrivedByDim == null) {
-                arrivedByDim = new HashMap<>();
-                bordersByDim = new HashMap<>();
-            }
-            arrivedByDim
-                    .computeIfAbsent(ready.key.dimension, ignored -> new LongOpenHashSet())
-                    .add(ready.key.chunkPos);
-            LongOpenHashSet borders =
-                    bordersByDim.computeIfAbsent(
-                            ready.key.dimension, ignored -> new LongOpenHashSet());
-            if (change == 2) borders.add(ready.key.chunkPos);
+            arrived.add(ready.key);
+            if (change == 2) bordersChanged.add(ready.key);
         }
-        if (arrivedByDim != null) {
-            evictIfNeeded();
-            for (Map.Entry<String, LongOpenHashSet> e : arrivedByDim.entrySet()) {
-                scheduleBatchWithNeighbors(e.getKey(), e.getValue(), bordersByDim.get(e.getKey()));
-            }
-        }
+        if (arrived.isEmpty()) return;
+        evictIfNeeded();
+        scheduleBatchWithNeighbors(arrived, bordersChanged);
     }
 
     private void uploadReadyMeshes(long now) {
