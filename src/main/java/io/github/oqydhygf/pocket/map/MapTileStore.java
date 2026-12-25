@@ -373,6 +373,13 @@ public final class MapTileStore implements AutoCloseable {
     private long usedBytes;
     private long epoch;
     private boolean dimensionsDirty;
+
+    /** When saving the dimension list last failed, or null once that is being retried. */
+    private volatile @Nullable Long dimensionsFailedAtNanos;
+
+    // Writer thread only.
+    private boolean dimensionsFailureReported;
+
     private volatile boolean closed;
 
     public MapTileStore(
@@ -1524,12 +1531,18 @@ public final class MapTileStore implements AutoCloseable {
     }
 
     /**
-     * Requeues failed tile writes a few seconds after they failed (all of them when {@code now}),
-     * giving up after {@value #MAX_WRITE_ATTEMPTS} attempts.
+     * Requeues failed tile and dimension list writes a few seconds after they failed (all of them
+     * when {@code now}), giving up on a tile after {@value #MAX_WRITE_ATTEMPTS} attempts.
      */
     private void retryFailedWrites(boolean now) {
         if (closed) return;
         long nowNanos = System.nanoTime();
+        Long dimensionsFailedAt = dimensionsFailedAtNanos;
+        if (dimensionsFailedAt != null
+                && (now || nowNanos - dimensionsFailedAt >= WRITE_RETRY_DELAY_NANOS)) {
+            dimensionsFailedAtNanos = null;
+            dimensionsDirty = true;
+        }
         FailedWrite failed;
         while ((failed = failedWrites.peek()) != null
                 && (now || nowNanos - failed.failedAtNanos >= WRITE_RETRY_DELAY_NANOS)) {
@@ -1595,6 +1608,7 @@ public final class MapTileStore implements AutoCloseable {
     public CompletableFuture<Void> closeAsync() {
         if (closed) return CompletableFuture.completedFuture(null);
         drainCompleted();
+        if (dimensionsFailedAtNanos != null) dimensionsDirty = true;
         saveDirtyAsync(Integer.MAX_VALUE);
         Map<TileKey, List<PendingChunkOp>> remainingStashed =
                 stashedOps.isEmpty() ? Map.of() : new LinkedHashMap<>(stashedOps);
@@ -2053,8 +2067,15 @@ public final class MapTileStore implements AutoCloseable {
             for (String dim : dims) text.append(dim).append(System.lineSeparator());
             byte[] bytes = text.toString().getBytes(StandardCharsets.UTF_8);
             AtomicFiles.write(index, "dims-", ".txt.tmp", out -> out.write(bytes));
+            dimensionsFailureReported = false;
         } catch (IOException exception) {
-            warning.accept("Could not save the map's dimension list: " + exception.getMessage());
+            // Reported once: a disk that stays full would otherwise warn every few seconds.
+            if (!dimensionsFailureReported) {
+                dimensionsFailureReported = true;
+                warning.accept(
+                        "Could not save the map's dimension list: " + exception.getMessage());
+            }
+            dimensionsFailedAtNanos = System.nanoTime();
         }
     }
 

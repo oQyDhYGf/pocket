@@ -125,6 +125,25 @@ final class MapTileStoreRecoveryTest {
     }
 
     @Test
+    void failedDimensionListWriteIsRetried() throws Exception {
+        Path index = MapTileStore.worldDirectory(tempDir, "index-retry").resolve("dimensions.txt");
+        try (MapTileStore store = open("index-retry")) {
+            // A directory in the index's place makes saving it fail.
+            Path blocker = index.resolve("blocker");
+            Files.createDirectories(blocker);
+            store.putChunk(DIM, 0, 0, GRASS, 0, H64, 0, 1L);
+            store.flush();
+            store.flush();
+            assertEquals(1, warnings.size(), warnings.toString());
+
+            Files.delete(blocker);
+            Files.delete(index);
+            store.flush();
+            assertEquals(List.of(DIM), Files.readAllLines(index));
+        }
+    }
+
+    @Test
     void unreadableTileIsBackedUpBeforeItIsReplaced() throws Exception {
         try (MapTileStore store = open("broken")) {
             Path file = store.tilePath(DIM, 0, 0);
