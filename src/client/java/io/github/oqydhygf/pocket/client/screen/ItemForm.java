@@ -111,6 +111,13 @@ final class ItemForm {
             for (var entry : existing.entrySet())
                 enchantments.put(entry.getKey(), entry.getIntValue());
         }
+
+        /** Chooses what a spawn egg spawns, null for its own entity. */
+        void spawns(EntityType<?> type) {
+            if (spawnType == type) return;
+            spawnType = type;
+            spawn.changeType();
+        }
     }
 
     private ItemForm() {}
@@ -588,9 +595,9 @@ final class ItemForm {
                                                         screen,
                                                         UiText.component(
                                                                 "Choose what the egg spawns"),
-                                                        entry -> state.spawnType = entry.type())),
+                                                        entry -> state.spawns(entry.type()))),
                         () -> state.spawnType != null,
-                        () -> state.spawnType = null));
+                        () -> state.spawns(null)));
         Button edit =
                 PocketStyle.button(UiText.component("Edit entity…"), button -> editSpawn.run())
                         .build();

@@ -78,6 +78,15 @@ final class EntityForm {
         boolean hideParticles;
         final List<Passenger> passengers = new ArrayList<>();
 
+        /** Drops what is set for one kind of entity, which another kind may not have. */
+        void changeType() {
+            data.clear();
+            drafts.clear();
+            health = "";
+            attributes.clear();
+            equipment.clear();
+        }
+
         /** True while nothing has been set, so the entity keeps all of its defaults. */
         boolean blank() {
             return name.isBlank()
@@ -103,15 +112,6 @@ final class EntityForm {
 
     private EntityForm() {}
 
-    // ---- NBT ----
-
-    static CompoundTag nbt(
-            GiveSummonCatalog.MobInfo info, State state, HolderLookup.Provider registries) {
-        var support = info.support();
-        CompoundTag tag = new CompoundTag();
-        if (state.noAi && support.mob()) tag.putBoolean("NoAI", true);
-        if (state.invulnerable) tag.putBoolean("Invulnerable", true);
-        if (state.silent) tag.putBoolean("Silent", true);
     /** Whether the entity can use a slot once tamed: some only wear a saddle or armor then. */
     private static boolean canUseSlotTamed(LivingEntity living, EquipmentSlot slot) {
         if (living instanceof AbstractHorse horse && !horse.isTamed()) {
@@ -133,6 +133,15 @@ final class EntityForm {
         return living.canUseSlot(slot);
     }
 
+    // ---- NBT ----
+
+    static CompoundTag nbt(
+            GiveSummonCatalog.MobInfo info, State state, HolderLookup.Provider registries) {
+        var support = info.support();
+        CompoundTag tag = new CompoundTag();
+        if (state.noAi && support.mob()) tag.putBoolean("NoAI", true);
+        if (state.invulnerable) tag.putBoolean("Invulnerable", true);
+        if (state.silent) tag.putBoolean("Silent", true);
         if (state.noGravity) tag.putBoolean("NoGravity", true);
         if (state.glowing) tag.putBoolean("Glowing", true);
         if (state.persistent && support.mob()) tag.putBoolean("PersistenceRequired", true);
