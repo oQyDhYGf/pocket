@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
+import io.github.oqydhygf.pocket.text.TextLimit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -136,7 +137,7 @@ class WrappedTextField extends AbstractWidget {
 
     /** Replaces the text without notifying the responder, keeping the cursor where it fits. */
     void setValue(String text) {
-        if (text.length() > maxLength) text = text.substring(0, maxLength);
+        text = TextLimit.cut(text, maxLength);
         if (text.equals(value)) return;
         value = text;
         cursor = Math.min(cursor, value.length());
@@ -260,7 +261,7 @@ class WrappedTextField extends AbstractWidget {
         int start = Math.min(cursor, anchor), end = Math.max(cursor, anchor);
         int room = maxLength - (value.length() - (end - start));
         if (room <= 0 && !text.isEmpty()) return;
-        if (text.length() > room) text = text.substring(0, room);
+        text = TextLimit.cut(text, room);
         value = value.substring(0, start) + text + value.substring(end);
         cursor = anchor = start + text.length();
         changed();

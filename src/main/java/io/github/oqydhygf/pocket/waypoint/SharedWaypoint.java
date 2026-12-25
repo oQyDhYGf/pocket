@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.waypoint;
 
+import io.github.oqydhygf.pocket.text.TextLimit;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.Locale;
 import java.util.Objects;
@@ -80,15 +81,7 @@ public record SharedWaypoint(
 
     private static String sanitizeText(@Nullable String text, int maxLength, String fallback) {
         if (text != null) text = StringUtil.filterText(StringUtil.stripColor(text));
-        text = text == null || text.isBlank() ? fallback : text.strip();
-        if (text.length() > maxLength) {
-            int cut =
-                    Character.isHighSurrogate(text.charAt(maxLength - 1))
-                            ? maxLength - 1
-                            : maxLength;
-            text = text.substring(0, cut);
-        }
-        return text;
+        return TextLimit.cut(text == null || text.isBlank() ? fallback : text.strip(), maxLength);
     }
 
     public static int opaqueColor(int color) {

@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.sync;
 
 import io.github.oqydhygf.pocket.Pocket;
+import io.github.oqydhygf.pocket.text.TextLimit;
 import io.github.oqydhygf.pocket.visualization.ExplosionKind;
 import io.netty.buffer.Unpooled;
 import java.util.BitSet;
@@ -345,14 +346,8 @@ public final class SyncPayloads {
      */
     public record LootCondition(Kind kind, String value, String detail) {
         public LootCondition {
-            value = truncated(value);
-            detail = truncated(detail);
-        }
-
-        private static String truncated(String text) {
-            return text.length() <= MAX_CONDITION_TEXT
-                    ? text
-                    : text.substring(0, MAX_CONDITION_TEXT);
+            value = TextLimit.cut(value, MAX_CONDITION_TEXT);
+            detail = TextLimit.cut(detail, MAX_CONDITION_TEXT);
         }
 
         public enum Kind {
