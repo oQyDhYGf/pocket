@@ -64,14 +64,11 @@ final class GiveSummonCatalog {
 
     private static final Map<String, String> FALLBACK_ICONS =
             Map.ofEntries(
-                    Map.entry("ender_dragon", "dragon_head"),
-                    Map.entry("wither", "nether_star"),
                     Map.entry("giant", "zombie_head"),
                     Map.entry("mannequin", "player_head"),
                     Map.entry("illusioner", "bow"),
                     Map.entry("lightning_bolt", "lightning_rod"),
                     Map.entry("falling_block", "sand"),
-                    Map.entry("tnt", "tnt"),
                     Map.entry("item", "diamond"),
                     Map.entry("experience_orb", "experience_bottle"),
                     Map.entry("area_effect_cloud", "lingering_potion"),
@@ -88,10 +85,8 @@ final class GiveSummonCatalog {
                     Map.entry("wither_skull", "wither_skeleton_skull"),
                     Map.entry("shulker_bullet", "shulker_shell"),
                     Map.entry("llama_spit", "llama_spawn_egg"),
-                    Map.entry("wind_charge", "wind_charge"),
                     Map.entry("breeze_wind_charge", "wind_charge"),
-                    Map.entry("ominous_item_spawner", "ominous_trial_key"),
-                    Map.entry("firework_rocket", "firework_rocket"));
+                    Map.entry("ominous_item_spawner", "ominous_trial_key"));
 
     private static Level infoLevel;
     private static final Map<EntityType<?>, MobInfo> INFO = new HashMap<>();
@@ -251,8 +246,7 @@ final class GiveSummonCatalog {
                                                 : path.contains("piston")
                                                         ? "piston"
                                                         : "structure_void";
-        ItemStack stack = stack(item);
-        return stack.isEmpty() ? new ItemStack(Items.STRUCTURE_VOID) : stack;
+        return stack(item);
     }
 
     static List<Category> mobs(Minecraft client) {
@@ -460,9 +454,6 @@ final class GiveSummonCatalog {
     }
 
     private static ItemStack stack(String id) {
-        return BuiltInRegistries.ITEM
-                .getOptional(Identifier.withDefaultNamespace(id))
-                .map(ItemStack::new)
-                .orElse(ItemStack.EMPTY);
+        return new ItemStack(item(id));
     }
 }

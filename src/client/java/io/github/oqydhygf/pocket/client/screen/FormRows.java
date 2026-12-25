@@ -61,7 +61,6 @@ final class FormRows {
 
     /** The rows to show: everything except the contents of collapsed sections. */
     List<PocketList.Row> visible(List<PocketList.Row> rows) {
-        if (collapsed == null) return rows;
         List<PocketList.Row> shown = new ArrayList<>();
         boolean hidden = false;
         for (var row : rows) {
@@ -85,8 +84,7 @@ final class FormRows {
      */
     PocketList.Row section(
             String key, Component title, List<Button> actions, Supplier<Component> summary) {
-        boolean collapsible = collapsed != null;
-        boolean open = !collapsible || !collapsed.contains(key);
+        boolean open = !collapsed.contains(key);
         List<Button> shownActions = open ? actions : List.of();
         int reserved = 0;
         for (Button action : shownActions) reserved += action.getWidth() + PocketStyle.GAP;
@@ -99,41 +97,28 @@ final class FormRows {
                         CONTROL,
                         title,
                         button -> {
-                            if (!collapsible) return;
                             if (!collapsed.remove(key)) collapsed.add(key);
                             rebuild.run();
                         },
                         narration ->
-                                collapsible
-                                        ? UiText.component(
-                                                collapsed.contains(key)
-                                                        ? "Expand %s"
-                                                        : "Collapse %s",
-                                                title)
-                                        : title.copy()) {
+                                UiText.component(
+                                        collapsed.contains(key) ? "Expand %s" : "Collapse %s",
+                                        title)) {
                     @Override
                     protected void extractContents(
                             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
-                        if (collapsible && (isHovered() || keyboardFocused()))
-                            graphics.fill(
-                                    getX(),
-                                    getY(),
-                                    getRight(),
-                                    getBottom(),
-                                    PocketStyle.HOVER_WASH);
-                        if (keyboardFocused())
-                            graphics.outline(
-                                    getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
-                        int x = getX() + 2;
-                        if (collapsible) {
-                            PocketStyle.chevron(
-                                    graphics,
-                                    x + 3,
-                                    getY() + getHeight() / 2,
-                                    open,
-                                    isHovered() ? PocketStyle.TEXT : PocketStyle.MUTED);
-                            x += 12;
-                        }
+                        PocketStyle.hoverFrame(
+                                graphics,
+                                this,
+                                isHovered() || keyboardFocused(),
+                                keyboardFocused());
+                        PocketStyle.chevron(
+                                graphics,
+                                getX() + 5,
+                                getY() + getHeight() / 2,
+                                open,
+                                isHovered() ? PocketStyle.TEXT : PocketStyle.MUTED);
+                        int x = getX() + 14;
                         String note = summary.get().getString();
                         int noteWidth = note.isEmpty() ? 0 : font.width(note) + 8;
                         String text =
@@ -241,8 +226,7 @@ final class FormRows {
         return new PocketList.Row(
                         ROW,
                         List.of(button),
-                        row -> button.setRectangle(row.getWidth(), CONTROL, row.getX(), row.getY()),
-                        (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                        row -> button.setRectangle(row.getWidth(), CONTROL, row.getX(), row.getY()))
                 .withFocusKey(key);
     }
 
@@ -382,8 +366,7 @@ final class FormRows {
         return new PocketList.Row(
                         CONTROL + 1,
                         List.of(toggle),
-                        row -> toggle.setRectangle(row.getWidth(), CONTROL, row.getX(), row.getY()),
-                        (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                        row -> toggle.setRectangle(row.getWidth(), CONTROL, row.getX(), row.getY()))
                 .withFocusKey(key);
     }
 
@@ -415,8 +398,7 @@ final class FormRows {
             Component tooltip,
             List<Control> controls,
             int controlsWidth) {
-        List<AbstractWidget> widgets =
-                new ArrayList<>(controls.stream().map(Control::widget).toList());
+        List<AbstractWidget> widgets = controls.stream().map(Control::widget).toList();
         int height = CONTROL;
         for (AbstractWidget widget : widgets)
             if (widget instanceof WrappedTextField) height = Math.max(height, widget.getHeight());
@@ -562,7 +544,6 @@ final class FormRows {
             Component tooltip,
             IntSupplier value,
             IntConsumer set,
-            int min,
             int max,
             Component hint) {
         EditBox box = new PocketEditBox(font, 0, 0, 30, CONTROL, label);
@@ -579,7 +560,7 @@ final class FormRows {
                     }
                     try {
                         int parsed = Integer.parseInt(digits);
-                        if (parsed >= min && parsed <= max) {
+                        if (parsed >= 1 && parsed <= max) {
                             set.accept(parsed);
                             changed.run();
                         }
@@ -588,11 +569,11 @@ final class FormRows {
                     }
                 });
         Button minus =
-                PocketStyle.button(Component.literal("−"), button -> step(box, value, -1, min, max))
+                PocketStyle.button(Component.literal("−"), button -> step(box, value, -1, max))
                         .createNarration(n -> UiText.component("Decrease %s", label))
                         .build();
         Button plus =
-                PocketStyle.button(Component.literal("+"), button -> step(box, value, 1, min, max))
+                PocketStyle.button(Component.literal("+"), button -> step(box, value, 1, max))
                         .createNarration(n -> UiText.component("Increase %s", label))
                         .build();
         // A compact number: wide enough for its hint, not the whole row.
@@ -608,8 +589,8 @@ final class FormRows {
                         new Control(plus, CONTROL)));
     }
 
-    private static void step(EditBox box, IntSupplier value, int direction, int min, int max) {
-        int next = Math.clamp((long) value.getAsInt() + direction, Math.min(0, min), max);
+    private static void step(EditBox box, IntSupplier value, int direction, int max) {
+        int next = Math.clamp((long) value.getAsInt() + direction, 0, max);
         box.setValue(next == 0 ? "" : Integer.toString(next));
     }
 

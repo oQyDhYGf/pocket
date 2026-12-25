@@ -143,15 +143,11 @@ public final class GiveSummonScreen extends Screen {
 
     /**
      * The item editor for a command argument: the same grid and attributes as the give menu,
-     * starting from the item already in the command. {@code filter} is for item predicates.
+     * starting from the item already in the command.
      */
     static GiveSummonScreen pickItem(
-            Screen parent,
-            Component title,
-            String current,
-            boolean filter,
-            Consumer<String> accept) {
-        var screen = new GiveSummonScreen(parent, title, Pick.ITEM, filter, accept);
+            Screen parent, Component title, String current, Consumer<String> accept) {
+        var screen = new GiveSummonScreen(parent, title, Pick.ITEM, false, accept);
         var client = Minecraft.getInstance();
         try {
             var input =
@@ -454,8 +450,8 @@ public final class GiveSummonScreen extends Screen {
     }
 
     /**
-     * The command bar is as tall as the command needs (up to a quarter of the screen), and the
-     * panes above shrink to make room, so the whole command is always readable.
+     * The command bar is as tall as the command needs, up to about a sixth of the screen, and the
+     * panes above shrink to make room.
      */
     private void layoutBar() {
         int barWidth = bar.getWidth();
@@ -550,26 +546,20 @@ public final class GiveSummonScreen extends Screen {
                 });
     }
 
+    /** The entity {@code depth} riders up from the chosen one. */
+    private EntityForm.Passenger riderAt(int depth) {
+        var rider = new EntityForm.Passenger(rootType(), rootState());
+        for (int index : s.riderPath.subList(0, depth)) rider = rider.state().passengers.get(index);
+        return rider;
+    }
+
     /** The entity whose form is shown: the chosen one, or a rider of it. */
     private EntityType<?> currentType() {
-        EntityType<?> type = rootType();
-        EntityForm.State state = rootState();
-        for (int index : s.riderPath) {
-            if (index >= state.passengers.size()) break;
-            var rider = state.passengers.get(index);
-            type = rider.type();
-            state = rider.state();
-        }
-        return type;
+        return riderAt(s.riderPath.size()).type();
     }
 
     private EntityForm.State currentState() {
-        EntityForm.State state = rootState();
-        for (int index : s.riderPath) {
-            if (index >= state.passengers.size()) break;
-            state = state.passengers.get(index).state();
-        }
-        return state;
+        return riderAt(s.riderPath.size()).state();
     }
 
     private GiveSummonCatalog.MobInfo currentInfo() {
@@ -660,9 +650,7 @@ public final class GiveSummonScreen extends Screen {
         if (selected == null) return;
         trimRiderPath();
         if (editingEntity() && !s.riderPath.isEmpty()) {
-            EntityForm.State state = rootState();
-            for (int i = 0; i < s.riderPath.size() - 1; i++)
-                state = state.passengers.get(s.riderPath.get(i)).state();
+            EntityForm.State state = riderAt(s.riderPath.size() - 1).state();
             int index = s.riderPath.getLast();
             var rider = state.passengers.get(index);
             state.passengers.set(
@@ -890,7 +878,6 @@ public final class GiveSummonScreen extends Screen {
                                             "How many to give. More than a stack is split into several."),
                                     () -> s.count,
                                     value -> s.count = Math.max(1, value),
-                                    1,
                                     stack * 100,
                                     Component.literal("1")));
                 if (pick == null)
@@ -1135,14 +1122,7 @@ public final class GiveSummonScreen extends Screen {
 
     /** The name of the entity the open rider sits on. */
     private String riddenName() {
-        EntityType<?> type = rootType();
-        EntityForm.State state = rootState();
-        for (int i = 0; i < s.riderPath.size() - 1; i++) {
-            var rider = state.passengers.get(s.riderPath.get(i));
-            type = rider.type();
-            state = rider.state();
-        }
-        return type.getDescription().getString();
+        return riderAt(s.riderPath.size() - 1).type().getDescription().getString();
     }
 
     private ItemStack currentIcon() {

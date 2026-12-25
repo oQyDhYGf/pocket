@@ -133,8 +133,6 @@ final class EntityForm {
         return living.canUseSlot(slot);
     }
 
-    // ---- NBT ----
-
     static CompoundTag nbt(
             GiveSummonCatalog.MobInfo info, State state, HolderLookup.Provider registries) {
         var support = info.support();
@@ -261,8 +259,6 @@ final class EntityForm {
         };
     }
 
-    // ---- Rows ----
-
     static void rows(
             List<PocketList.Row> rows,
             FormRows form,
@@ -375,7 +371,6 @@ final class EntityForm {
                         null,
                         () -> state.fireSeconds,
                         value -> state.fireSeconds = value,
-                        1,
                         1638,
                         UiText.component("Off")));
 
@@ -487,7 +482,6 @@ final class EntityForm {
                                 "How long every chosen effect lasts. Blank lasts forever."),
                         () -> state.effectSeconds,
                         value -> state.effectSeconds = value,
-                        1,
                         1_000_000,
                         UiText.component("Forever")));
         rows.add(
@@ -515,7 +509,6 @@ final class EntityForm {
                                 if (level <= 0) state.effects.remove(effect);
                                 else state.effects.put(effect, level);
                             },
-                            1,
                             256,
                             UiText.component("Off")));
     }

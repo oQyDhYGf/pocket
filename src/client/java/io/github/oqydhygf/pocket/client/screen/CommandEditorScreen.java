@@ -13,7 +13,6 @@ import io.github.oqydhygf.pocket.text.UiText;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -244,18 +243,15 @@ public final class CommandEditorScreen extends Screen {
     }
 
     /**
-     * Replaces the command. Buttons pass {@code rebuild = false}: the rows then rebuild on the next
-     * tick, after the click that changed them has finished, so focus never lands on a removed row.
+     * Replaces the command. The rows rebuild on the next tick, after the click that changed them
+     * has finished, so focus never lands on a removed row.
      */
-    private void setCommand(String value, boolean rebuild) {
+    private void setCommand(String value) {
         command = value.length() > MAX_LENGTH ? value.substring(0, MAX_LENGTH) : value;
-        if (commandField != null && !commandField.value().equals(command)) {
-            commandField.setValue(command);
-        }
+        commandField.setValue(command);
         reparse();
         layoutTop();
-        if (rebuild) rebuildRows();
-        else rowsStale = true;
+        rowsStale = true;
     }
 
     /** Applies a value from a builder screen; it runs before this screen is shown again. */
@@ -415,7 +411,7 @@ public final class CommandEditorScreen extends Screen {
                             100,
                             PocketStyle.CONTROL_HEIGHT,
                             Component.literal(text),
-                            button -> setCommand(text, false),
+                            button -> setCommand(text),
                             narration -> narration.get()) {
                         @Override
                         protected void extractContents(
@@ -424,20 +420,7 @@ public final class CommandEditorScreen extends Screen {
                                 int mouseY,
                                 float delta) {
                             boolean hover = isHovered() || keyboardFocused();
-                            if (hover)
-                                graphics.fill(
-                                        getX(),
-                                        getY(),
-                                        getRight(),
-                                        getBottom(),
-                                        PocketStyle.HOVER_WASH);
-                            if (keyboardFocused())
-                                graphics.outline(
-                                        getX(),
-                                        getY(),
-                                        getWidth(),
-                                        getHeight(),
-                                        PocketStyle.SIGNAL);
+                            PocketStyle.hoverFrame(graphics, this, hover, keyboardFocused());
                             graphics.text(
                                     font, "/", getX() + 4, getY() + 5, PocketStyle.MUTED, false);
                             graphics.text(
@@ -575,8 +558,7 @@ public final class CommandEditorScreen extends Screen {
                                 list.getRowWidth(),
                                 fixed == 0
                                         ? List.of(PocketStyle.CONTROL_HEIGHT)
-                                        : List.of(fixed, PocketStyle.CONTROL_HEIGHT),
-                                1));
+                                        : List.of(fixed, PocketStyle.CONTROL_HEIGHT)));
         if (splice.pending)
             field.hint(
                     UiText.component(
@@ -719,8 +701,7 @@ public final class CommandEditorScreen extends Screen {
                                 button ->
                                         setCommand(
                                                 command.substring(0, structure.remainderStart())
-                                                        .stripTrailing(),
-                                                false))
+                                                        .stripTrailing()))
                         .quiet()
                         .tooltip(Tooltip.create(UiText.component("Remove the unrecognized text.")))
                         .createNarration(
@@ -732,7 +713,7 @@ public final class CommandEditorScreen extends Screen {
                         rest,
                         UiText.text("Unrecognized text"),
                         CommandEditorRows.flexWidth(
-                                list.getRowWidth(), List.of(PocketStyle.CONTROL_HEIGHT), 1));
+                                list.getRowWidth(), List.of(PocketStyle.CONTROL_HEIGHT)));
         return CommandEditorRows.field(
                 font,
                 UiText.component("Not recognized"),
@@ -817,7 +798,7 @@ public final class CommandEditorScreen extends Screen {
             rebuildRows();
             return;
         }
-        setCommand(command.substring(0, part.start()).stripTrailing(), false);
+        setCommand(command.substring(0, part.start()).stripTrailing());
         setFocused(commandField);
     }
 
@@ -883,7 +864,6 @@ public final class CommandEditorScreen extends Screen {
                                     this,
                                     UiText.component("Choose %s", slot.name()),
                                     slot.value(),
-                                    ArgumentKind.filter(slot.type()),
                                     accept);
                     case BLOCK ->
                             GiveSummonScreen.pickBlock(
@@ -959,8 +939,7 @@ public final class CommandEditorScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (commandField == null) return super.keyPressed(event);
-        boolean enter = event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER;
-        if (enter && focusedPartField() != null && !focusedPartField().popupVisible()) {
+        if (event.isConfirmation() && focusedPartField() != null) {
             rebuildRows();
             return true;
         }
@@ -1024,11 +1003,7 @@ public final class CommandEditorScreen extends Screen {
             Component state =
                     incomplete != null
                             ? incomplete
-                            : structure.executable()
-                                    ? UiText.component("Ready to run.")
-                                    : structure.empty()
-                                            ? null
-                                            : UiText.component("This command cannot run.");
+                            : structure.executable() ? UiText.component("Ready to run.") : null;
             if (state != null)
                 graphics.text(
                         font,
@@ -1039,8 +1014,6 @@ public final class CommandEditorScreen extends Screen {
                         false);
         }
         commandField.extractPopup(graphics, mouseX, mouseY);
-        PartField part = focusedPartField();
-        if (part != null) part.extractPopup(graphics, mouseX, mouseY);
     }
 
     @Override
@@ -1100,28 +1073,18 @@ public final class CommandEditorScreen extends Screen {
                     if (other != this && !other.pending && other.start >= end) other.start += shift;
             }
             length = value.length();
-            setCommand(updated, false);
+            setCommand(updated);
         }
     }
 
     /** An argument typed in place; it wraps long values, and rows rebuild once focus leaves. */
     private final class PartField extends WrappedTextField {
-        private final Splice splice;
-
         PartField(Splice splice, String value, String name, int width) {
             super(font, Component.literal(name));
-            this.splice = splice;
             lines(1, 5);
             maxLength(MAX_LENGTH);
             setValue(value);
-            setCursor(0, false);
             setHeight(Math.max(PocketStyle.CONTROL_HEIGHT, preferredHeight(width)));
-            colorizer(
-                    text -> {
-                        int[] colors = new int[text.length()];
-                        Arrays.fill(colors, PocketStyle.TEXT);
-                        return colors;
-                    });
             responder(splice::write);
         }
     }

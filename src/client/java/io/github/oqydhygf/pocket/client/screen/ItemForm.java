@@ -198,10 +198,7 @@ final class ItemForm {
         if (state.rarity > 0) stack.set(DataComponents.RARITY, Rarity.values()[state.rarity - 1]);
         if (state.enchantmentsEdited) {
             var enchantments = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
-            state.enchantments.forEach(
-                    (holder, level) -> {
-                        if (level > 0) enchantments.set(holder, level);
-                    });
+            state.enchantments.forEach(enchantments::set);
             stack.set(storedType(base), enchantments.toImmutable());
         }
         if (state.unbreakable) stack.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
@@ -326,8 +323,6 @@ final class ItemForm {
         return list;
     }
 
-    // ---- Rows ----
-
     static void rows(
             List<PocketList.Row> rows,
             FormRows form,
@@ -428,7 +423,6 @@ final class ItemForm {
                             UiText.component("Uses left before it breaks. Blank means new."),
                             () -> state.durability,
                             value -> state.durability = value,
-                            1,
                             65535,
                             UiText.component("%s (new)", max)));
             rows.add(
@@ -439,7 +433,6 @@ final class ItemForm {
                             UiText.component("Total uses when new."),
                             () -> state.maxDurability,
                             value -> state.maxDurability = value,
-                            1,
                             65535,
                             Component.literal(String.valueOf(max))));
         }
@@ -487,10 +480,7 @@ final class ItemForm {
                                                                                                 .getItem())
                                                                                 .toString())),
                         () -> !state.model.isBlank(),
-                        () -> {
-                            state.model = "";
-                            rebuild.run();
-                        }));
+                        () -> state.model = ""));
         if (base.is(DYEABLE) || base.has(DataComponents.DYED_COLOR))
             rows.add(
                     form.text(
@@ -565,7 +555,6 @@ final class ItemForm {
                             UiText.component("How many fit in one slot, up to 99."),
                             () -> state.maxStack,
                             value -> state.maxStack = value,
-                            1,
                             99,
                             Component.literal(String.valueOf(base.getMaxStackSize()))));
         rows.add(
@@ -576,7 +565,6 @@ final class ItemForm {
                         UiText.component("Extra levels anvils charge to repair or rename it."),
                         () -> state.repairCost,
                         value -> state.repairCost = value,
-                        1,
                         1000,
                         Component.literal("0")));
 
@@ -720,10 +708,7 @@ final class ItemForm {
                                 })
                         .build();
         // Typing a level edits in place, without a rebuild; Clear follows along.
-        Runnable levelsChanged =
-                () ->
-                        clear.active =
-                                state.enchantments.values().stream().anyMatch(level -> level > 0);
+        Runnable levelsChanged = () -> clear.active = !state.enchantments.isEmpty();
         levelsChanged.run();
         rows.add(
                 form.section(
@@ -731,10 +716,7 @@ final class ItemForm {
                         UiText.component("Enchantments"),
                         List.of(max, clear),
                         () -> {
-                            long set =
-                                    state.enchantments.values().stream()
-                                            .filter(level -> level > 0)
-                                            .count();
+                            int set = state.enchantments.size();
                             return set == 0 ? Component.empty() : UiText.component("%s set", set);
                         }));
         if (fitting.isEmpty())
@@ -783,7 +765,6 @@ final class ItemForm {
                     else state.enchantments.put(holder, level);
                     levelsChanged.run();
                 },
-                1,
                 255,
                 UiText.component("max %s", maxLevel));
     }
@@ -792,13 +773,11 @@ final class ItemForm {
             ItemStack base, State state, Holder<Enchantment> holder, boolean book) {
         int level = state.enchantments.getOrDefault(holder, 0);
         boolean conflict =
-                state.enchantments.entrySet().stream()
+                state.enchantments.keySet().stream()
                         .anyMatch(
-                                entry ->
-                                        entry.getValue() > 0
-                                                && !entry.getKey().equals(holder)
-                                                && !Enchantment.areCompatible(
-                                                        entry.getKey(), holder));
+                                other ->
+                                        !other.equals(holder)
+                                                && !Enchantment.areCompatible(other, holder));
         if (conflict) return PocketStyle.AMBER;
         if (level > 0)
             return holder.is(EnchantmentTags.CURSE) ? PocketStyle.RED : PocketStyle.SIGNAL;
@@ -812,15 +791,12 @@ final class ItemForm {
                         "Level 1–%s normally. Blank removes it.", holder.value().getMaxLevel());
         if (!book && !holder.value().canEnchant(base))
             text.append("\n").append(UiText.component("This item cannot normally have it."));
-        for (var entry : state.enchantments.entrySet())
-            if (entry.getValue() > 0
-                    && !entry.getKey().equals(holder)
-                    && !Enchantment.areCompatible(entry.getKey(), holder))
+        for (var other : state.enchantments.keySet())
+            if (!other.equals(holder) && !Enchantment.areCompatible(other, holder))
                 text.append("\n")
                         .append(
                                 UiText.component(
-                                        "Conflicts with %s.",
-                                        entry.getKey().value().description()));
+                                        "Conflicts with %s.", other.value().description()));
         if (holder.is(EnchantmentTags.CURSE))
             text.append("\n").append(UiText.component("A curse."));
         return text;

@@ -636,12 +636,11 @@ final class SelectorEditorScreen extends Screen {
             }
             case TYPE -> {
                 // The type shows with its icon; tags (#skeletons) show as written.
+                var id = Identifier.tryParse(option.value());
                 var type =
-                        Identifier.tryParse(option.value()) == null
+                        id == null
                                 ? null
-                                : BuiltInRegistries.ENTITY_TYPE
-                                        .getOptional(Identifier.tryParse(option.value()))
-                                        .orElse(null);
+                                : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
                 Button choose =
                         FormRows.entryButton(
                                 () ->
@@ -885,20 +884,11 @@ final class SelectorEditorScreen extends Screen {
         feedback.setMessage(error == null ? Component.empty() : error);
         feedback.visible = error != null;
         int top = 24, bottom = height - 30;
-        int feedbackHeight = feedback.visible ? 32 : 0;
-        if (wide) {
-            matchesY = top;
-            matchesHeight = bottom - top;
-            int formBottom = bottom - (feedback.visible ? feedbackHeight + 4 : 0);
-            form.setHeight(Math.max(30, formBottom - top));
-            feedback.setRectangle(formWidth, 32, left, formBottom + 4);
-        } else {
-            matchesHeight = Math.min(110, (bottom - top) / 3);
-            matchesY = bottom - matchesHeight;
-            int formBottom = matchesY - 6 - (feedback.visible ? feedbackHeight + 4 : 0);
-            form.setHeight(Math.max(30, formBottom - top));
-            feedback.setRectangle(formWidth, 32, left, formBottom + 4);
-        }
+        matchesHeight = wide ? bottom - top : Math.min(110, (bottom - top) / 3);
+        matchesY = bottom - matchesHeight;
+        int formBottom = (wide ? bottom : matchesY - 6) - (feedback.visible ? 36 : 0);
+        form.setHeight(Math.max(30, formBottom - top));
+        feedback.setRectangle(formWidth, 32, left, formBottom + 4);
         matchList.updateSizeAndPosition(
                 matchesWidth, Math.max(20, matchesHeight - 32), matchesX, matchesY + 30);
         preview.setRectangle(matchesWidth, 30, matchesX, matchesY);
@@ -1049,8 +1039,7 @@ final class SelectorEditorScreen extends Screen {
                                         List.of(button),
                                         row ->
                                                 button.setRectangle(
-                                                        row.getWidth(), 20, row.getX(), row.getY()),
-                                        (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                                        row.getWidth(), 20, row.getX(), row.getY()))
                                 .withFocusKey(match.reference()));
             }
         double scroll = matchList.scrollAmount();

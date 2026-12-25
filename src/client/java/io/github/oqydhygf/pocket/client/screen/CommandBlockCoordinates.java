@@ -91,10 +91,7 @@ public final class CommandBlockCoordinates {
         refresh();
         int room = Math.max(0, screen.height * 3 / 4 - 160);
         int maxLines = 1 + room / WrappedLines.LINE;
-        int lines = 1;
-        if (command instanceof WrapsLines wraps) {
-            lines = Math.clamp(wraps.pocket$neededLines(), 1, maxLines);
-        }
+        int lines = Math.clamp(((WrapsLines) command).pocket$neededLines(), 1, maxLines);
         int extra = (lines - 1) * WrappedLines.LINE;
         if (extra != grown) {
             grown = extra;

@@ -12,7 +12,6 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 /** Searchable single choice with icons; suggestions may arrive later from the server. */
 final class CommandValuePickerScreen extends Screen {
@@ -171,8 +170,7 @@ final class CommandValuePickerScreen extends Screen {
                                                     row.getWidth(),
                                                     rowHeight,
                                                     row.getX(),
-                                                    row.getY()),
-                                    (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                                                    row.getY()))
                             .withFocusKey(choice.value()));
         }
         list.populate(rows);
@@ -188,8 +186,7 @@ final class CommandValuePickerScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
-        if ((event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)
-                && search.isFocused()) {
+        if (event.isConfirmation() && search.isFocused()) {
             if (!visible.isEmpty()) choose(visible.getFirst().value());
             else if (allowTyped) choose(query.strip());
             return true;
@@ -276,10 +273,8 @@ final class CommandValuePickerScreen extends Screen {
             if (selected) {
                 graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.SIGNAL_TINT);
                 graphics.fill(getX(), getY(), getX() + 2, getBottom(), PocketStyle.SIGNAL);
-            } else if (hover)
-                graphics.fill(getX(), getY(), getRight(), getBottom(), PocketStyle.HOVER_WASH);
-            if (keyboard)
-                graphics.outline(getX(), getY(), getWidth(), getHeight(), PocketStyle.SIGNAL);
+            }
+            PocketStyle.hoverFrame(graphics, this, hover && !selected, keyboard);
             int textX = getX() + 7;
             boolean twoLines = described;
             int textY = getY() + (twoLines ? 5 : (getHeight() - 8) / 2);
@@ -298,7 +293,10 @@ final class CommandValuePickerScreen extends Screen {
                     FormRows.useful(choice.name(), Component.literal(choice.value()))
                             ? choice.value()
                             : "";
-            if (!described(choice) && id.isEmpty()) id = detail();
+            if (!described(choice)
+                    && id.isEmpty()
+                    && FormRows.useful(choice.name(), choice.detail()))
+                id = choice.detail().getString();
             int idWidth = id.isEmpty() ? 0 : Math.min(font.width(id), (getRight() - textX) / 2);
             String name =
                     PocketStyle.fit(
@@ -329,13 +327,6 @@ final class CommandValuePickerScreen extends Screen {
                         textY + 11,
                         PocketStyle.MUTED,
                         false);
-        }
-
-        /** The ID (or description) when it says more than the name does. */
-        private String detail() {
-            String detail = choice.detail().getString();
-            if (detail.isEmpty()) detail = choice.value();
-            return FormRows.useful(choice.name(), Component.literal(detail)) ? detail : "";
         }
     }
 }

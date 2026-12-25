@@ -38,12 +38,10 @@ final class CommandEditorRows {
         return field(font, label, detail, () -> labelColor, key, controls);
     }
 
-    /** The flexible width a field row gives its controls, for sizing wrapped fields. */
-    static int flexWidth(int rowWidth, List<Integer> fixedWidths, int flexible) {
-        int available = rowWidth - labelWidth(rowWidth);
+    /** The width a field row gives its one flexible control, for sizing wrapped fields. */
+    static int flexWidth(int rowWidth, List<Integer> fixedWidths) {
         int fixed = fixedWidths.stream().mapToInt(Integer::intValue).sum();
-        available -= fixed + Math.max(0, fixedWidths.size() + flexible - 1) * 4;
-        return flexible == 0 ? 0 : Math.max(16, available / flexible);
+        return Math.max(16, rowWidth - labelWidth(rowWidth) - fixed - fixedWidths.size() * 4);
     }
 
     /**
@@ -120,8 +118,7 @@ final class CommandEditorRows {
                                                 PocketStyle.CONTROL_HEIGHT,
                                                 row.getX() + i * (width + 4),
                                                 row.getY() + 2);
-                        },
-                        (row, graphics, mouseX, mouseY, hovered, delta) -> {})
+                        })
                 .withFocusKey(key);
     }
 

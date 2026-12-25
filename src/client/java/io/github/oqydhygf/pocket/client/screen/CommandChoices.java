@@ -61,38 +61,16 @@ final class CommandChoices {
         Component popular = UiText.component("Common");
         Component all = UiText.component("All commands");
         Component other = UiText.component("Other names");
-        for (String name : common)
-            if (names.contains(name))
-                choices.add(
-                        new Choice(
-                                name,
-                                Component.literal(name),
-                                ItemStack.EMPTY,
-                                0,
-                                Component.empty(),
-                                popular));
+        for (String name : common) if (names.contains(name)) choices.add(command(name, popular));
         List<String> rest = names.stream().filter(name -> !common.contains(name)).sorted().toList();
-        for (String name : rest)
-            if (plain(name))
-                choices.add(
-                        new Choice(
-                                name,
-                                Component.literal(name),
-                                ItemStack.EMPTY,
-                                0,
-                                Component.empty(),
-                                all));
-        for (String name : rest)
-            if (!plain(name))
-                choices.add(
-                        new Choice(
-                                name,
-                                Component.literal(name),
-                                ItemStack.EMPTY,
-                                0,
-                                Component.empty(),
-                                other));
+        for (String name : rest) if (plain(name)) choices.add(command(name, all));
+        for (String name : rest) if (!plain(name)) choices.add(command(name, other));
         return choices;
+    }
+
+    private static Choice command(String name, Component group) {
+        return new Choice(
+                name, Component.literal(name), ItemStack.EMPTY, 0, Component.empty(), group);
     }
 
     private static boolean plain(String name) {
