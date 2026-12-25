@@ -5,9 +5,7 @@ import io.github.oqydhygf.pocket.client.scan.ScanWorld.Area;
 import java.util.ArrayDeque;
 import java.util.BitSet;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.Block;
@@ -19,8 +17,7 @@ import net.minecraft.world.level.chunk.PalettedContainer;
 final class ScanWork {
     final ScanWorld world;
     final String scanId;
-    final Set<Block> blocks;
-    final Set<Block> immovableOnly;
+    ScanSelection selection;
 
     /** Registry IDs of the blocks searched for, looked up once rather than per match. */
     private final Map<Block, String> ids = new HashMap<>();
@@ -43,21 +40,11 @@ final class ScanWork {
             boolean notify) {
         this.world = world;
         this.scanId = scanId;
-        this.blocks = new HashSet<>(selection.blocks());
-        immovableOnly = selection.immovableOnly();
+        this.selection = selection;
         this.bounds = bounds;
         this.area = area;
         this.notify = notify;
         chunks = new ArrayDeque<>();
-    }
-
-    boolean matches(BlockState state) {
-        return blocks.contains(state.getBlock())
-                && (!immovableOnly.contains(state.getBlock()) || ScanBlockTags.immovable(state));
-    }
-
-    ScanSelection selection() {
-        return new ScanSelection(blocks, immovableOnly);
     }
 
     static final class Section {
@@ -105,7 +92,7 @@ final class ScanWork {
             int x = chunk.getPos().x(), z = chunk.getPos().z();
             if (scan.bounds != null && !scan.bounds.intersects(x << 4, y << 4, z << 4))
                 return CaptureResult.SKIPPED;
-            if (source[index].maybeHas(scan::matches)) {
+            if (source[index].maybeHas(scan.selection::matches)) {
                 long key = SectionPos.asLong(x, y, z);
                 PalettedContainer<BlockState> snapshot = source[index].getStates().copy();
                 work.sections.add(new Section(key, snapshot));
@@ -148,9 +135,9 @@ final class ScanWork {
             blockReads++;
             BlockState state = section.states.get(sx, sy, sz);
             Block block = state.getBlock();
-            if (!removed.get(index) && matches(state)) {
+            if (!removed.get(index) && selection.matches(state)) {
                 found.set(index);
-                if (immovableOnly.contains(block)) section.immovable.set(index);
+                if (selection.immovableOnly().contains(block)) section.immovable.set(index);
                 String id =
                         ids.computeIfAbsent(
                                 block, value -> BuiltInRegistries.BLOCK.getKey(value).toString());

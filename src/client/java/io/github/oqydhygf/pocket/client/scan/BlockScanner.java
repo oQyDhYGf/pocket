@@ -718,7 +718,7 @@ public final class BlockScanner {
         for (Area area : active.areas) {
             if (!active.inDimension(area.scanId, dimension)
                     || !area.bounds.containsChunk(x, z)
-                    || area.blocks.isEmpty()) continue;
+                    || area.selection.blocks().isEmpty()) continue;
             if (area.checked.contains(chunk.getPos().pack())
                     || area.inFlight.contains(chunk.getPos().pack())) continue;
             // One queued scan per area takes every chunk that loads, so crossing chunk borders
@@ -730,9 +730,7 @@ public final class BlockScanner {
                             .orElse(null);
             if (scan == null) {
                 if (scans.size() >= MAX_SCANS) return;
-                scan =
-                        new ScanWork(
-                                active, area.scanId, area.selection(), area.bounds, area, false);
+                scan = new ScanWork(active, area.scanId, area.selection, area.bounds, area, false);
                 scans.add(scan);
             }
             capture(scan, chunk);
@@ -770,8 +768,7 @@ public final class BlockScanner {
         active.areas.removeIf(area -> area.scanId.equals(id.scan) && area.ids.isEmpty());
         for (ScanWork scan : scans) {
             if (scan.world != active || !scan.scanId.equals(id.scan)) continue;
-            scan.blocks.removeIf(
-                    value -> BuiltInRegistries.BLOCK.getKey(value).toString().equals(block));
+            scan.selection = scan.selection.without(block);
             scan.chunks.forEach(
                     chunk ->
                             chunk.sections.forEach(
@@ -787,12 +784,12 @@ public final class BlockScanner {
                 task ->
                         task.scan.world == active
                                 && task.scan.scanId.equals(id.scan)
-                                && task.scan.blocks.isEmpty());
+                                && task.scan.selection.blocks().isEmpty());
         scans.removeIf(
                 scan ->
                         scan.world == active
                                 && scan.scanId.equals(id.scan)
-                                && scan.blocks.isEmpty());
+                                && scan.selection.blocks().isEmpty());
         active.persistence.changed();
         active.persistence.requestSave();
         pendingPreviewDirty = true;
@@ -1045,8 +1042,8 @@ public final class BlockScanner {
         for (ScanWork scan : scans) {
             if (scan.world == active
                     && active.inDimension(scan.scanId, dimension)
-                    && scan.matches(before)
-                    && (before.getBlock() != after.getBlock() || !scan.matches(after))) {
+                    && scan.selection.matches(before)
+                    && (before.getBlock() != after.getBlock() || !scan.selection.matches(after))) {
                 scan.removed.computeIfAbsent(key, ignored -> new BitSet(4096)).set(index);
             }
         }
@@ -1071,14 +1068,16 @@ public final class BlockScanner {
                                             scan.world == active
                                                     && active.inDimension(scan.scanId, dimension)
                                                     && scan.captured.containsKey(key)
-                                                    && scan.blocks.contains(
-                                                            scan.captured
-                                                                    .get(key)
-                                                                    .get(
-                                                                            pos.getX() & 15,
-                                                                            pos.getY() & 15,
-                                                                            pos.getZ() & 15)
-                                                                    .getBlock()));
+                                                    && scan.selection
+                                                            .blocks()
+                                                            .contains(
+                                                                    scan.captured
+                                                                            .get(key)
+                                                                            .get(
+                                                                                    pos.getX() & 15,
+                                                                                    pos.getY() & 15,
+                                                                                    pos.getZ() & 15)
+                                                                            .getBlock()));
         if (relevant)
             predictions.computeIfAbsent(key, ignored -> new HashMap<>()).putIfAbsent(index, before);
     }
@@ -1116,8 +1115,8 @@ public final class BlockScanner {
             if (captured == null) continue;
             Block original =
                     captured.get(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15).getBlock();
-            if (scan.blocks.contains(original)
-                    && (original != state.getBlock() || !scan.matches(state))) {
+            if (scan.selection.blocks().contains(original)
+                    && (original != state.getBlock() || !scan.selection.matches(state))) {
                 scan.removed.computeIfAbsent(key, ignored -> new BitSet(4096)).set(index);
             }
         }
@@ -1658,7 +1657,7 @@ public final class BlockScanner {
             maxZ = Math.max(maxZ, z);
         }
         long box = ((long) maxX - minX + 1) * ((long) maxZ - minZ + 1);
-        long perArea = 1L + scan.blocks.size() + scan.immovableOnly.size();
+        long perArea = 1L + scan.selection.blocks().size() + scan.selection.immovableOnly().size();
         int minY = DimensionType.MIN_Y;
         int maxY = DimensionType.MAX_Y;
         if (unfinished.size() * perArea <= perArea + box - unfinished.size()) {
@@ -1668,7 +1667,7 @@ public final class BlockScanner {
                 areas.add(
                         new Area(
                                 scan.scanId,
-                                scan.selection(),
+                                scan.selection,
                                 new Bounds(x, minY, z, x + 15, maxY, z + 15)));
             }
             return areas;
@@ -1682,7 +1681,7 @@ public final class BlockScanner {
         return List.of(
                 new Area(
                         scan.scanId,
-                        scan.selection(),
+                        scan.selection,
                         new Bounds(
                                 minX << 4,
                                 minY,
@@ -1717,7 +1716,7 @@ public final class BlockScanner {
                                             1
                                                     + area.ids.size()
                                                     + area.checked.size()
-                                                    + area.immovableOnly.size())
+                                                    + area.selection.immovableOnly().size())
                             .sum();
             long[] metadata = scan.world.metadataUsage();
             if (scan.world.source.storedEntries() + metadata[0] + entries >= entryLimit

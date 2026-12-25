@@ -92,8 +92,7 @@ final class ScanWorld {
     static final class Area {
         final String scanId;
         List<String> ids;
-        Set<Block> blocks;
-        Set<Block> immovableOnly;
+        ScanSelection selection;
         final Bounds bounds;
         final SnapshotChunks checked;
         final Set<Long> inFlight = new HashSet<>();
@@ -105,11 +104,10 @@ final class ScanWorld {
         Area(String scanId, ScanSelection selection, Bounds bounds, SnapshotChunks checked) {
             this.scanId = scanId;
             this.checked = checked;
-            this.blocks = selection.blocks();
-            immovableOnly = selection.immovableOnly();
+            this.selection = selection;
             this.bounds = bounds;
             ids =
-                    blocks.stream()
+                    selection.blocks().stream()
                             .map(block -> BuiltInRegistries.BLOCK.getKey(block).toString())
                             .sorted()
                             .toList();
@@ -119,22 +117,23 @@ final class ScanWorld {
             checked = new SnapshotChunks();
             scanId = saved.scanId();
             ids = saved.blocks();
-            Set<Block> resolved = new HashSet<>();
+            Set<Block> blocks = new HashSet<>(), immovableOnly = new HashSet<>();
             for (String id : ids) {
                 Identifier key = Identifier.tryParse(id);
-                if (key != null) BuiltInRegistries.BLOCK.getOptional(key).ifPresent(resolved::add);
+                if (key == null) continue;
+                BuiltInRegistries.BLOCK
+                        .getOptional(key)
+                        .ifPresent(
+                                block -> {
+                                    blocks.add(block);
+                                    if (saved.immovableOnly()
+                                            .contains(
+                                                    BuiltInRegistries.BLOCK
+                                                            .getKey(block)
+                                                            .toString())) immovableOnly.add(block);
+                                });
             }
-            blocks = Set.copyOf(resolved);
-            immovableOnly =
-                    blocks.stream()
-                            .filter(
-                                    block ->
-                                            saved.immovableOnly()
-                                                    .contains(
-                                                            BuiltInRegistries.BLOCK
-                                                                    .getKey(block)
-                                                                    .toString()))
-                            .collect(Collectors.toUnmodifiableSet());
+            selection = new ScanSelection(blocks, immovableOnly);
             bounds =
                     new Bounds(
                             saved.minX(),
@@ -148,19 +147,7 @@ final class ScanWorld {
 
         void removeType(String id) {
             ids = ids.stream().filter(value -> !value.equals(id)).toList();
-            blocks =
-                    blocks.stream()
-                            .filter(
-                                    block ->
-                                            !BuiltInRegistries.BLOCK
-                                                    .getKey(block)
-                                                    .toString()
-                                                    .equals(id))
-                            .collect(Collectors.toUnmodifiableSet());
-            immovableOnly =
-                    immovableOnly.stream()
-                            .filter(blocks::contains)
-                            .collect(Collectors.toUnmodifiableSet());
+            selection = selection.without(id);
         }
 
         ScanStore.PendingArea saved() {
@@ -177,12 +164,8 @@ final class ScanWorld {
                     filteredIds());
         }
 
-        ScanSelection selection() {
-            return new ScanSelection(blocks, immovableOnly);
-        }
-
         Set<String> filteredIds() {
-            return immovableOnly.stream()
+            return selection.immovableOnly().stream()
                     .map(block -> BuiltInRegistries.BLOCK.getKey(block).toString())
                     .filter(ids::contains)
                     .collect(Collectors.toUnmodifiableSet());
@@ -208,7 +191,11 @@ final class ScanWorld {
             for (String id : ids) bytes += ScanSnapshot.storedText(id);
         }
         for (Area area : areas) {
-            entries += 1 + area.ids.size() + area.checked.size() + area.immovableOnly.size();
+            entries +=
+                    1
+                            + area.ids.size()
+                            + area.checked.size()
+                            + area.selection.immovableOnly().size();
             bytes += ScanSnapshot.storedText(area.scanId) + 36 + 8L * area.checked.size();
             for (String id : area.ids) bytes += 2 * ScanSnapshot.storedText(id);
         }
