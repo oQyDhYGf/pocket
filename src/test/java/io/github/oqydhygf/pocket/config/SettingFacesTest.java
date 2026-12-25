@@ -46,17 +46,9 @@ class SettingFacesTest {
         assertEquals("All overlays", settings.exposureRays.prerequisite());
         assertEquals("All overlays", settings.trackerLineThickness.prerequisite());
         assertEquals("All overlays", settings.blockHitboxLineThickness.prerequisite());
-        assertEquals(
-                false,
-                settings.rangesActive()
-                        || settings.scansActive()
-                        || settings.blockHitboxesActive());
+        assertEquals(false, settings.rangesActive() || settings.blockHitboxesActive());
         settings.overlays.edit("true");
-        assertEquals(
-                true,
-                settings.rangesActive()
-                        && settings.scansActive()
-                        && settings.blockHitboxesActive());
+        assertEquals(true, settings.rangesActive() && settings.blockHitboxesActive());
         for (String tab : PocketSettings.CATEGORY_ORDER)
             // Projectiles and Encyclopedias hold choices with nothing to switch off.
             if (!tab.equals("Projectiles") && !tab.equals("Encyclopedias"))

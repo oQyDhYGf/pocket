@@ -1447,10 +1447,6 @@ public final class PocketSettings {
         return overlays.get() && entityTracker.get();
     }
 
-    public boolean scansActive() {
-        return overlays.get() && scans.get();
-    }
-
     public boolean blockHitboxesActive() {
         return overlays.get() && blockHitboxes.get();
     }
