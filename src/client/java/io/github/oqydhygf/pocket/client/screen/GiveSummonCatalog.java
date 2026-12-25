@@ -96,7 +96,9 @@ final class GiveSummonCatalog {
 
     private static Level infoLevel;
     private static final Map<EntityType<?>, MobInfo> INFO = new HashMap<>();
+    // The categories hold names in this language, to search and sort by.
     private static List<Category> mobCategories;
+    private static String mobLanguage;
 
     private GiveSummonCatalog() {}
 
@@ -256,7 +258,9 @@ final class GiveSummonCatalog {
 
     static List<Category> mobs(Minecraft client) {
         prepare(client);
-        if (mobCategories != null) return mobCategories;
+        String language = client.getLanguageManager().getSelected();
+        if (mobCategories != null && language.equals(mobLanguage)) return mobCategories;
+        mobLanguage = language;
         Map<String, List<Entry>> groups = new LinkedHashMap<>();
         for (String key : List.of("hostile", "animals", "water", "other", "objects"))
             groups.put(key, new ArrayList<>());
