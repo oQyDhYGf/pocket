@@ -248,26 +248,32 @@ public final class BlockScanner {
         return active == null ? null : active.persistence.failure();
     }
 
+    /** The color of a block in a scan: its own, or the outline color setting. */
     public int color(ScanId id, String block) {
-        ScanWorld world = worlds.get(id.world);
-        return world == null
-                ? settings.scanColor.get()
-                : world.colors
-                        .getOrDefault(id.scan, Map.of())
-                        .getOrDefault(block, settings.scanColor.get());
+        Integer own = ownColor(id, block);
+        return own == null ? settings.scanColor.get() : own;
     }
 
-    public void setColor(Minecraft client, ScanId id, String block, int color) {
+    /** The block's own color in a scan, or null while it follows the outline color setting. */
+    public @Nullable Integer ownColor(ScanId id, String block) {
+        ScanWorld world = worlds.get(id.world);
+        return world == null ? null : world.colors.getOrDefault(id.scan, Map.of()).get(block);
+    }
+
+    /** Gives a block its own color in a scan, or a null one to follow the outline color setting. */
+    public void setColor(Minecraft client, ScanId id, String block, @Nullable Integer color) {
         synchronize(client);
         if (active == null || !active.key.equals(id.world) || !active.scans.containsKey(id.scan))
             return;
-        boolean added = !active.colors.getOrDefault(id.scan, Map.of()).containsKey(block);
-        if (added && !hasRoomForColor()) return;
-        Integer previous =
-                active.colors
-                        .computeIfAbsent(id.scan, ignored -> new HashMap<>())
-                        .put(block, color);
-        if (Objects.equals(previous, color)) return;
+        Map<String, Integer> colors =
+                active.colors.computeIfAbsent(id.scan, ignored -> new HashMap<>());
+        if (Objects.equals(colors.get(block), color)) return;
+        if (color == null) {
+            colors.remove(block);
+        } else {
+            if (!colors.containsKey(block) && !hasRoomForColor()) return;
+            colors.put(block, color);
+        }
         active.source
                 .sections(id.scan, block)
                 .forEach(key -> geometry.add(new Geometry(active, id.scan, key)));

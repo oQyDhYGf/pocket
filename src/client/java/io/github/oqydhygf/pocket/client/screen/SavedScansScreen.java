@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -29,6 +30,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 /** A search library with an overview and per-block colors for each individual scan. */
@@ -713,10 +715,12 @@ public final class SavedScansScreen extends Screen {
         Setting<Integer> value =
                 Setting.color(
                         "scan.color", "Saved scans", "Outline color", "", settings.scanColor.get());
-        value.edit(Setting.colorHex(scanner.color(id, block)));
-        minecraft.gui.setScreen(
-                new ColorPickerScreen(
-                        this, value, () -> scanner.setColor(minecraft, id, block, value.get())));
+        openColorPicker(
+                value,
+                scanner.ownColor(id, block),
+                scanner.color(id, block),
+                settings.scanColor,
+                color -> scanner.setColor(minecraft, id, block, color));
     }
 
     private void openAreaColorPicker(ScanId id) {
@@ -727,8 +731,24 @@ public final class SavedScansScreen extends Screen {
                         "Area color",
                         "",
                         settings.scanAreaColor.get());
-        Integer initial = scanner.ownAreaColor(id);
-        int shown = scanner.areaColor(id);
+        openColorPicker(
+                value,
+                scanner.ownAreaColor(id),
+                scanner.areaColor(id),
+                settings.scanAreaColor,
+                color -> scanner.setAreaColor(minecraft, id, color));
+    }
+
+    /**
+     * Edits a color that follows {@code setting} while it is not set: {@code own} is what is set,
+     * if anything, and {@code apply} takes null to follow the setting.
+     */
+    private void openColorPicker(
+            Setting<Integer> value,
+            @Nullable Integer own,
+            int shown,
+            Setting<Integer> setting,
+            Consumer<@Nullable Integer> apply) {
         value.edit(Setting.colorHex(shown));
         // The picker reports Cancel and Reset as changes too: back at the color it opened with,
         // the scan keeps what it had; at the setting's color, it follows the setting again.
@@ -738,11 +758,8 @@ public final class SavedScansScreen extends Screen {
                         value,
                         () -> {
                             int color = value.get();
-                            Integer own =
-                                    color == shown
-                                            ? initial
-                                            : color == settings.scanAreaColor.get() ? null : color;
-                            scanner.setAreaColor(minecraft, id, own);
+                            if (color == shown) apply.accept(own);
+                            else apply.accept(color == setting.get() ? null : (Integer) color);
                         }));
     }
 
