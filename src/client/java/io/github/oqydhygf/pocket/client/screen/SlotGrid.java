@@ -161,7 +161,7 @@ final class SlotGrid extends AbstractWidget {
         }
         if (hovered >= 0) {
             var entry = entries.get(hovered);
-            if (entry.type() == null)
+            if (!entry.stack().isEmpty())
                 graphics.setTooltipForNextFrame(font, entry.stack(), mouseX, mouseY);
             else
                 graphics.setComponentTooltipForNextFrame(

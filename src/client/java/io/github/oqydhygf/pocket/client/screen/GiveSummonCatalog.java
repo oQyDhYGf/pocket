@@ -222,8 +222,8 @@ final class GiveSummonCatalog {
 
     private static Entry blockEntry(Block block) {
         String id = blockId(block);
-        ItemStack icon = new ItemStack(block.asItem());
-        if (icon.isEmpty()) icon = blockFallback(block);
+        ItemStack own = new ItemStack(block.asItem());
+        ItemStack icon = own.isEmpty() ? blockFallback(block) : own;
         Component name = block.getName();
         return new Entry(
                 id,
@@ -231,7 +231,7 @@ final class GiveSummonCatalog {
                 name,
                 id,
                 (name.getString() + " " + id).toLowerCase(Locale.ROOT),
-                icon,
+                own,
                 null);
     }
 
