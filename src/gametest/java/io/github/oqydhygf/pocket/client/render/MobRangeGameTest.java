@@ -3,6 +3,7 @@ package io.github.oqydhygf.pocket.client.render;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.check;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.createWorld;
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.prepareGround;
+import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.setting;
 import static io.github.oqydhygf.pocket.client.render.BlockRangeGameTest.checkSearchBoxes;
 
 import io.github.oqydhygf.pocket.client.PocketClient;
@@ -217,24 +218,15 @@ public final class MobRangeGameTest implements FabricClientGameTest {
             for (boolean expanded : List.of(false, true)) {
                 PocketClient.settings().expandedSearch.edit(Boolean.toString(expanded));
                 var collector = new SimpleGizmoCollector();
-                Vec3 interpolation = new Vec3(0.35, 0.2, -0.4);
+                // Summoned mobs stand mid-block, so this only crosses the north side.
+                Vec3 interpolation = new Vec3(0.35, 0.2, -0.6);
                 try (var ignored = Gizmos.withCollector(collector)) {
                     overlays.beginSectionFrame(
                             client.gameRenderer.mainCamera().position(), box -> true);
                     overlays.drawMobRange(range, interpolation);
                 }
                 var submitted = collector.drainGizmos();
-                Vec3 translatedPosition = entity.position().add(interpolation);
-                Vec3 translation =
-                        range.blockAligned()
-                                ? new Vec3(
-                                        Math.floor(translatedPosition.x)
-                                                - entity.blockPosition().getX(),
-                                        Math.floor(translatedPosition.y)
-                                                - entity.blockPosition().getY(),
-                                        Math.floor(translatedPosition.z)
-                                                - entity.blockPosition().getZ())
-                                : interpolation;
+                Vec3 translation = range.blockAligned() ? new Vec3(0, 0, -1) : interpolation;
                 checkSearchBoxes(
                         submitted,
                         range.boxes().stream().map(box -> box.move(translation)).toList(),
@@ -613,10 +605,6 @@ public final class MobRangeGameTest implements FabricClientGameTest {
     }
 
     private static void enable(String suffix, boolean value) {
-        PocketClient.settings().store.settings().stream()
-                .filter(setting -> setting.key().equals("ranges.entities." + suffix))
-                .findFirst()
-                .orElseThrow()
-                .edit(Boolean.toString(value));
+        setting("ranges.entities." + suffix).edit(Boolean.toString(value));
     }
 }
