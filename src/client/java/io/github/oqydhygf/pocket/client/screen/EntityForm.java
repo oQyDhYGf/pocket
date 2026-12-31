@@ -1,6 +1,7 @@
 package io.github.oqydhygf.pocket.client.screen;
 
 import io.github.oqydhygf.pocket.client.command.EntityDataFields;
+import io.github.oqydhygf.pocket.client.command.OptionalData;
 import io.github.oqydhygf.pocket.client.command.SummonOptions;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
@@ -8,9 +9,10 @@ import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.function.DoubleFunction;
 import java.util.function.IntConsumer;
+import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -18,9 +20,7 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.FloatTag;
@@ -29,17 +29,17 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
 /**
@@ -70,6 +70,11 @@ final class EntityForm {
         int fireSeconds;
         final Map<String, Tag> data = new LinkedHashMap<>();
         final Map<String, String> drafts = new LinkedHashMap<>();
+        final String[] motion = {"", "", ""}, rotation = {"", ""};
+
+        /** The size of a dropped item's stack; 0 = one. */
+        int itemCount;
+
         String health = "";
         final Map<Holder<Attribute>, String> attributes = new LinkedHashMap<>();
         final Map<EquipmentSlot, ItemStack> equipment = new EnumMap<>(EquipmentSlot.class);
@@ -82,6 +87,7 @@ final class EntityForm {
         void changeType() {
             data.clear();
             drafts.clear();
+            itemCount = 0;
             health = "";
             attributes.clear();
             equipment.clear();
@@ -102,6 +108,7 @@ final class EntityForm {
                     && !baby
                     && fireSeconds == 0
                     && data.isEmpty()
+                    && Stream.of(motion, rotation).flatMap(Stream::of).allMatch(String::isBlank)
                     && health.isBlank()
                     && attributes.values().stream().allMatch(String::isBlank)
                     && equipment.isEmpty()
@@ -164,6 +171,15 @@ final class EntityForm {
                     Tag original = info.saved().get(key);
                     if (original == null || !original.equals(value)) tag.put(key, value);
                 });
+        if (state.itemCount > 1 && tag.get("Item") instanceof CompoundTag item) {
+            CompoundTag stack = item.copy();
+            stack.putInt("count", state.itemCount);
+            tag.put("Item", stack);
+        }
+        ListTag motion = numbers(state.motion, DoubleTag::valueOf);
+        if (motion != null) tag.put("Motion", motion);
+        ListTag rotation = numbers(state.rotation, value -> FloatTag.valueOf((float) value));
+        if (rotation != null) tag.put("Rotation", rotation);
         if (info.living() != null) {
             ListTag attributes = new ListTag();
             Double maxHealth = null;
@@ -238,7 +254,7 @@ final class EntityForm {
     }
 
     /** {@code "minecraft:diamond_sword"} reads the same as {@code "diamond_sword"}. */
-    private static Tag shortenIds(Tag tag) {
+    static Tag shortenIds(Tag tag) {
         return switch (tag) {
             case StringTag string when string.value().matches("minecraft:[a-z0-9_./-]+") ->
                     StringTag.valueOf(string.value().substring("minecraft:".length()));
@@ -585,7 +601,7 @@ final class EntityForm {
         }
     }
 
-    /** The entity's own saved fields, such as a creeper's fuse or a slime's size. */
+    /** The entity's own saved fields, such as a creeper's fuse or a projectile's owner. */
     private static void dataRows(
             List<PocketList.Row> rows,
             FormRows form,
@@ -594,120 +610,85 @@ final class EntityForm {
             GiveSummonCatalog.MobInfo info,
             State state,
             HolderLookup.Provider registries) {
-        var fields = EntityDataFields.fields(info.saved());
-        if (fields.isEmpty()) return;
-        rows.add(
-                form.heading(
-                        "Data", UiText.component("%s data", type.getDescription().getString())));
+        if (info.sample() == null) return;
         String path = BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath();
-        for (var field : fields) {
-            String key = field.key();
-            Component label = Component.literal(UiText.text(EntityDataFields.label(key)));
-            Tag current = state.data.getOrDefault(key, field.original());
-            switch (field.kind()) {
-                case TOGGLE ->
-                        rows.add(
-                                form.toggle(
-                                        "data:" + key,
-                                        label,
-                                        Component.literal(key),
-                                        () ->
-                                                state.data.getOrDefault(key, field.original())
-                                                                instanceof ByteTag value
-                                                        && value.byteValue() != 0,
-                                        () -> {
-                                            boolean on =
-                                                    state.data.getOrDefault(key, field.original())
-                                                                    instanceof ByteTag value
-                                                            && value.byteValue() != 0;
-                                            state.data.put(key, ByteTag.valueOf(!on));
-                                        }));
-                case NUMBER -> {
-                    String draft =
-                            state.drafts.getOrDefault(key, EntityDataFields.display(current));
-                    EditBox box =
-                            form.textBox(
-                                    label,
-                                    draft,
-                                    24,
-                                    value -> {
-                                        state.drafts.put(key, value);
-                                        Tag parsed =
-                                                EntityDataFields.parse(field.original(), value);
-                                        if (parsed != null) state.data.put(key, parsed);
-                                        else state.data.remove(key);
-                                    });
-                    rows.add(
-                            form.labeled(
-                                    "data:" + key,
-                                    label,
-                                    () ->
-                                            state.data.containsKey(key)
-                                                            && !state.data
-                                                                    .get(key)
-                                                                    .equals(field.original())
-                                                    ? PocketStyle.TEXT
-                                                    : PocketStyle.MUTED,
-                                    Component.literal(key),
-                                    List.of(FormRows.Control.flex(box))));
-                }
-                case TEXT -> {
-                    var choices = registryChoices(registries, path, key);
-                    if (!choices.isEmpty()) {
-                        String value = ((StringTag) current).value();
-                        Button pick =
-                                CategoryDropdownScreen.button(
-                                        screen,
-                                        EntityDataFields.label(key),
-                                        choices,
-                                        choices.contains(value) ? value : choices.getFirst(),
-                                        chosen -> state.data.put(key, StringTag.valueOf(chosen)),
-                                        0,
-                                        0,
-                                        60);
-                        rows.add(
-                                form.labeled(
-                                        "data:" + key,
-                                        label,
-                                        Component.literal(key),
-                                        List.of(FormRows.Control.flex(pick))));
-                    } else {
-                        EditBox box =
-                                form.textBox(
-                                        label,
-                                        ((StringTag) current).value(),
-                                        200,
-                                        text -> state.data.put(key, StringTag.valueOf(text)));
-                        rows.add(
-                                form.labeled(
-                                        "data:" + key,
-                                        label,
-                                        Component.literal(key),
-                                        List.of(FormRows.Control.flex(box))));
-                    }
-                }
-            }
+        var data = new DataFieldRows(form, screen, path, state.data, state.drafts, registries);
+        var optional = OptionalData.of(info.sample());
+        var fields = EntityDataFields.fields(info.saved(), optional);
+        if (!fields.isEmpty()) {
+            rows.add(
+                    form.heading(
+                            "Data",
+                            UiText.component("%s data", type.getDescription().getString())));
+            data.add(rows, fields);
+            if (type == EntityTypes.ITEM)
+                rows.add(
+                        form.stepper(
+                                "item_count",
+                                UiText.component("Item count"),
+                                () -> PocketStyle.MUTED,
+                                UiText.component("How many of the chosen item are in the stack."),
+                                () -> state.itemCount,
+                                value -> state.itemCount = value,
+                                Item.ABSOLUTE_MAX_STACK_SIZE,
+                                Component.literal("1")));
         }
+        rows.add(form.heading("Motion", UiText.component("Motion and rotation")));
+        rows.add(
+                numbers(
+                        form,
+                        "motion",
+                        UiText.component("Motion"),
+                        UiText.component(
+                                "Starting speed along X, Y and Z in blocks per tick, up to 10 each."),
+                        List.of("X", "Y", "Z"),
+                        state.motion));
+        rows.add(
+                numbers(
+                        form,
+                        "rotation",
+                        UiText.component("Rotation"),
+                        UiText.component(
+                                "Yaw and pitch in degrees. Yaw 0 faces south, pitch 90 faces down."),
+                        List.of(UiText.text("Yaw"), UiText.text("Pitch")),
+                        state.rotation));
+        rows.add(form.heading("Advanced", UiText.component("Advanced data")));
+        data.add(rows, EntityDataFields.general(info.saved(), optional));
     }
 
-    /** IDs from a registry named after the entity and field, such as {@code pig_variant}. */
-    private static List<String> registryChoices(
-            HolderLookup.Provider registries, String entity, String key) {
-        String suffix = key.toLowerCase(Locale.ROOT);
-        for (String name : List.of(entity + "_" + suffix, suffix)) {
-            Identifier id = Identifier.tryParse("minecraft:" + name);
-            if (id == null) continue;
-            ResourceKey<? extends Registry<Object>> registry = ResourceKey.createRegistryKey(id);
-            var lookup = registries.lookup(registry);
-            if (lookup.isEmpty()) continue;
-            List<String> values = new ArrayList<>();
-            lookup.get()
-                    .listElementIds()
-                    .forEach(element -> values.add(element.identifier().toString()));
-            values.sort(String::compareTo);
-            if (!values.isEmpty()) return values;
+    /** One row of number fields, each named in its hint. */
+    private static PocketList.Row numbers(
+            FormRows form,
+            String key,
+            Component label,
+            Component tooltip,
+            List<String> names,
+            String[] values) {
+        List<FormRows.Control> controls = new ArrayList<>();
+        for (int i = 0; i < values.length; i++) {
+            int index = i;
+            EditBox box =
+                    form.textBox(
+                            Component.literal(label.getString() + " " + names.get(i)),
+                            values[i],
+                            16,
+                            value -> values[index] = value);
+            box.setHint(Component.literal(names.get(i)));
+            controls.add(FormRows.Control.flex(box));
         }
-        return List.of();
+        return form.labeled(key, label, tooltip, controls);
+    }
+
+    /** The numbers typed, blank ones as zero; null when none are. */
+    private static ListTag numbers(String[] values, DoubleFunction<Tag> tag) {
+        ListTag list = new ListTag();
+        boolean set = false;
+        for (String text : values) {
+            Double value = FormRows.parseDouble(text);
+            set |= value != null;
+            list.add(tag.apply(value == null ? 0 : value));
+        }
+        return set ? list : null;
     }
 
     static Component slotName(EquipmentSlot slot) {

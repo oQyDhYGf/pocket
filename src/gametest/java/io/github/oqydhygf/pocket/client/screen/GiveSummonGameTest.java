@@ -2,8 +2,12 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.oqydhygf.pocket.client.command.CommandCoordinates;
+import io.github.oqydhygf.pocket.client.command.EntityDataFields;
+import io.github.oqydhygf.pocket.client.command.OptionalData;
 import io.github.oqydhygf.pocket.client.gametest.GameTestSupport;
+import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -16,19 +20,26 @@ import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.StringTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.util.Unit;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.spider.Spider;
 import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
+import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.AABB;
 import org.lwjgl.glfw.GLFW;
 
@@ -50,7 +61,9 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
             giveItem(context, game);
             itemFormReadsTheItem(context);
             countFollowsStackSize(context);
+            optionalData(context);
             summonEntities(context, game);
+            summonOwnedArrow(context, game);
             commandBlockCoordinates(context, game);
         }
     }
@@ -413,6 +426,123 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
                     check(menu(client).canRun(), "The menu still works after resizing");
                     client.gui.setScreen(null);
                 });
+    }
+
+    /** Every example must load, so no field is offered under a wrong name or type. */
+    private static void optionalData(ClientGameTestContext context) {
+        context.runOnClient(
+                client -> {
+                    var registries = client.level.registryAccess();
+                    var problems = new ArrayList<String>();
+                    for (var entry : GiveSummonCatalog.mobs(client).getFirst().entries()) {
+                        var info = GiveSummonCatalog.info(client, entry.type());
+                        if (info.sample() == null) continue;
+                        var fields =
+                                new ArrayList<>(
+                                        EntityDataFields.fields(
+                                                info.saved(), OptionalData.of(info.sample())));
+                        fields.addAll(
+                                EntityDataFields.general(
+                                        info.saved(), OptionalData.of(info.sample())));
+                        for (var field : fields) {
+                            var tag = info.saved().copy();
+                            var value = example(field);
+                            tag.put(field.key(), value);
+                            var entity =
+                                    entry.type()
+                                            .create(
+                                                    client.level,
+                                                    new EntitySpawnRequest(
+                                                            EntitySpawnReason.COMMAND, true));
+                            var reporter = new ProblemReporter.Collector();
+                            try {
+                                entity.load(TagValueInput.create(reporter, registries, tag));
+                            } catch (RuntimeException exception) {
+                                problems.add(entry.id() + " " + field.key() + ": " + exception);
+                            }
+                            if (!reporter.isEmpty())
+                                problems.add(
+                                        entry.id()
+                                                + " "
+                                                + field.key()
+                                                + ": "
+                                                + reporter.getReport());
+                        }
+                    }
+                    check(problems.isEmpty(), "Fields that do not load: " + problems);
+                });
+    }
+
+    private static Tag example(EntityDataFields.Field field) {
+        try {
+            if (field.optional())
+                switch (field.kind()) {
+                    case ITEM -> {
+                        return TagParser.parseCompoundFully("{id:\"stone\",count:1}");
+                    }
+                    case BLOCK -> {
+                        return TagParser.parseCompoundFully("{Name:\"stone\"}");
+                    }
+                    case TEXT -> {
+                        return StringTag.valueOf("minecraft:test");
+                    }
+                    default -> {}
+                }
+            return field.original();
+        } catch (CommandSyntaxException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    /** A projectile gets an owner, a weapon and a starting speed. */
+    private static void summonOwnedArrow(
+            ClientGameTestContext context, TestSingleplayerContext game) {
+        context.runOnClient(client -> GiveSummonScreen.open(client, null, true));
+        context.waitForScreen(GiveSummonScreen.class);
+        searchAndPick(context, "arrow", "minecraft:arrow");
+        clickButton(context, "Me");
+        context.runOnClient(
+                client -> {
+                    var screen = client.gui.screen();
+                    field(screen, "Motion Y").setValue("0.5");
+                    field(screen, "Damage").setValue("6");
+                });
+        context.takeScreenshot("give-summon-projectile");
+        context.runOnClient(
+                client -> {
+                    String command = menu(client).command();
+                    check(
+                            command.contains("Owner:[I;")
+                                    && command.contains("Motion:[0.0d,0.5d,0.0d]")
+                                    && command.contains("damage:6.0d")
+                                    && menu(client).canRun(),
+                            "An arrow takes an owner and motion: " + command);
+                    field(client.gui.screen(), "Owner").setValue("not a player");
+                    check(
+                            !menu(client).command().contains("Owner"),
+                            "An unknown owner is left out: " + menu(client).command());
+                    field(client.gui.screen(), "Owner")
+                            .setValue(client.player.getGameProfile().name());
+                    check(
+                            menu(client).command().equals(command),
+                            "A player's name stands for their UUID: " + menu(client).command());
+                });
+        context.clickScreenButton("Summon");
+        game.getServer()
+                .waitFor(
+                        server ->
+                                !server.overworld()
+                                        .getEntitiesOfClass(
+                                                Arrow.class,
+                                                new AABB(-8, -10, -8, 8, 30, 8),
+                                                arrow ->
+                                                        arrow.getOwner()
+                                                                == server.getPlayerList()
+                                                                        .getPlayers()
+                                                                        .getFirst())
+                                        .isEmpty(),
+                        100);
+        context.runOnClient(client -> client.gui.setScreen(null));
     }
 
     private static void equipAndScaleZombie(

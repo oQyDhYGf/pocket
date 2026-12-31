@@ -101,7 +101,7 @@ public final class GiveSummonScreen extends Screen {
     private static final Set<String> CLOSED_ITEM_SECTIONS =
             new HashSet<>(Set.of("Enchantments", "Durability", "Look", "Behavior", "Attributes"));
 
-    private static final Set<String> CLOSED_MOB_SECTIONS = new HashSet<>();
+    private static final Set<String> CLOSED_MOB_SECTIONS = new HashSet<>(Set.of("Advanced"));
     private int left, contentWidth, paneTop, paneBottom, gridWidth, detailX, detailWidth;
     private int headerHeight, categoryLabelX, gridTop, formTopY;
 

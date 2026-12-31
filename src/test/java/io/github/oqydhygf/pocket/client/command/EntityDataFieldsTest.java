@@ -10,6 +10,7 @@ import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.ShortTag;
 import net.minecraft.nbt.StringTag;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,55 @@ class EntityDataFieldsTest {
                 List.of(Kind.TOGGLE, Kind.NUMBER, Kind.NUMBER),
                 EntityDataFields.fields(saved).stream().map(EntityDataFields.Field::kind).toList(),
                 "Wool color and pickup rule are numbers, not switches");
+    }
+
+    @Test
+    void optionalFieldsJoinTheSavedOnes() {
+        CompoundTag saved = new CompoundTag();
+        saved.putBoolean("crit", false);
+        saved.put("item", new CompoundTag());
+        CompoundTag optional = new CompoundTag();
+        optional.put("Owner", new IntArrayTag(new int[4]));
+        optional.put("beam_target", new IntArrayTag(new int[3]));
+        optional.put("Tags", new ListTag());
+        optional.putBoolean("crit", true);
+        var fields = EntityDataFields.fields(saved, optional);
+        assertEquals(
+                List.of("Owner", "item", "crit", "beam_target"),
+                fields.stream().map(EntityDataFields.Field::key).toList());
+        assertEquals(
+                List.of(Kind.ENTITY, Kind.ITEM, Kind.TOGGLE, Kind.POSITION),
+                fields.stream().map(EntityDataFields.Field::kind).toList());
+        assertFalse(fields.get(2).optional(), "A saved field keeps its saved value");
+        assertEquals(
+                List.of("Tags"),
+                EntityDataFields.general(saved, optional).stream()
+                        .map(EntityDataFields.Field::key)
+                        .toList());
+    }
+
+    @Test
+    void onlyMobsHideTheirHealthAndAge() {
+        CompoundTag item = new CompoundTag();
+        item.putShort("Age", (short) 0);
+        item.putShort("Health", (short) 5);
+        assertEquals(2, EntityDataFields.fields(item).size());
+        item.put("attributes", new ListTag());
+        item.putInt("ForcedAge", 0);
+        assertTrue(EntityDataFields.fields(item).isEmpty());
+    }
+
+    @Test
+    void positionsAndSnbtParse() {
+        var position = new IntArrayTag(new int[] {1, 64, -3});
+        assertEquals("1 64 -3", EntityDataFields.display(position));
+        assertEquals(position, EntityDataFields.parse(position, "1 64 -3"));
+        assertNull(EntityDataFields.parse(position, "1 64"));
+        CompoundTag compound = new CompoundTag();
+        compound.putInt("sky", 15);
+        assertEquals(compound, EntityDataFields.parse(new CompoundTag(), "{sky:15}"));
+        assertNull(EntityDataFields.parse(new CompoundTag(), "[1]"), "A list is no compound");
+        assertNull(EntityDataFields.parse(new CompoundTag(), "{sky:"));
     }
 
     @Test

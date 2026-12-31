@@ -1,5 +1,6 @@
 package io.github.oqydhygf.pocket.client.command;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -12,12 +13,15 @@ import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.FloatTag;
+import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.LongTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.ShortTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
 
 /**
  * Turns an entity's saved data into editable fields: which keys are worth showing, what kind of
@@ -27,23 +31,32 @@ public final class EntityDataFields {
     public enum Kind {
         TOGGLE,
         NUMBER,
-        TEXT
+        TEXT,
+        /** The UUID of another entity, such as an owner. */
+        ENTITY,
+        ITEM,
+        /** A block state. */
+        BLOCK,
+        /** Block coordinates. */
+        POSITION,
+        /** Lists and compounds, edited as SNBT. */
+        SNBT
     }
 
-    public record Field(String key, Kind kind, Tag original) {}
+    /**
+     * One editable field. An {@code optional} field is not saved by default; its {@code original}
+     * then only shows the type and an example or the game's fallback.
+     */
+    public record Field(String key, Kind kind, Tag original, boolean optional) {}
 
-    /** Bookkeeping, position, or data with its own controls in the menu. */
+    /** Bookkeeping, or data with its own controls in the menu. */
     private static final Set<String> HIDDEN =
             Set.of(
                     "id",
                     "Pos",
                     "Motion",
                     "Rotation",
-                    "fall_distance",
-                    "FallDistance",
-                    "Air",
                     "OnGround",
-                    "PortalCooldown",
                     "UUID",
                     "CustomName",
                     "CustomNameVisible",
@@ -51,20 +64,14 @@ public final class EntityDataFields {
                     "NoGravity",
                     "Glowing",
                     "Invulnerable",
-                    "HasVisualFire",
-                    "Tags",
-                    "data",
                     "Passengers",
-                    "Health",
                     "HurtTime",
                     "DeathTime",
                     "HurtByTimestamp",
-                    "AbsorptionAmount",
                     "current_impulse_context_reset_grace_time",
                     "current_explosion_impact_pos",
                     "attributes",
                     "active_effects",
-                    "FallFlying",
                     "sleeping_pos",
                     "Brain",
                     "last_hurt_by_player",
@@ -75,24 +82,59 @@ public final class EntityDataFields {
                     "locator_bar_icon",
                     "CanPickUpLoot",
                     "PersistenceRequired",
+                    "LeftHanded",
+                    "NoAI",
+                    "IsBaby",
+                    "Fire",
+                    "block_pos",
+                    "listener",
+                    "creaking",
+                    "errors",
+                    "shared_data",
+                    "server_data");
+
+    /** Fields shared by most entities, listed apart from what makes a type special. */
+    private static final Set<String> GENERAL =
+            Set.of(
+                    "fall_distance",
+                    "Air",
+                    "PortalCooldown",
+                    "HasVisualFire",
+                    "Tags",
+                    "data",
+                    "AbsorptionAmount",
+                    "FallFlying",
+                    "DeathLootTable",
+                    "DeathLootTableSeed",
                     "drop_chances",
                     "home_radius",
                     "home_pos",
-                    "LeftHanded",
-                    "DeathLootTable",
-                    "DeathLootTableSeed",
-                    "NoAI",
-                    "Age",
-                    "IsBaby",
-                    "ForcedAge",
-                    "InLove",
-                    "LoveCause",
                     "leash",
                     "TicksFrozen",
-                    "Fire",
+                    "ForcedAge",
+                    "InLove",
+                    "LoveCause");
+
+    private static final Set<String> ENTITIES =
+            Set.of(
                     "Owner",
+                    "owner",
                     "Thrower",
-                    "Leash");
+                    "LoveCause",
+                    "Target",
+                    "angry_at",
+                    "ConversionPlayer");
+
+    private static final Set<String> ITEMS =
+            Set.of("item", "Item", "weapon", "FireworksItem", "Book", "RecordItem");
+
+    private static final Set<String> BLOCKS =
+            Set.of(
+                    "block_state",
+                    "BlockState",
+                    "inBlockState",
+                    "DisplayState",
+                    "carriedBlockState");
 
     /** Byte fields that hold numbers or directions; every other byte is a saved boolean. */
     private static final Set<String> NUMERIC_BYTES =
@@ -100,6 +142,7 @@ public final class EntityDataFields {
                     "AttachFace",
                     "BatFlags",
                     "Color",
+                    "Dir",
                     "ExplosionPower",
                     "ExplosionRadius",
                     "Facing",
@@ -165,33 +208,73 @@ public final class EntityDataFields {
                     Map.entry("life", UiText.mark("Age (ticks)")),
                     Map.entry("crit", UiText.mark("Critical")),
                     Map.entry("pickup", UiText.mark("Pickup rule (0–2)")),
-                    Map.entry("ShowBottom", UiText.mark("Show base")));
+                    Map.entry("ShowBottom", UiText.mark("Show base")),
+                    Map.entry("LeftOwner", UiText.mark("Has left its owner")),
+                    Map.entry("Air", UiText.mark("Air (ticks)")),
+                    Map.entry("TicksFrozen", UiText.mark("Frozen (ticks)")),
+                    Map.entry("InLove", UiText.mark("In love (ticks)")),
+                    Map.entry("PickupDelay", UiText.mark("Pickup delay (ticks)")),
+                    Map.entry("data", UiText.mark("Custom data")),
+                    Map.entry("inBlockState", UiText.mark("Stuck in block")),
+                    Map.entry("Dir", UiText.mark("Direction (0–5)")));
 
     private EntityDataFields() {}
 
     /** Editable top-level fields of an entity's saved data. */
     public static List<Field> fields(CompoundTag saved) {
+        return fields(saved, new CompoundTag());
+    }
+
+    /**
+     * Editable fields of the saved data, and of {@code optional}: examples of fields that are only
+     * saved once they are set.
+     */
+    public static List<Field> fields(CompoundTag saved, CompoundTag optional) {
+        return fields(saved, optional, false);
+    }
+
+    /** The fields most entities share, such as air and scoreboard tags. */
+    public static List<Field> general(CompoundTag saved, CompoundTag optional) {
+        return fields(saved, optional, true);
+    }
+
+    private static List<Field> fields(CompoundTag saved, CompoundTag optional, boolean general) {
         List<Field> fields = new ArrayList<>();
-        for (String key : saved.keySet()) {
-            if (HIDDEN.contains(key)) continue;
-            Tag tag = saved.get(key);
-            Kind kind = kind(key, tag);
-            if (kind != null) fields.add(new Field(key, kind, tag));
-        }
-        // Choices such as variants first, then switches, then numbers; alphabetical within each.
+        for (CompoundTag source : List.of(saved, optional))
+            for (String key : source.keySet()) {
+                if (source == optional && saved.contains(key)) continue;
+                if (HIDDEN.contains(key) || GENERAL.contains(key) != general) continue;
+                // Living things have their own health row, and animals a baby switch for their age.
+                if (key.equals("Health") && saved.contains("attributes")) continue;
+                if (key.equals("Age") && saved.contains("ForcedAge")) continue;
+                Tag tag = source.get(key);
+                Kind kind = kind(key, tag);
+                if (kind != null) fields.add(new Field(key, kind, tag, source == optional));
+            }
+        // Owners and choices such as variants first, then switches, then numbers and raw data;
+        // alphabetical within each.
         fields.sort(
                 Comparator.comparingInt(
                                 (Field field) ->
                                         switch (field.kind()) {
-                                            case TEXT -> 0;
-                                            case TOGGLE -> 1;
-                                            case NUMBER -> 2;
+                                            case ENTITY -> 0;
+                                            case TEXT -> 1;
+                                            case ITEM, BLOCK -> 2;
+                                            case TOGGLE -> 3;
+                                            case NUMBER -> 4;
+                                            case POSITION -> 5;
+                                            case SNBT -> 6;
                                         })
                         .thenComparing(field -> label(field.key())));
         return fields;
     }
 
     private static Kind kind(String key, Tag tag) {
+        if (ENTITIES.contains(key) && tag instanceof IntArrayTag) return Kind.ENTITY;
+        if (tag instanceof CompoundTag) {
+            if (ITEMS.contains(key)) return Kind.ITEM;
+            if (BLOCKS.contains(key)) return Kind.BLOCK;
+        }
         if (tag instanceof ByteTag value) {
             byte number = value.byteValue();
             return (number == 0 || number == 1) && !NUMERIC_BYTES.contains(key)
@@ -200,7 +283,12 @@ public final class EntityDataFields {
         }
         if (tag instanceof NumericTag) return Kind.NUMBER;
         if (tag instanceof StringTag) return Kind.TEXT;
-        return null;
+        return position(tag) ? Kind.POSITION : Kind.SNBT;
+    }
+
+    /** Block coordinates are saved as three integers. */
+    private static boolean position(Tag tag) {
+        return tag instanceof IntArrayTag array && array.getAsIntArray().length == 3;
     }
 
     /** "ExplosionRadius" or "sound_variant" read as "Explosion radius" and "Sound variant". */
@@ -223,6 +311,25 @@ public final class EntityDataFields {
         String value = text.strip();
         if (original instanceof StringTag) return StringTag.valueOf(text);
         if (value.isEmpty()) return null;
+        if (position(original)) {
+            String[] parts = value.split("[\\s,]+");
+            if (parts.length != 3) return null;
+            try {
+                int[] position = new int[3];
+                for (int i = 0; i < 3; i++) position[i] = Integer.parseInt(parts[i]);
+                return new IntArrayTag(position);
+            } catch (NumberFormatException exception) {
+                return null;
+            }
+        }
+        if (!(original instanceof NumericTag)) {
+            try {
+                Tag parsed = TagParser.create(NbtOps.INSTANCE).parseFully(value);
+                return parsed.getId() == original.getId() ? parsed : null;
+            } catch (CommandSyntaxException exception) {
+                return null;
+            }
+        }
         try {
             return switch (original) {
                 case ByteTag ignored -> ByteTag.valueOf(Byte.parseByte(value));
@@ -258,6 +365,10 @@ public final class EntityDataFields {
                             : Double.toString(value);
                 }
                 yield Long.toString(number.longValue());
+            }
+            case IntArrayTag array when position(array) -> {
+                int[] position = array.getAsIntArray();
+                yield position[0] + " " + position[1] + " " + position[2];
             }
             default -> tag.toString();
         };
