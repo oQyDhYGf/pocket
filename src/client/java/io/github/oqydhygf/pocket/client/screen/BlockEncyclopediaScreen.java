@@ -22,6 +22,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.CandleCakeBlock;
 import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -100,6 +101,13 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
         // Potted blocks have no inventory item; show their plant in the same slot.
         if (item == Items.AIR && match.entry().block() instanceof FlowerPotBlock pot)
             item = pot.getPotted().asItem();
+        // Candle cakes have none either; show the candle that tells them apart.
+        if (item == Items.AIR && match.entry().block() instanceof CandleCakeBlock cake) {
+            var id = BuiltInRegistries.BLOCK.getKey(cake);
+            item =
+                    BuiltInRegistries.ITEM.getValue(
+                            id.withPath(path -> path.replaceFirst("_cake$", "")));
+        }
         if (item != Items.AIR) {
             ItemStack preview = EncyclopediaStyle.menuStack(item);
             graphics.item(preview, x, y);
