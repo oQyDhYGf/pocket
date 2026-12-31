@@ -285,7 +285,24 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                     {"infested_stone", "infested_stone_bricks"},
                     {"ochre_froglight", "verdant_froglight"},
                     {"crimson_stem", "stripped_warped_stem"},
-                    {"wheat", "carrots"}
+                    {"wheat", "carrots"},
+                    // Related blocks stay together where their properties differ.
+                    {"cake", "candle_cake"},
+                    {"cake", "red_candle_cake"},
+                    {"copper_block", "oxidized_copper"},
+                    {"copper_bulb", "weathered_copper_bulb"},
+                    {"redstone_ore", "iron_ore"},
+                    {"cauldron", "lava_cauldron"},
+                    {"piston", "piston_head"},
+                    {"kelp", "kelp_plant"},
+                    {"bamboo", "bamboo_sapling"},
+                    {"melon_stem", "attached_melon_stem"},
+                    {"piglin_head", "zombie_head"},
+                    {"mangrove_propagule", "oak_sapling"},
+                    {"glass", "red_stained_glass"},
+                    {"bamboo_mosaic", "bamboo_planks"},
+                    {"stone_bricks", "cracked_stone_bricks"},
+                    {"deepslate", "deepslate_tiles"}
                 })
             check(
                     family.apply(block(pair[0])).equals(family.apply(block(pair[1]))),
@@ -313,16 +330,7 @@ public final class BlockEncyclopediaGameTest implements FabricClientGameTest {
                     !family.apply(block(pair[0])).equals(family.apply(block(pair[1]))),
                     "Different blocks must keep separate families: " + String.join(", ", pair));
         for (String id :
-                List.of(
-                        "iron_door",
-                        "iron_trapdoor",
-                        "lava_cauldron",
-                        "oxidized_copper",
-                        "blue_ice",
-                        "bamboo_sapling",
-                        "redstone_ore",
-                        "light_weighted_pressure_plate",
-                        "heavy_weighted_pressure_plate"))
+                List.of("iron_door", "iron_trapdoor", "nether_brick_fence", "redstone_torch"))
             check(
                     family.apply(block(id)).startsWith("block/"),
                     "Blocks unlike their candidates must stay ungrouped: " + id);

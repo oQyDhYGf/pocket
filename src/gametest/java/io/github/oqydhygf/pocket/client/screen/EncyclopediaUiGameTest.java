@@ -603,6 +603,22 @@ public final class EncyclopediaUiGameTest {
                                                 .getDescriptionId()
                                                 .equals("block.minecraft.anvil"),
                                 "A family opens the member named like it"));
+        context.runOnClient(client -> GameTestSupport.search(client.gui.screen()).setValue("cake"));
+        waitIndexed(context);
+        GameTestSupport.clickButton(context, "Cake (18)");
+        context.runOnClient(
+                client ->
+                        check(
+                                blocks(client).compactLayout()
+                                        || blocks(client)
+                                                .selectedBlock()
+                                                .entry()
+                                                .block()
+                                                .getDescriptionId()
+                                                .equals("block.minecraft.cake"),
+                                "Candle cakes fold into the cake family, which opens the cake"));
+        context.waitTick();
+        context.takeScreenshot("encyclopedia-cake-family");
     }
 
     /** At the narrowest GUI the details replace the table, and Escape returns to it. */

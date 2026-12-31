@@ -181,6 +181,11 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return null;
     }
 
+    /** Whether the row has an inventory item of its own. */
+    protected boolean hasItem(R row) {
+        return true;
+    }
+
     /** Rows shown when nothing matches; the base says to change the search or a filter. */
     protected List<PocketList.Row> emptyRows() {
         List<PocketList.Row> rows = new ArrayList<>();
@@ -970,7 +975,7 @@ public abstract class EncyclopediaScreen<R> extends Screen {
                                         "%s (%s)",
                                         UiText.text(family.label()), family.members().size()),
                                 expanded);
-                        icon(graphics, family.members().getFirst(), getX() + 2, getY() + 1);
+                        icon(graphics, representative(family), getX() + 2, getY() + 1);
                         for (Column column : layoutColumns) {
                             String text = null;
                             int color = TEXT;
@@ -1002,10 +1007,14 @@ public abstract class EncyclopediaScreen<R> extends Screen {
         return EncyclopediaRows.tableRow(button).withFocusKey(List.of("family", family.key()));
     }
 
-    /** The member named like the family, such as Anvil among the anvils, else the first. */
+    /**
+     * The member named like the family, such as Anvil among the anvils, else the first with an
+     * item, such as Piston rather than Moving Piston, else the first.
+     */
     private R representative(Family<R> family) {
         for (R member : family.members())
             if (name(member).equalsIgnoreCase(UiText.text(family.label()))) return member;
+        for (R member : family.members()) if (hasItem(member)) return member;
         return family.members().getFirst();
     }
 

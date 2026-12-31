@@ -122,6 +122,11 @@ public final class BlockEncyclopediaScreen extends EncyclopediaScreen<BlockEncyc
                     6);
     }
 
+    @Override
+    protected boolean hasItem(BlockEncyclopedia.Match row) {
+        return row.entry().block().asItem() != Items.AIR;
+    }
+
     private Map<BlockMetric, PropertyFilter> blockFilters() {
         var map = new EnumMap<BlockMetric, PropertyFilter>(BlockMetric.class);
         filters.forEach(

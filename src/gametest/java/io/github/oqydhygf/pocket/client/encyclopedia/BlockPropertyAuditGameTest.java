@@ -6,6 +6,7 @@ import io.github.oqydhygf.pocket.Pocket;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -92,15 +93,17 @@ final class BlockPropertyAuditGameTest {
                 });
     }
 
-    /** Every shared family must match in each aligned state and placement form. */
+    /** Every family not marked as mixed must match in each aligned state and placement form. */
     static void familyProperties(BlockEncyclopedia index) {
         var groups = new LinkedHashMap<String, List<BlockEncyclopedia.Entry>>();
         var labels = new HashMap<String, String>();
+        var mixed = new HashSet<String>();
         for (var entry : index.entries()) {
             if (!index.variants().primary(entry).equals(entry)) continue;
             var family = index.families().of(entry);
             groups.computeIfAbsent(family.key(), key -> new ArrayList<>()).add(entry);
             labels.put(family.key(), family.label());
+            if (family.mixed()) mixed.add(family.key());
         }
         var mismatches = new ArrayList<String>();
         var seen = new HashMap<String, String>();
@@ -109,6 +112,7 @@ final class BlockPropertyAuditGameTest {
                     if (members.size() < 2) return;
                     if (seen.put(labels.get(key), key) != null)
                         mismatches.add("duplicate family label " + labels.get(key));
+                    if (mixed.contains(key)) return;
                     var expected = index.variants().forms(members.getFirst());
                     for (var member : members.subList(1, members.size())) {
                         var forms = index.variants().forms(member);

@@ -20,6 +20,7 @@ import net.minecraft.world.item.HoneycombItem;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import net.minecraft.world.level.block.AirBlock;
 import net.minecraft.world.level.block.AttachedStemBlock;
+import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.BaseTorchBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.BrushableBlock;
@@ -33,28 +34,32 @@ import net.minecraft.world.level.block.FlowerBedBlock;
 import net.minecraft.world.level.block.FlowerBlock;
 import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.InfestedBlock;
-import net.minecraft.world.level.block.LayeredCauldronBlock;
 import net.minecraft.world.level.block.NetherFungusBlock;
 import net.minecraft.world.level.block.NetherRootsBlock;
 import net.minecraft.world.level.block.NyliumBlock;
-import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.PressurePlateBlock;
+import net.minecraft.world.level.block.RedstoneTorchBlock;
+import net.minecraft.world.level.block.SaplingBlock;
 import net.minecraft.world.level.block.ShelfBlock;
 import net.minecraft.world.level.block.SkullBlock;
 import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.block.TallFlowerBlock;
 import net.minecraft.world.level.block.WeatheringCopper;
+import net.minecraft.world.level.block.WeightedPressurePlateBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.properties.BlockSetType;
 
 /**
- * Families start from registry IDs and block types, then split until every member shows the same
- * properties. Members that match no other candidate stay ungrouped.
+ * Families start from registry IDs and block types. Families of related blocks, such as cakes, one
+ * copper line or a stone and its bricks, stay whole even where their properties differ. The others,
+ * such as stairs, span unrelated materials, so they split until every member shows the same
+ * properties, and members that match no other candidate stay ungrouped.
  */
 public final class BlockFamilies {
-    public record Family(String key, String label) {}
+    /** The properties of a mixed family's members may differ. */
+    public record Family(String key, String label, boolean mixed) {}
 
-    private record Candidate(String key, String label) {}
+    private record Candidate(String key, String label, boolean mixed) {}
 
     private static final Map<String, String> SUFFIXES = new LinkedHashMap<>();
     private static final Map<String, String> NAMED = new HashMap<>();
@@ -79,7 +84,6 @@ public final class BlockFamilies {
         SUFFIXES.put("_wall", UiText.mark("Walls"));
         SUFFIXES.put("_door", UiText.mark("Doors"));
         SUFFIXES.put("_fence", UiText.mark("Fences"));
-        SUFFIXES.put("_sapling", UiText.mark("Saplings"));
         SUFFIXES.put("_leaves", UiText.mark("Leaves"));
         SUFFIXES.put("_planks", UiText.mark("Planks"));
         SUFFIXES.put("_log", UiText.mark("Logs"));
@@ -88,12 +92,22 @@ public final class BlockFamilies {
         SUFFIXES.put("_sign", UiText.mark("Signs"));
         SUFFIXES.put("_froglight", UiText.mark("Froglights"));
         SUFFIXES.put("_wart_block", UiText.mark("Wart blocks"));
-        SUFFIXES.put("_vines_plant", UiText.mark("Vine plants"));
-        SUFFIXES.put("_vines", UiText.mark("Vines"));
 
-        named(UiText.mark("Grass and ferns"), "short_grass", "fern", "short_dry_grass", "bush");
-        named(UiText.mark("Tall grass and ferns"), "tall_grass", "large_fern", "tall_dry_grass");
-        named(UiText.mark("Nether stems"), "crimson_stem", "warped_stem");
+        named(
+                UiText.mark("Grass and ferns"),
+                "short_grass",
+                "fern",
+                "short_dry_grass",
+                "tall_dry_grass",
+                "bush",
+                "dead_bush");
+        named(UiText.mark("Tall grass and ferns"), "tall_grass", "large_fern");
+        named(
+                UiText.mark("Nether stems"),
+                "crimson_stem",
+                "warped_stem",
+                "stripped_crimson_stem",
+                "stripped_warped_stem");
         named(
                 UiText.mark("Mineral blocks"),
                 "coal_block",
@@ -104,6 +118,135 @@ public final class BlockFamilies {
                 "lapis_block",
                 "redstone_block",
                 "netherite_block");
+        named(UiText.mark("Tall flowers"), "pitcher_plant");
+        named(UiText.mark("Nether roots"), "nether_sprouts");
+        named(UiText.mark("Crops"), "nether_wart", "pitcher_crop");
+        named(UiText.mark("Mushrooms"), "brown_mushroom", "red_mushroom");
+        named(
+                UiText.mark("Mushroom blocks"),
+                "brown_mushroom_block",
+                "red_mushroom_block",
+                "mushroom_stem");
+        named(UiText.mark("Pumpkins"), "pumpkin", "carved_pumpkin", "jack_o_lantern");
+        named(UiText.mark("Moss blocks"), "moss_block", "pale_moss_block");
+        named(UiText.mark("Kelp"), "kelp", "kelp_plant");
+        named(UiText.mark("Seagrass"), "seagrass", "tall_seagrass");
+        named(UiText.mark("Bamboo"), "bamboo", "bamboo_sapling");
+        named(UiText.mark("Cave vines"), "cave_vines", "cave_vines_plant");
+        named(
+                UiText.mark("Nether vines"),
+                "twisting_vines",
+                "twisting_vines_plant",
+                "weeping_vines",
+                "weeping_vines_plant");
+        named(UiText.mark("Dripleaves"), "big_dripleaf", "big_dripleaf_stem", "small_dripleaf");
+        named(UiText.mark("Chorus plants"), "chorus_plant", "chorus_flower");
+        named(
+                UiText.mark("Amethyst buds and clusters"),
+                "small_amethyst_bud",
+                "medium_amethyst_bud",
+                "large_amethyst_bud",
+                "amethyst_cluster");
+        named(UiText.mark("Pistons"), "piston_head", "moving_piston");
+        named(
+                UiText.mark("Cauldrons"),
+                "cauldron",
+                "water_cauldron",
+                "lava_cauldron",
+                "powder_snow_cauldron");
+        named(UiText.mark("Campfires"), "campfire", "soul_campfire");
+        named(UiText.mark("Lanterns"), "lantern", "soul_lantern");
+        named(UiText.mark("Fire"), "fire", "soul_fire");
+        named(UiText.mark("Chests"), "chest", "trapped_chest");
+        named(UiText.mark("Beehives"), "beehive", "bee_nest");
+        named(UiText.mark("Sculk sensors"), "sculk_sensor", "calibrated_sculk_sensor");
+        named(
+                UiText.mark("Crafting and work tables"),
+                "crafting_table",
+                "cartography_table",
+                "fletching_table",
+                "smithing_table");
+        named(UiText.mark("Sponges"), "sponge", "wet_sponge");
+        named(UiText.mark("Ice"), "ice", "packed_ice", "blue_ice", "frosted_ice");
+        named(UiText.mark("Dirt"), "dirt", "coarse_dirt", "rooted_dirt");
+        named(UiText.mark("Stone"), "stone", "smooth_stone");
+        named(UiText.mark("Cobblestone"), "cobblestone", "mossy_cobblestone");
+        named(
+                UiText.mark("Stone bricks"),
+                "stone_bricks",
+                "mossy_stone_bricks",
+                "cracked_stone_bricks",
+                "chiseled_stone_bricks");
+        named(UiText.mark("Granite"), "granite", "polished_granite");
+        named(UiText.mark("Diorite"), "diorite", "polished_diorite");
+        named(UiText.mark("Andesite"), "andesite", "polished_andesite");
+        named(
+                UiText.mark("Deepslate"),
+                "deepslate",
+                "cobbled_deepslate",
+                "polished_deepslate",
+                "chiseled_deepslate",
+                "deepslate_bricks",
+                "cracked_deepslate_bricks",
+                "deepslate_tiles",
+                "cracked_deepslate_tiles");
+        named(
+                UiText.mark("Tuff"),
+                "tuff",
+                "polished_tuff",
+                "chiseled_tuff",
+                "tuff_bricks",
+                "chiseled_tuff_bricks");
+        named(
+                UiText.mark("Sulfur"),
+                "sulfur",
+                "polished_sulfur",
+                "chiseled_sulfur",
+                "sulfur_bricks");
+        named(
+                UiText.mark("Cinnabar"),
+                "cinnabar",
+                "polished_cinnabar",
+                "chiseled_cinnabar",
+                "cinnabar_bricks");
+        named(UiText.mark("Mud bricks"), "packed_mud", "mud_bricks");
+        named(UiText.mark("Resin bricks"), "resin_bricks", "chiseled_resin_bricks");
+        named(
+                UiText.mark("Sandstone"),
+                "sandstone",
+                "chiseled_sandstone",
+                "cut_sandstone",
+                "smooth_sandstone",
+                "red_sandstone",
+                "chiseled_red_sandstone",
+                "cut_red_sandstone",
+                "smooth_red_sandstone");
+        named(UiText.mark("Prismarine"), "prismarine", "prismarine_bricks", "dark_prismarine");
+        named(
+                UiText.mark("Nether bricks"),
+                "nether_bricks",
+                "cracked_nether_bricks",
+                "chiseled_nether_bricks",
+                "red_nether_bricks");
+        named(UiText.mark("Basalt"), "basalt", "polished_basalt", "smooth_basalt");
+        named(
+                UiText.mark("Blackstone"),
+                "blackstone",
+                "gilded_blackstone",
+                "polished_blackstone",
+                "chiseled_polished_blackstone",
+                "polished_blackstone_bricks",
+                "cracked_polished_blackstone_bricks");
+        named(
+                UiText.mark("Quartz"),
+                "quartz_block",
+                "chiseled_quartz_block",
+                "quartz_bricks",
+                "quartz_pillar",
+                "smooth_quartz");
+        named(UiText.mark("Purpur"), "purpur_block", "purpur_pillar");
+        named(UiText.mark("End stone"), "end_stone", "end_stone_bricks");
+        named(UiText.mark("Obsidian"), "obsidian", "crying_obsidian");
     }
 
     private final BlockEncyclopedia index;
@@ -133,21 +276,29 @@ public final class BlockFamilies {
     }
 
     private void resolve(Candidate candidate) {
+        var all = members.get(candidate.key());
+        if (candidate.mixed() && all.size() > 1) {
+            var family = new Family(candidate.key(), UiText.text(candidate.label()), true);
+            for (var entry : all) families.put(entry.block(), family);
+            return;
+        }
         var parts = new LinkedHashMap<List<Object>, List<BlockEncyclopedia.Entry>>();
-        for (var entry : members.get(candidate.key()))
+        for (var entry : all)
             parts.computeIfAbsent(signature(entry), key -> new ArrayList<>()).add(entry);
         var shared = parts.values().stream().filter(part -> part.size() > 1).toList();
         for (var part : parts.values()) {
             for (var entry : part) {
                 Family family;
-                if (part.size() == 1) family = new Family("block/" + entry.id(), entry.name());
+                if (part.size() == 1)
+                    family = new Family("block/" + entry.id(), entry.name(), false);
                 else if (shared.size() == 1)
-                    family = new Family(candidate.key(), UiText.text(candidate.label()));
+                    family = new Family(candidate.key(), UiText.text(candidate.label()), false);
                 else
                     family =
                             new Family(
                                     candidate.key() + "/" + shared.indexOf(part),
-                                    qualified(candidate.label(), part, shared));
+                                    qualified(candidate.label(), part, shared),
+                                    false);
                 families.put(entry.block(), family);
             }
         }
@@ -252,21 +403,26 @@ public final class BlockFamilies {
         String path = id.getPath();
         String prefix = id.getNamespace() + ":family/";
 
-        // Each copper line is one family; waxing and full oxidation stop weathering ticks.
+        // Each copper line is one family, and its waxed blocks, which never weather, are another.
         Block unwaxed = HoneycombItem.WAX_OFF_BY_BLOCK.get().getOrDefault(block, block);
         if (unwaxed instanceof WeatheringCopper) {
             Block first = WeatheringCopper.getFirst(unwaxed);
             String line = BuiltInRegistries.BLOCK.getKey(first).toString();
             if (unwaxed == block)
-                return new Candidate(prefix + "copper/" + line, first.getName().getString());
+                return new Candidate(prefix + "copper/" + line, first.getName().getString(), true);
             Block waxed = HoneycombItem.WAXABLES.get().getOrDefault(first, block);
-            return new Candidate(prefix + "waxed_copper/" + line, waxed.getName().getString());
+            return new Candidate(
+                    prefix + "waxed_copper/" + line, waxed.getName().getString(), true);
         }
 
         String type = typeFamily(block);
-        if (type != null) return new Candidate(prefix + type, type);
-        if (NAMED.containsKey(path))
-            return new Candidate(prefix + NAMED.get(path), NAMED.get(path));
+        if (type != null) {
+            boolean spansMaterials =
+                    block instanceof PressurePlateBlock || block instanceof ShelfBlock;
+            return new Candidate(prefix + type, type, !spansMaterials);
+        }
+        String named = NAMED.get(path);
+        if (named != null) return new Candidate(prefix + named, named, true);
         if (path.contains("coral")) {
             String kind =
                     path.endsWith("_coral_block")
@@ -280,46 +436,41 @@ public final class BlockFamilies {
                                     : path.startsWith("dead_")
                                             ? UiText.mark("Dead corals")
                                             : UiText.mark("Corals");
-            return new Candidate(prefix + kind, kind);
+            return new Candidate(prefix + kind, kind, true);
         }
         if (path.endsWith("_ore")) {
             String ores =
                     path.startsWith("deepslate_")
                             ? UiText.mark("Deepslate ores")
                             : UiText.mark("Ores");
-            return new Candidate(prefix + ores, ores);
+            return new Candidate(prefix + ores, ores, true);
         }
         if (path.startsWith("raw_") && path.endsWith("_block"))
-            return new Candidate(prefix + "raw_blocks", UiText.mark("Raw ore blocks"));
-        if (path.matches("stripped_(crimson|warped)_stem"))
-            return new Candidate(prefix + NAMED.get("crimson_stem"), NAMED.get("crimson_stem"));
+            return new Candidate(prefix + "raw_blocks", UiText.mark("Raw ore blocks"), true);
 
+        String shaped = path.equals("bamboo_mosaic") ? "bamboo_mosaic_planks" : path;
         for (var suffix : SUFFIXES.entrySet())
-            if (path.endsWith(suffix.getKey()))
-                return new Candidate(prefix + suffix.getKey(), suffix.getValue());
+            if (shaped.endsWith(suffix.getKey()))
+                return new Candidate(prefix + suffix.getKey(), suffix.getValue(), false);
 
-        String plain = withoutColor(path);
-        if (!plain.equals(path))
-            return new Candidate(prefix + plain, label(id.getNamespace(), plain, entry.name()));
-
+        // Clear glass and plain cake lead the families of their colored variants.
         String base =
-                path.replaceFirst("^(stripped_|flowering_)", "")
-                        .replace("_red_sandstone", "_sandstone");
+                withoutColor(path)
+                        .replaceFirst("^stained_glass", "glass")
+                        .replaceFirst("^candle_cake$", "cake")
+                        .replaceFirst("^(stripped_|flowering_)", "");
         if (base.endsWith("anvil")) base = "anvil";
-        return new Candidate(prefix + base, label(id.getNamespace(), base, entry.name()));
+        return new Candidate(
+                prefix + base, label(id.getNamespace(), base, entry.name()), base.equals("cake"));
     }
 
     private static String typeFamily(Block block) {
-        if (block instanceof FlowerPotBlock pot)
-            return pot.getPotted() instanceof EyeblossomBlock
-                    ? UiText.mark("Potted eyeblossoms")
-                    : UiText.mark("Flower pots");
+        if (block instanceof FlowerPotBlock) return UiText.mark("Flower pots");
         if (block instanceof EyeblossomBlock) return UiText.mark("Eyeblossoms");
         if (block instanceof TallFlowerBlock) return UiText.mark("Tall flowers");
         if (block instanceof FlowerBedBlock) return UiText.mark("Flower beds");
         if (block instanceof FlowerBlock || block instanceof CactusFlowerBlock)
             return UiText.mark("Flowers");
-        if (block instanceof LayeredCauldronBlock) return UiText.mark("Filled cauldrons");
         if (block instanceof ButtonBlock button)
             return ((ButtonBlockAccessor) button)
                             .pocket$blockSetType()
@@ -333,15 +484,19 @@ public final class BlockFamilies {
                             == BlockSetType.PressurePlateSensitivity.EVERYTHING
                     ? UiText.mark("Wooden pressure plates")
                     : UiText.mark("Stone pressure plates");
-        if (block instanceof BaseTorchBlock) return UiText.mark("Torches");
+        if (block instanceof SaplingBlock) return UiText.mark("Saplings");
+        if (block instanceof WeightedPressurePlateBlock)
+            return UiText.mark("Weighted pressure plates");
+        if (block instanceof BaseTorchBlock && !(block instanceof RedstoneTorchBlock))
+            return UiText.mark("Torches");
         if (block instanceof SkullBlock) return UiText.mark("Heads and skulls");
         if (block instanceof ShelfBlock) return UiText.mark("Shelves");
         if (block instanceof CropBlock) return UiText.mark("Crops");
-        if (block instanceof StemBlock) return UiText.mark("Melon and pumpkin stems");
-        if (block instanceof AttachedStemBlock) return UiText.mark("Attached stems");
+        if (block instanceof StemBlock || block instanceof AttachedStemBlock)
+            return UiText.mark("Melon and pumpkin stems");
         if (block instanceof InfestedBlock) return UiText.mark("Infested blocks");
         if (block instanceof CommandBlock) return UiText.mark("Command blocks");
-        if (block instanceof PoweredRailBlock) return UiText.mark("Powered and activator rails");
+        if (block instanceof BaseRailBlock) return UiText.mark("Rails");
         if (block instanceof AbstractFurnaceBlock) return UiText.mark("Furnaces");
         if (block instanceof PistonBaseBlock) return UiText.mark("Pistons");
         if (block instanceof DispenserBlock) return UiText.mark("Dispensers and droppers");
@@ -373,12 +528,8 @@ public final class BlockFamilies {
             case "concrete" -> UiText.mark("Concrete");
             case "concrete_powder" -> UiText.mark("Concrete powder");
             case "glazed_terracotta" -> UiText.mark("Glazed terracotta");
-            case "stained_glass" -> UiText.mark("Stained glass");
-            case "stained_glass_pane" -> UiText.mark("Stained glass panes");
             case "bed" -> UiText.mark("Beds");
             case "banner" -> UiText.mark("Banners");
-            case "mushroom" -> UiText.mark("Mushrooms");
-            case "mushroom_block" -> UiText.mark("Mushroom blocks");
             default -> fallback;
         };
     }
