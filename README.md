@@ -32,7 +32,7 @@ All overlays start disabled. Every tool shares one top tab bar, and saved data l
 - **Waypoints** — Per-world personal waypoints with optional in-world markers and beams, clickable waypoint sharing in chat, and server-synced shared waypoints when Pocket is installed on the server (with owner/operator edit permissions and per-player show/hide toggles).
 
 ### Command Tools
-- **Give & Summon** — Inventory-style builder for items (enchantments, trims, attributes, lore, custom icons) and entities (entity-specific NBT, owners, motion, equipment, effects, riders).
+- **Give & Summon** — Inventory-style builder for items (enchantments, trims, attributes, lore, custom icons, block state and block entity data) and entities (entity-specific NBT, owners, motion, equipment, effects, riders).
 - **Command Editor** — Multi-line, syntax-colored editor with Tab completion and structured fields for selectors, coordinates, items, blocks, and NBT (`Ctrl+E` / `Cmd+E` from chat).
 - **Command Block QoL** — Auto-wrapping command input with one-click **Relative ↔ Absolute** coordinate conversion.
 

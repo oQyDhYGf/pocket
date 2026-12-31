@@ -15,6 +15,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.state.properties.Property;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A block for a command argument: its state properties, each left at the default (or "any" in a
@@ -90,7 +91,19 @@ final class BlockForm {
                             PocketStyle.MUTED,
                             width));
         for (Property<?> property : properties)
-            rows.add(propertyRow(form, block, state, property, filter));
+            rows.add(
+                    propertyRow(
+                            form,
+                            block,
+                            state,
+                            property,
+                            filter ? UiText.component("Any") : null,
+                            filter
+                                    ? UiText.component(
+                                            "Any leaves %s unchecked.", property.getName())
+                                    : UiText.component(
+                                            "Placed blocks use %s unless you choose.",
+                                            defaultName(block, property))));
         if (block instanceof EntityBlock) {
             rows.add(form.heading("Block entity", UiText.component("Block entity")));
             rows.add(
@@ -106,36 +119,57 @@ final class BlockForm {
         }
     }
 
+    /** Properties a block item can fix; the rest are decided as usual when it is placed. */
+    static void itemRows(List<PocketList.Row> rows, FormRows form, Block block, State state) {
+        for (Property<?> property : block.getStateDefinition().getProperties())
+            rows.add(
+                    propertyRow(
+                            form,
+                            block,
+                            state,
+                            property,
+                            UiText.component("Auto"),
+                            UiText.component(
+                                    "Auto decides %s when the block is placed.",
+                                    property.getName())));
+    }
+
+    private static <T extends Comparable<T>> String defaultName(Block block, Property<T> property) {
+        return property.getName(block.defaultBlockState().getValue(property));
+    }
+
+    /**
+     * {@code unset} names the choice that leaves the property out; without one, the default value
+     * stands for it.
+     */
     private static <T extends Comparable<T>> PocketList.Row propertyRow(
-            FormRows form, Block block, State state, Property<T> property, boolean filter) {
+            FormRows form,
+            Block block,
+            State state,
+            Property<T> property,
+            @Nullable Component unset,
+            Component tooltip) {
         String name = property.getName();
-        T fallback = block.defaultBlockState().getValue(property);
         List<String> values = new ArrayList<>();
         for (T value : property.getPossibleValues()) values.add(property.getName(value));
-        // A state shows its default value as chosen; choosing it again writes nothing. A filter
-        // starts at Any instead, since leaving a property out matches every value.
-        int offset = filter ? 1 : 0;
+        // A state shows its default value as chosen; choosing it again writes nothing. Filters and
+        // items start at their own choice instead, since leaving a property out means more there.
+        int offset = unset != null ? 1 : 0;
         List<Component> options = new ArrayList<>();
-        if (filter) options.add(UiText.component("Any"));
+        if (unset != null) options.add(unset);
         for (String value : values) options.add(Component.literal(value));
         Component label = Component.literal(label(name));
-        Component tooltip =
-                filter
-                        ? UiText.component("Any leaves %s unchecked.", name)
-                        : UiText.component(
-                                "Placed blocks use %s unless you choose.",
-                                property.getName(fallback));
-        int defaultIndex = values.indexOf(property.getName(fallback));
+        int defaultIndex = values.indexOf(defaultName(block, property));
         IntSupplier selected =
                 () -> {
                     String value = state.properties.get(name);
-                    if (value == null) return filter ? 0 : defaultIndex;
+                    if (value == null) return unset != null ? 0 : defaultIndex;
                     return values.indexOf(value) + offset;
                 };
         IntConsumer choose =
                 index -> {
                     int value = index - offset;
-                    if (value < 0 || (!filter && value == defaultIndex))
+                    if (value < 0 || (unset == null && value == defaultIndex))
                         state.properties.remove(name);
                     else state.properties.put(name, values.get(value));
                 };

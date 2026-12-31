@@ -1,5 +1,7 @@
 package io.github.oqydhygf.pocket.client.screen;
 
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.oqydhygf.pocket.text.UiText;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -8,19 +10,26 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.commands.arguments.item.ItemParser;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -33,11 +42,14 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.item.AdventureModePredicate;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.SpawnEggItem;
+import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.item.component.DamageResistant;
 import net.minecraft.world.item.component.DyedItemColor;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
@@ -49,6 +61,7 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.item.equipment.trim.ArmorTrim;
 import net.minecraft.world.item.equipment.trim.TrimMaterial;
 import net.minecraft.world.item.equipment.trim.TrimPattern;
+import net.minecraft.world.level.block.Block;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -108,6 +121,18 @@ final class ItemForm {
 
         EntityForm.State spawn = new EntityForm.State();
 
+        /** For blocks: fixed state properties, and what the block entity starts with. */
+        final BlockForm.State block = new BlockForm.State();
+
+        final Map<String, Tag> blockData = new LinkedHashMap<>();
+        final Map<String, String> blockDrafts = new LinkedHashMap<>();
+
+        /** Blocks the item works on in Adventure mode, as typed. */
+        String canPlaceOn = "", canBreak = "";
+
+        /** Any other components, written as in a command. */
+        String components = "";
+
         State(ItemStack base) {
             var existing = base.getOrDefault(storedType(base), ItemEnchantments.EMPTY);
             for (var entry : existing.entrySet())
@@ -126,6 +151,8 @@ final class ItemForm {
             repairCost = Objects.requireNonNullElse(own(base, DataComponents.REPAIR_COST), 0);
             Identifier ownModel = own(base, DataComponents.ITEM_MODEL);
             if (ownModel != null) model = ownModel.toString();
+            BlockItemStateProperties ownState = own(base, DataComponents.BLOCK_STATE);
+            if (ownState != null) block.properties.putAll(ownState.properties());
         }
 
         /** Chooses what a spawn egg spawns, null for its own entity. */
@@ -173,6 +200,7 @@ final class ItemForm {
         reset(stack, DataComponents.MAX_STACK_SIZE);
         reset(stack, DataComponents.REPAIR_COST);
         reset(stack, DataComponents.ITEM_MODEL);
+        reset(stack, DataComponents.BLOCK_STATE);
     }
 
     private static <T> void reset(ItemStack stack, DataComponentType<T> type) {
@@ -274,7 +302,56 @@ final class ItemForm {
             CompoundTag data = EntityForm.nbt(info, state.spawn, registries);
             stack.set(DataComponents.ENTITY_DATA, TypedEntityData.of(spawns, data));
         }
+        if (!state.block.properties.isEmpty()) {
+            Map<String, String> properties =
+                    new LinkedHashMap<>(
+                            stack.getOrDefault(
+                                            DataComponents.BLOCK_STATE,
+                                            BlockItemStateProperties.EMPTY)
+                                    .properties());
+            properties.putAll(state.block.properties);
+            stack.set(DataComponents.BLOCK_STATE, new BlockItemStateProperties(properties));
+        }
+        if (!state.blockData.isEmpty()) BlockItemData.apply(stack, state.blockData, registries);
+        var placeOn = blocks(state.canPlaceOn, registries);
+        if (placeOn != null) stack.set(DataComponents.CAN_PLACE_ON, placeOn);
+        var breaks = blocks(state.canBreak, registries);
+        if (breaks != null) stack.set(DataComponents.CAN_BREAK, breaks);
+        var components = components(base, state.components, registries);
+        if (components != null) stack.applyComponents(components);
         return stack;
+    }
+
+    /** Block IDs and tags such as {@code stone, #logs}; null when blank or not all known. */
+    private static @Nullable AdventureModePredicate blocks(
+            String text, HolderLookup.Provider registries) {
+        ListTag predicates = new ListTag();
+        for (String id : text.strip().split("[\\s,]+")) {
+            if (id.isEmpty()) continue;
+            CompoundTag predicate = new CompoundTag();
+            predicate.putString("blocks", id);
+            predicates.add(predicate);
+        }
+        if (predicates.isEmpty()) return null;
+        return AdventureModePredicate.CODEC
+                .parse(registries.createSerializationContext(NbtOps.INSTANCE), predicates)
+                .result()
+                .orElse(null);
+    }
+
+    /** Components as in {@code /give}, with or without brackets; null when blank or invalid. */
+    private static @Nullable DataComponentPatch components(
+            ItemStack base, String text, HolderLookup.Provider registries) {
+        String list = text.strip();
+        if (list.isEmpty()) return null;
+        if (!list.startsWith("[")) list = "[" + list + "]";
+        var reader = new StringReader(BuiltInRegistries.ITEM.getKey(base.getItem()) + list);
+        try {
+            var patch = new ItemParser(registries).parse(reader).components();
+            return reader.canRead() ? null : patch;
+        } catch (CommandSyntaxException exception) {
+            return null;
+        }
     }
 
     /** The entity a spawn egg makes: the one chosen, else the egg's own; null for other items. */
@@ -402,6 +479,9 @@ final class ItemForm {
                         rarities::get));
 
         if (spawnEgg(base)) spawnRows(rows, form, base, state, screen, editSpawn);
+
+        if (base.getItem() instanceof BlockItem item)
+            blockRows(rows, form, base, item.getBlock(), state, registries, screen);
 
         enchantmentRows(rows, form, base, state, registries, width, rebuild);
 
@@ -568,6 +648,41 @@ final class ItemForm {
                         1000,
                         Component.literal("0")));
 
+        if (base.getItem() instanceof BlockItem)
+            rows.add(
+                    checked(
+                            form,
+                            "can_place_on",
+                            UiText.component("Can place on"),
+                            UiText.component(
+                                    "Blocks it can be placed on in Adventure mode, such as stone, #logs."),
+                            "stone, #logs",
+                            state.canPlaceOn,
+                            value -> state.canPlaceOn = value,
+                            () -> blocks(state.canPlaceOn, registries) != null));
+        rows.add(
+                checked(
+                        form,
+                        "can_break",
+                        UiText.component("Can break"),
+                        UiText.component(
+                                "Blocks it can break in Adventure mode, such as stone, #logs."),
+                        "stone, #logs",
+                        state.canBreak,
+                        value -> state.canBreak = value,
+                        () -> blocks(state.canBreak, registries) != null));
+        rows.add(
+                checked(
+                        form,
+                        "components",
+                        UiText.component("Other components"),
+                        UiText.component(
+                                "Any other item components, written as in /give and separated by commas."),
+                        "food={nutrition:4,saturation:2}",
+                        state.components,
+                        value -> state.components = value,
+                        () -> components(base, state.components, registries) != null));
+
         rows.add(form.heading("Attributes", UiText.component("Attributes")));
         rows.add(
                 form.note(
@@ -609,6 +724,65 @@ final class ItemForm {
                             Component.literal(attribute.getRegisteredName()),
                             List.of(FormRows.Control.flex(amount))));
         }
+    }
+
+    /** A text row whose label turns amber while its text is not valid and so is left out. */
+    private static PocketList.Row checked(
+            FormRows form,
+            String key,
+            Component label,
+            Component tooltip,
+            String example,
+            String value,
+            Consumer<String> set,
+            BooleanSupplier valid) {
+        // Checked as it is typed, not on every frame.
+        boolean[] fits = {value.isBlank() || valid.getAsBoolean()};
+        EditBox box =
+                form.textBox(
+                        label,
+                        value,
+                        32500,
+                        text -> {
+                            set.accept(text);
+                            fits[0] = text.isBlank() || valid.getAsBoolean();
+                        });
+        box.setHint(Component.literal(example));
+        return form.labeled(
+                key,
+                label,
+                () ->
+                        !fits[0]
+                                ? PocketStyle.AMBER
+                                : box.getValue().isBlank() ? PocketStyle.MUTED : PocketStyle.TEXT,
+                tooltip,
+                List.of(FormRows.Control.flex(box)));
+    }
+
+    /** The state a block item places, and what its block entity starts with. */
+    private static void blockRows(
+            List<PocketList.Row> rows,
+            FormRows form,
+            ItemStack base,
+            Block block,
+            State state,
+            HolderLookup.Provider registries,
+            Screen screen) {
+        if (!block.getStateDefinition().getProperties().isEmpty()) {
+            rows.add(form.heading("Block state", UiText.component("Block state")));
+            BlockForm.itemRows(rows, form, block, state.block);
+        }
+        var fields = BlockItemData.fields(base, registries);
+        if (fields.isEmpty()) return;
+        rows.add(form.heading("Block entity", UiText.component("Block entity")));
+        new DataFieldRows(
+                        form,
+                        screen,
+                        BuiltInRegistries.BLOCK.getKey(block).getPath(),
+                        state.blockData,
+                        state.blockDrafts,
+                        registries)
+                .add(rows, fields);
     }
 
     private static Item modelItem(State state) {

@@ -2,6 +2,7 @@ package io.github.oqydhygf.pocket.client.screen;
 
 import static io.github.oqydhygf.pocket.client.gametest.GameTestSupport.*;
 
+import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.github.oqydhygf.pocket.client.command.CommandCoordinates;
 import io.github.oqydhygf.pocket.client.command.EntityDataFields;
@@ -17,7 +18,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.CommandBlockEditScreen;
+import net.minecraft.commands.arguments.item.ItemParser;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
@@ -25,6 +28,7 @@ import net.minecraft.nbt.TagParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.util.Unit;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityTypes;
@@ -34,13 +38,19 @@ import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.spider.Spider;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 /** Gives and summons through the inventory-style menu, and converts command block coordinates. */
@@ -62,6 +72,7 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
             itemFormReadsTheItem(context);
             countFollowsStackSize(context);
             optionalData(context);
+            giveBlock(context, game);
             summonEntities(context, game);
             summonOwnedArrow(context, game);
             commandBlockCoordinates(context, game);
@@ -492,6 +503,88 @@ public final class GiveSummonGameTest implements FabricClientGameTest {
         } catch (CommandSyntaxException exception) {
             throw new IllegalStateException(exception);
         }
+    }
+
+    /** A block item carries its state and block entity data, and places them. */
+    private static void giveBlock(ClientGameTestContext context, TestSingleplayerContext game) {
+        searchAndPick(context, "furnace", "minecraft:furnace");
+        openSection(context, "Block state", "true");
+        openSection(context, "Block entity", "Lit time remaining");
+        openSection(context, "Behavior", "Can place on");
+        clickButton(context, "true");
+        context.runOnClient(
+                client -> {
+                    var screen = client.gui.screen();
+                    field(screen, "Lit time remaining").setValue("500");
+                    field(screen, "Items").setValue("[{Slot:0b,id:\"minecraft:beef\",count:3}]");
+                    field(screen, "Can place on").setValue("stone, #logs");
+                    field(screen, "Other components").setValue("enchantable={value:5}");
+                });
+        context.takeScreenshot("give-summon-block");
+        context.runOnClient(
+                client -> {
+                    String command = menu(client).command();
+                    check(
+                            command.contains("block_state={lit:\"true\"}")
+                                    && command.contains("lit_time_remaining:500s")
+                                    && command.contains("container=[")
+                                    && !command.contains("Items:")
+                                    && command.contains("can_place_on=")
+                                    && command.contains("#minecraft:logs")
+                                    && command.contains("enchantable={value:5}")
+                                    && menu(client).canRun(),
+                            "Block data must build the give command: " + command);
+                    field(client.gui.screen(), "Can place on").setValue("no_such_block");
+                    check(
+                            !menu(client).command().contains("can_place_on"),
+                            "Unknown blocks are left out: " + menu(client).command());
+                    field(client.gui.screen(), "Can place on").setValue("");
+                });
+        String command = context.computeOnClient(client -> menu(client).command());
+        game.getServer()
+                .runOnServer(
+                        server -> {
+                            var player = server.getPlayerList().getPlayers().getFirst();
+                            ItemStack stack;
+                            try {
+                                stack =
+                                        new ItemParser(server.registryAccess())
+                                                .parse(
+                                                        new StringReader(
+                                                                command.substring(
+                                                                        "give @s ".length())))
+                                                .createItemStack(1);
+                            } catch (CommandSyntaxException exception) {
+                                throw new IllegalStateException(exception);
+                            }
+                            var level = server.overworld();
+                            var ground = new BlockPos(3, 20, 3);
+                            level.setBlockAndUpdate(ground, Blocks.STONE.defaultBlockState());
+                            var hit =
+                                    new BlockHitResult(
+                                            Vec3.atCenterOf(ground), Direction.UP, ground, false);
+                            ((BlockItem) stack.getItem())
+                                    .place(
+                                            new BlockPlaceContext(
+                                                    level,
+                                                    player,
+                                                    InteractionHand.MAIN_HAND,
+                                                    stack,
+                                                    hit));
+                            var placed = level.getBlockEntity(ground.above());
+                            check(
+                                    placed instanceof FurnaceBlockEntity furnace
+                                            && furnace.getItem(0).is(Items.BEEF)
+                                            && furnace.getItem(0).getCount() == 3
+                                            && furnace.saveCustomOnly(server.registryAccess())
+                                                            .getShortOr(
+                                                                    "lit_time_remaining", (short) 0)
+                                                    > 0,
+                                    "The placed furnace must hold its items and fuel time");
+                            level.removeBlock(ground.above(), false);
+                            level.removeBlock(ground, false);
+                        });
+        context.clickScreenButton("Reset");
     }
 
     /** A projectile gets an owner, a weapon and a starting speed. */

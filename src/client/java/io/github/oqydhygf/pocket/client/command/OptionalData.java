@@ -38,6 +38,17 @@ import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.entity.vehicle.ContainerEntity;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.minecart.MinecartTNT;
+import net.minecraft.world.level.block.entity.BannerBlockEntity;
+import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
+import net.minecraft.world.level.block.entity.BeaconBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BrushableBlockEntity;
+import net.minecraft.world.level.block.entity.DecoratedPotBlockEntity;
+import net.minecraft.world.level.block.entity.JukeboxBlockEntity;
+import net.minecraft.world.level.block.entity.LecternBlockEntity;
+import net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity;
+import net.minecraft.world.level.block.entity.SkullBlockEntity;
+import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 
 /**
  * Fields the game reads but leaves out of saved data until they are set, such as a projectile's
@@ -136,6 +147,35 @@ public final class OptionalData {
             add(tag, "description", "\"\"");
             add(tag, "hide_description", "0b");
         }
+    }
+
+    public static CompoundTag of(BlockEntity entity) {
+        CompoundTag tag = new CompoundTag();
+        if (entity instanceof BaseContainerBlockEntity) add(tag, "lock", "{items:\"stick\"}");
+        if (entity instanceof RandomizableContainerBlockEntity
+                || entity instanceof DecoratedPotBlockEntity
+                || entity instanceof BrushableBlockEntity) lootTable(tag);
+        if (entity instanceof DecoratedPotBlockEntity || entity instanceof BrushableBlockEntity)
+            add(tag, "item", ITEM);
+        if (entity instanceof DecoratedPotBlockEntity)
+            add(tag, "sherds", "[\"brick\",\"brick\",\"brick\",\"brick\"]");
+        if (entity instanceof SkullBlockEntity) {
+            add(tag, "profile", "{name:\"Steve\"}");
+            add(tag, "note_block_sound", "\"\"");
+        }
+        if (entity instanceof BannerBlockEntity)
+            add(tag, "patterns", "[{pattern:\"creeper\",color:\"red\"}]");
+        if (entity instanceof BeaconBlockEntity) {
+            add(tag, "primary_effect", "\"\"");
+            add(tag, "secondary_effect", "\"\"");
+        }
+        if (entity instanceof LecternBlockEntity) {
+            add(tag, "Book", ITEM);
+            add(tag, "Page", "0");
+        }
+        if (entity instanceof JukeboxBlockEntity) add(tag, "RecordItem", ITEM);
+        if (entity instanceof SpawnerBlockEntity) add(tag, "SpawnData", "{entity:{id:\"zombie\"}}");
+        return tag;
     }
 
     private static void lootTable(CompoundTag tag) {
