@@ -66,6 +66,7 @@ import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -497,7 +498,7 @@ public final class MapScreen extends Screen {
         if (minecraft != null && minecraft.level != null) {
             String curDim = minecraft.level.dimension().identifier().toString();
             // Shown again later (the menu reopens its last tab): open where the player is.
-            if (dimension == null || left) selectDimension(curDim);
+            if (dimension == null || left) selectDimension(curDim, false);
         }
         left = false;
         MapTileStore store = PocketClient.map() == null ? null : PocketClient.map().store();
@@ -799,36 +800,88 @@ public final class MapScreen extends Screen {
         }
     }
 
+    /** Shows another dimension, at the place matching the one in view where there is one. */
     public void selectDimension(String nextDimension) {
+        selectDimension(nextDimension, true);
+    }
+
+    /**
+     * Shows another dimension: with {@code follow}, at the place matching the one in view. Without
+     * it, or where no place matches, it opens as it was last left, else at the player.
+     */
+    private void selectDimension(String nextDimension, boolean follow) {
         if (nextDimension == null) return;
         if (Objects.equals(nextDimension, dimension)) return;
         if (mode3D) sync2DZoomFrom3D();
         saveCurrentView();
+        double[] center =
+                follow && dimension != null
+                        ? convert(targetCenterX, targetCenterZ, dimension, nextDimension)
+                        : null;
+        double logZoom = center == null ? 0.0 : targetLogZoom;
         dimension = nextDimension;
         cavesKey = MapTileStore.cavesKey(nextDimension);
         ViewState state = savedViews.get(nextDimension);
-        if (state != null) {
-            viewCenterX = targetCenterX = clampCoord(state.centerX);
-            viewCenterZ = targetCenterZ = clampCoord(state.centerZ);
-            viewLogZoom = targetLogZoom = Math.clamp(state.logZoom, minLogZoom(), maxLogZoom());
-        } else if (minecraft != null
-                && minecraft.player != null
-                && minecraft.level != null
-                && nextDimension.equals(minecraft.level.dimension().identifier().toString())) {
-            viewCenterX = targetCenterX = clampCoord(minecraft.player.getX());
-            viewCenterZ = targetCenterZ = clampCoord(minecraft.player.getZ());
-            viewLogZoom = targetLogZoom = Math.clamp(0.0, minLogZoom(), maxLogZoom());
-        } else {
-            viewCenterX = targetCenterX = 0.0;
-            viewCenterZ = targetCenterZ = 0.0;
-            viewLogZoom = targetLogZoom = Math.clamp(0.0, minLogZoom(), maxLogZoom());
+        if (center == null && state != null) {
+            center = new double[] {state.centerX, state.centerZ};
+            logZoom = state.logZoom;
         }
+        if (center == null) center = playerInView();
+        // Only a dimension nothing is known to match, such as The End, opens at its origin.
+        if (center == null) center = new double[] {0.0, 0.0};
+        viewCenterX = targetCenterX = clampCoord(center[0]);
+        viewCenterZ = targetCenterZ = clampCoord(center[1]);
+        viewLogZoom = targetLogZoom = Math.clamp(logZoom, minLogZoom(), maxLogZoom());
         updateFocusYForCenter(true);
         applyRoofCutSetting();
         hasZoomAnchor = false;
         panVelX = 0;
         panVelZ = 0;
         lastViewMoveNanos = System.nanoTime();
+    }
+
+    /**
+     * The x and z in dimension {@code to} matching a place in {@code from}, by their coordinate
+     * scales (8 blocks in the Overworld to 1 in The Nether), or null when none is known to match.
+     */
+    private double[] convert(double x, double z, String from, String to) {
+        if (from.equals(to)) return new double[] {x, z};
+        double fromScale = coordinateScale(from);
+        double toScale = coordinateScale(to);
+        if (Double.isNaN(fromScale) || Double.isNaN(toScale)) return null;
+        double factor = fromScale / toScale;
+        return new double[] {clampCoord(x * factor), clampCoord(z * factor)};
+    }
+
+    /** A dimension's coordinate scale, or NaN when unknown or its places match no other's. */
+    private double coordinateScale(String dim) {
+        // Its portals lead to fixed places, whatever the coordinates.
+        if (dim.equals("minecraft:the_end")) return Double.NaN;
+        ClientLevel level = minecraft == null ? null : minecraft.level;
+        if (level == null) return Double.NaN;
+        if (dim.equals(level.dimension().identifier().toString())) {
+            return level.dimensionType().coordinateScale();
+        }
+        DimensionType type = typeNamedLike(level, dim);
+        return type == null ? Double.NaN : type.coordinateScale();
+    }
+
+    /**
+     * The player's x and z in the dimension shown, converted when they are in another one, or null
+     * when no place there matches theirs.
+     */
+    private double[] playerInView() {
+        if (minecraft == null
+                || minecraft.player == null
+                || minecraft.level == null
+                || dimension == null) {
+            return null;
+        }
+        return convert(
+                minecraft.player.getX(),
+                minecraft.player.getZ(),
+                minecraft.level.dimension().identifier().toString(),
+                dimension);
     }
 
     private void saveCurrentView() {
@@ -2962,20 +3015,23 @@ public final class MapScreen extends Screen {
         if (dim.equals(level.dimension().identifier().toString())) {
             return new int[] {level.getMinY(), level.getMinY() + level.getHeight() - 1};
         }
-        // The client is not told which dimension type another dimension has. Without the server
-        // mod, only vanilla's dimensions share their type's name.
         int[] reported = PocketClient.map().serverDimensionHeight(dim);
         if (reported != null) return reported;
-        Identifier id = Identifier.tryParse(dim);
-        var type =
-                id == null
-                        ? null
-                        : level.registryAccess()
-                                .lookupOrThrow(Registries.DIMENSION_TYPE)
-                                .getValue(id);
+        DimensionType type = typeNamedLike(level, dim);
         return type == null
                 ? new int[] {level.getMinY(), level.getMinY() + level.getHeight() - 1}
                 : new int[] {type.minY(), type.minY() + type.height() - 1};
+    }
+
+    /**
+     * The dimension type with a dimension's own name, or null. The client is not told which type
+     * another dimension has; vanilla's dimensions share their type's name.
+     */
+    private static DimensionType typeNamedLike(ClientLevel level, String dim) {
+        Identifier id = Identifier.tryParse(dim);
+        return id == null
+                ? null
+                : level.registryAccess().lookupOrThrow(Registries.DIMENSION_TYPE).getValue(id);
     }
 
     private static final int COMPASS_SIZE = 30;
