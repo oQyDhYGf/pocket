@@ -884,6 +884,10 @@ public final class MapScreen extends Screen {
                 dimension);
     }
 
+    double[] playerInViewForTest() {
+        return playerInView();
+    }
+
     private void saveCurrentView() {
         if (dimension == null) return;
         savedViews.put(dimension, new ViewState(targetCenterX, targetCenterZ, targetLogZoom));
@@ -2759,13 +2763,14 @@ public final class MapScreen extends Screen {
         return a << 24 | (argb & 0xFFFFFF);
     }
 
+    /** The player's arrow, at the matching place when they are in another dimension. */
     private void renderPlayerMarker(GuiGraphicsExtractor graphics, int top) {
-        if (minecraft == null || minecraft.player == null || minecraft.level == null) return;
-        if (!Objects.equals(dimension, minecraft.level.dimension().identifier().toString())) return;
+        double[] player = playerInView();
+        if (player == null) return;
 
         double ppb = Math.pow(2.0, viewLogZoom);
-        double exactX = mapCenterScreenX() + (minecraft.player.getX() - viewCenterX) * ppb;
-        double exactY = mapCenterScreenY() + (minecraft.player.getZ() - viewCenterZ) * ppb;
+        double exactX = mapCenterScreenX() + (player[0] - viewCenterX) * ppb;
+        double exactY = mapCenterScreenY() + (player[1] - viewCenterZ) * ppb;
         if (exactX < -16 || exactX > width + 16 || exactY < top - 16 || exactY > height + 16) {
             return;
         }

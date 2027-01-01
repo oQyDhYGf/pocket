@@ -3540,6 +3540,48 @@ public final class WorldMapGameTest implements FabricClientGameTest {
         context.waitTicks(10);
         context.takeScreenshot("map-nether-roof");
 
+        // Switching dimension keeps to the matching place, and so does the player's arrow.
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    double px = client.player.getX();
+                    double pz = client.player.getZ();
+                    screen.setViewImmediate(10, -6, 3.0);
+                    screen.selectDimension("minecraft:overworld");
+                    checkPlace(MapScreenAccess.view(screen), 80, -48, "Overworld view");
+                    checkPlace(
+                            MapScreenAccess.playerInView(screen),
+                            px * 8,
+                            pz * 8,
+                            "Overworld arrow");
+                    check(
+                            MapScreenAccess.view(screen)[2] == 3.0,
+                            "Switching to a matching place must keep the zoom");
+                    // For the screenshot, with the arrow in view.
+                    screen.setViewImmediate(px * 8, pz * 8, 3.0);
+                });
+        context.waitTicks(10);
+        context.takeScreenshot("map-overworld-from-nether");
+        context.runOnClient(
+                client -> {
+                    MapScreen screen = (MapScreen) client.gui.screen();
+                    screen.setViewImmediate(-160, 320, 3.0);
+                    screen.selectDimension(nether);
+                    checkPlace(MapScreenAccess.view(screen), -20, 40, "Nether view");
+                    checkPlace(
+                            MapScreenAccess.playerInView(screen),
+                            client.player.getX(),
+                            client.player.getZ(),
+                            "Nether arrow");
+                    screen.selectDimension("minecraft:the_end");
+                    check(
+                            MapScreenAccess.playerInView(screen) == null,
+                            "The End matches no place in The Nether, so it must show no arrow");
+                    screen.selectDimension(nether);
+                    checkPlace(MapScreenAccess.view(screen), -20, 40, "Nether view after The End");
+                    screen.setViewImmediate(8, 8, 3.0);
+                });
+
         context.runOnClient(
                 client -> {
                     MapScreen screen = (MapScreen) client.gui.screen();
@@ -3590,6 +3632,12 @@ public final class WorldMapGameTest implements FabricClientGameTest {
                                         .toString()
                                         .equals("minecraft:overworld"),
                 300);
+    }
+
+    private static void checkPlace(double[] at, double x, double z, String what) {
+        check(
+                at != null && Math.abs(at[0] - x) < 1e-6 && Math.abs(at[1] - z) < 1e-6,
+                what + " must be at " + x + " " + z + ", not " + Arrays.toString(at));
     }
 
     /**

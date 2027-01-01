@@ -47,6 +47,11 @@ public final class MapScreenAccess {
         return screen.viewForTest();
     }
 
+    /** The x and z of the player's arrow in the dimension shown, or null without one. */
+    public static double[] playerInView(MapScreen screen) {
+        return screen.playerInViewForTest();
+    }
+
     /** The open right-click menu's row labels, top first, or none without a menu. */
     public static List<String> contextMenuLabels(MapScreen screen) {
         return screen.contextMenuLabelsForTest();
